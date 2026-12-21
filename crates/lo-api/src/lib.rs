@@ -123,18 +123,26 @@ impl std::error::Error for ApiError {}
 
 impl From<DomainError> for ApiError {
     fn from(err: DomainError) -> Self {
-        match err {
-            DomainError::InvalidTransition { .. } => ApiError::new(
-                "INVALID_TASK_TRANSITION",
-                ErrorCategory::Conflict,
-                err.to_string(),
-            ),
-            _ => ApiError::new(
-                "INVALID_DOMAIN_INPUT",
-                ErrorCategory::Validation,
-                err.to_string(),
-            ),
-        }
+        let (code, category) = match &err {
+            DomainError::InvalidTransition { .. } => {
+                ("INVALID_TASK_TRANSITION", ErrorCategory::Conflict)
+            }
+            DomainError::InvalidBranchTransition { .. }
+            | DomainError::InvalidRepositoryTransition { .. }
+            | DomainError::InvalidReplicaTransition { .. }
+            | DomainError::InvalidConflictTransition { .. }
+            | DomainError::InvalidSyncTransition { .. }
+            | DomainError::InvalidBundleTransition { .. }
+            | DomainError::InvalidConflictState { .. } => {
+                ("INVALID_DOMAIN_TRANSITION", ErrorCategory::Conflict)
+            }
+            DomainError::StaleVersion { .. } => ("STALE_VERSION", ErrorCategory::Conflict),
+            DomainError::StaleGeneration { .. } => ("STALE_GENERATION", ErrorCategory::Conflict),
+            DomainError::StaleSyncPlan => ("STALE_SYNC_PLAN", ErrorCategory::Conflict),
+            DomainError::ApprovalRequired => ("APPROVAL_REQUIRED", ErrorCategory::Conflict),
+            _ => ("INVALID_DOMAIN_INPUT", ErrorCategory::Validation),
+        };
+        ApiError::new(code, category, err.to_string())
     }
 }
 
@@ -320,11 +328,7 @@ pub struct ResourcePermit<'a> {
 
 impl Drop for ResourcePermit<'_> {
     fn drop(&mut self) {
-        let mut used = self
-            .budget
-            .in_use
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut used = self.budget.in_use.lock().unwrap_or_else(|e| e.into_inner());
         *used = used.saturating_sub(1);
     }
 }
@@ -583,8 +587,8 @@ fn encode_batch_result(result: &BatchResult) -> String {
 
 fn decode_batch_result(input: &str) -> Result<BatchResult, String> {
     let root = parse_json(input)?;
-    let operation_id = OperationId::parse(&root.str_field("operation_id")?)
-        .map_err(|e| e.to_string())?;
+    let operation_id =
+        OperationId::parse(&root.str_field("operation_id")?).map_err(|e| e.to_string())?;
     let partial = root.bool_field("partial")?;
     let Some(JsonValue::Arr(items)) = root.get("results") else {
         return Err("missing batch results".into());
@@ -592,7 +596,9 @@ fn decode_batch_result(input: &str) -> Result<BatchResult, String> {
     let mut results = Vec::with_capacity(items.len());
     for item in items {
         let kind = item.str_field("kind")?;
-        let value = item.get("value").ok_or_else(|| "missing value".to_string())?;
+        let value = item
+            .get("value")
+            .ok_or_else(|| "missing value".to_string())?;
         results.push(match kind.as_str() {
             "applied" => ItemResult::Applied(str_value(value)?),
             "partial" => ItemResult::Partial(str_value(value)?),
@@ -755,12 +761,18 @@ fn parse_json_string(chars: &[char], pos: &mut usize) -> Result<String, String> 
                     'u' => {
                         let mut code = 0u32;
                         for _ in 0..4 {
-                            let digit = *chars.get(*pos).ok_or_else(|| "bad unicode escape".to_string())?;
+                            let digit = *chars
+                                .get(*pos)
+                                .ok_or_else(|| "bad unicode escape".to_string())?;
                             *pos += 1;
                             code = code * 16
-                                + digit.to_digit(16).ok_or_else(|| "bad unicode escape".to_string())?;
+                                + digit
+                                    .to_digit(16)
+                                    .ok_or_else(|| "bad unicode escape".to_string())?;
                         }
-                        out.push(char::from_u32(code).ok_or_else(|| "invalid codepoint".to_string())?);
+                        out.push(
+                            char::from_u32(code).ok_or_else(|| "invalid codepoint".to_string())?,
+                        );
                     }
                     _ => return Err("unknown escape".into()),
                 }
@@ -870,10 +882,7 @@ impl TaskHandle {
         let mut correlation_id = None;
         {
             let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(record) = guard
-                .get_task(task_id.as_str())
-                .map_err(store_api_error)?
-            {
+            if let Some(record) = guard.get_task(task_id.as_str()).map_err(store_api_error)? {
                 task.state = TaskState::parse(&record.state).ok_or_else(|| {
                     ApiError::new(
                         "CORRUPT_TASK_STATE",
@@ -883,11 +892,14 @@ impl TaskHandle {
                 })?;
                 correlation_id = record.correlation_id;
                 if let Some(json) = record.result_json {
-                    result = Some(decode_value(&parse_json(&json).map_err(|e| {
-                        ApiError::new("CORRUPT_TASK_RESULT", ErrorCategory::Internal, e)
-                    })?).map_err(|e| {
-                        ApiError::new("CORRUPT_TASK_RESULT", ErrorCategory::Internal, e)
-                    })?);
+                    result = Some(
+                        decode_value(&parse_json(&json).map_err(|e| {
+                            ApiError::new("CORRUPT_TASK_RESULT", ErrorCategory::Internal, e)
+                        })?)
+                        .map_err(|e| {
+                            ApiError::new("CORRUPT_TASK_RESULT", ErrorCategory::Internal, e)
+                        })?,
+                    );
                 }
             } else {
                 guard
@@ -1420,7 +1432,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn durable_task_restores_state_result_and_correlation() {
         let mut store = lo_state_store::Store::open_in_memory().unwrap();
@@ -1431,9 +1442,7 @@ mod tests {
         handle.transition(TaskState::Validating).unwrap();
         handle.transition(TaskState::Planned).unwrap();
         handle.transition(TaskState::Running).unwrap();
-        handle
-            .set_result(Value::Bytes(vec![0, 1, 255]))
-            .unwrap();
+        handle.set_result(Value::Bytes(vec![0, 1, 255])).unwrap();
         handle.set_correlation_id("corr-durable").unwrap();
         drop(handle);
 
@@ -1468,11 +1477,7 @@ mod tests {
         let result = first
             .execute(&req, |item| {
                 if item.key == "b" {
-                    ItemResult::Error(ApiError::new(
-                        "BAD",
-                        ErrorCategory::Validation,
-                        "bad",
-                    ))
+                    ItemResult::Error(ApiError::new("BAD", ErrorCategory::Validation, "bad"))
                 } else {
                     ItemResult::Applied(item.payload.clone())
                 }
