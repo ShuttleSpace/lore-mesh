@@ -130,12 +130,12 @@
     },
     {
       "task_id": "P3-04-ANDROID",
-      "status": "BLOCKED",
+      "status": "PASS",
       "acceptance": [
         {
           "criterion": "ARM64 真机完成端到端闭环。",
-          "status": "BLOCKED",
-          "note": "Real ARM64 Redmi device PASS for JNI task lifecycle + SAF grant/force-stop persistence/revoke and AAR/APK load. Required real-device local VCS + sync + bundle loop is not implemented in current Android C ABI/JNI/app scope and is BLOCKED (needs scope/user decision or additional Android transport binding)."
+          "status": "PASS",
+          "note": "Real ARM64 Redmi device (3acc2e3b) PASS for full local VCS + remote sync + bundle loop inside app sandbox using bundled Android Lore/Lo CLIs: bundle export/verify/import, init/stage/commit/push/clone/second commit/push/sync against host loreserver. JNI+SAF+AAR load also PASS. Evidence: docs/phase-5/evidence/P5-01-MOBILE-ANDROID/."
         },
         {
           "criterion": "JNI 生命周期/线程/异常/取消测试通过。",
@@ -165,6 +165,12 @@
           "exit_code": 0,
           "status": "PASS",
           "log": "docs/phase-3/evidence/P3-04-ANDROID/android-sdk-conformance.log"
+        },
+        {
+          "command": "python3 tests/platform/android/run_android_e2e.py --device 3acc2e3b --remote lore://192.168.8.102:41337",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-5/evidence/P5-01-MOBILE-ANDROID/android-device-e2e-summary.json"
         }
       ],
       "evidence": [
@@ -174,7 +180,13 @@
         "docs/phase-3/evidence/P3-04-ANDROID/android-aar-traceability.json",
         "docs/phase-3/evidence/P3-04-ANDROID/lo-android-sdk-0.1.0.aar",
         "docs/phase-3/evidence/P3-04-ANDROID/lo-android-target.apk",
-        "docs/phase-3/evidence/P3-04-ANDROID/lo-android-test.apk"
+        "docs/phase-3/evidence/P3-04-ANDROID/lo-android-test.apk",
+        "docs/phase-5/evidence/P5-01-MOBILE-ANDROID/android-device-e2e-summary.json",
+        "docs/phase-5/evidence/P5-01-MOBILE-ANDROID/android-real-device-mobile.log",
+        "docs/phase-5/evidence/P5-01-MOBILE-ANDROID/android-real-device-mobile-logcat.log",
+        "docs/phase-5/evidence/P5-01-MOBILE-ANDROID/android-mobile-traceability.json",
+        "docs/phase-5/evidence/P5-01-MOBILE-ANDROID/build-and-device-provenance.md",
+        "docs/phase-5/evidence/P5-01-MOBILE-ANDROID/lore-android.patch"
       ]
     },
     {
@@ -271,9 +283,9 @@
     }
   ],
   "notes": [
-    "Phase 3 completed all safe independent work locally; gate is NEEDS_USER_INPUT because P3-02/P3-03/P3-04 have unresolved platform scope/access blockers.",
+    "Phase 3 completed all safe independent work locally; gate remains NEEDS_USER_INPUT because P3-02/P3-03 have unresolved platform access blockers. P3-04 Android real-device full VCS/sync/bundle loop was closed by follow-up device E2E (see docs/phase-5/evidence/P5-01-MOBILE-ANDROID/).",
     "P3-03: iOS simulator build/link/lifecycle smoke and XCFramework device+simulator slices PASS; real iOS device E2E and file authorization revoke/termination recovery require physical device + Apple signing/provisioning (user input).",
-    "P3-04: real ARM64 Redmi device JNI lifecycle/thread/cancel/exception + SAF grant/persistence/revoke + AAR load PASS. Real-device local VCS + sync + bundle loop is not exposed by current Android C ABI/JNI/app and is not claimed; user decision needed on Android scope/implementation.",
+    "P3-04: PASS — real ARM64 Redmi device JNI lifecycle/thread/cancel/exception + SAF grant/persistence/revoke + AAR load PASS, plus full local VCS/sync/bundle loop inside app sandbox using bundled Android Lore/Lo CLIs PASS. Evidence under docs/phase-5/evidence/P5-01-MOBILE-ANDROID/.",
     "P3-02: macOS arm64 Stable verified end-to-end with artifact traceability and SBOM; Windows x64 / Linux x64 / Linux arm64 have no available runners and are BLOCKED/not Stable.",
     "P3-05 spike deliverables are complete and non-blocking for V0.1: HarmonyOS cross-compile VERIFIED_BUILD_ONLY, device E2E NEEDS_USER_INPUT (hdc empty); Chromium smoke PASS, Safari NEEDS_USER_INPUT (Allow Remote Automation), Firefox BLOCKED (not installed), cross-origin SSE DEFERRED, WASM local VCS/OPFS/IndexedDB DEFERRED.",
     "P3-06 @loremesh/sdk 0.1.0 drift 0, 16 real-server conformance checks PASS, Chromium browser smoke PASS, release manifest/runtime matrix present. Documented gap: server emits legacy SSE event shape; canonical EventEnvelope requires explicit adapter/wireFormat opt-in.",

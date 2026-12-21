@@ -825,7 +825,7 @@ impl LorePort for CliLoreAdapter {
                 "at least one path is required".into(),
             ));
         }
-        let mut args = vec!["stage"];
+        let mut args = vec!["stage", "--scan"];
         for p in paths {
             args.push(p.as_str());
         }

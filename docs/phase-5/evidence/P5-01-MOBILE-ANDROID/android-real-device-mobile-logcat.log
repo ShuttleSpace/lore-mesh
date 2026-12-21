@@ -1,0 +1,42 @@
+--------- beginning of main
+12-21 16:05:37.898 21100 21100 I LO_ANDROID: onCreate phase=mobile
+12-21 16:05:37.899 21100 21120 I LO_ANDROID: start phase=mobile
+12-21 16:05:37.974 21100 21120 I LO_ANDROID: CMD bundle-export rc=0
+12-21 16:05:37.974 21100 21120 I LO_ANDROID: {"schema_version":"1.0","ok":true,"command":"bundle","data":{"exported":true,"output":"/data/user/0/com.loremesh.loandroid.demo/files/mobile-e2e/e2e.lob","bundle_id":"android-app-bundle","objects":1,"index_entries":1},"error":null}
+12-21 16:05:37.987 21100 21120 I LO_ANDROID: CMD bundle-verify rc=0
+12-21 16:05:37.987 21100 21120 I LO_ANDROID: {"schema_version":"1.0","ok":true,"command":"bundle","data":{"valid":true,"bundle_id":"android-app-bundle","verified_bytes":15,"object_bytes":15,"objects":1,"footer_hash":"cd87aae2a20ab76217ae177e6f75715f79dba3c676a0f1199bb2162249dba601"},"error":null}
+12-21 16:05:37.995 21100 21120 I LO_ANDROID: CMD bundle-import rc=0
+12-21 16:05:37.995 21100 21120 I LO_ANDROID: {"schema_version":"1.0","ok":true,"command":"bundle","data":{"imported":true,"bundle_id":"android-app-bundle","root":"/data/user/0/com.loremesh.loandroid.demo/files/mobile-e2e/bundle-repo","imported_objects":1,"verified_bytes":15,"refs_updated":["refs/heads/main"]},"error":null}
+12-21 16:05:38.218 21100 21120 I LO_ANDROID: CMD sync-init rc=0
+12-21 16:05:38.218 21100 21120 I LO_ANDROID: {"schema_version":"1.0","ok":true,"command":"init","data":{"stdout":"Created repository android-app-e2e-1797840338017 in /data/data/com.loremesh.loandroid.demo/files/mobile-e2e/sync-a with ID 01a297a27c777001acbd607563a0aa79\n","stderr":"","exit_code":0},"error":null}
+12-21 16:05:38.319 21100 21120 I LO_ANDROID: CMD sync-stage-1 rc=0
+12-21 16:05:38.319 21100 21120 I LO_ANDROID: {"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 379e8edad047c26cd98b6376896602a5ce3ea93bc67f1dfa265e354475c5dbbe\n","stderr":"","exit_code":0},"error":null}
+12-21 16:05:38.541 21100 21120 I LO_ANDROID: CMD sync-commit-1 rc=0
+12-21 16:05:38.541 21100 21120 I LO_ANDROID: {"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 17 bytes/17 bytes (1 modified, 0 deleted)\nRepository: 01a297a27c777001acbd607563a0aa79\nRevision  : 1\nSignature : 169ec2660801ea09c639a563a5de568b7450af70c3a3161a1948d0a3320165ba\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Mon, 21 Dec 2026 08:05:38 +0000\n    android-first\nCreator   : android-e2e@localhost\nCommitter : android-e2e@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+12-21 16:05:38.749 21100 21120 I LO_ANDROID: CMD sync-push-1 rc=0
+12-21 16:05:38.749 21100 21120 I LO_ANDROID: {"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 169ec2660801ea09c639a563a5de568b7450af70c3a3161a1948d0a3320165ba to branch main\nPushed revision 1 -> 169ec2660801ea09c639a563a5de568b7450af70c3a3161a1948d0a3320165ba to branch main\n","stderr":"","exit_code":0},"error":null}
+12-21 16:05:39.188 21100 21120 I LO_ANDROID: CMD sync-clone rc=0
+12-21 16:05:39.188 21100 21120 I LO_ANDROID: {"schema_version":"1.0","ok":true,"command":"clone","data":{"stdout":"Cloning repository 01a297a27c777001acbd607563a0aa79 branch main into /data/data/com.loremesh.loandroid.demo/files/mobile-e2e/sync-b\nPull state 169ec2660801ea09c639a563a5de568b7450af70c3a3161a1948d0a3320165ba\nCloned 1/1 files (17 bytes/17 bytes)\nBranch main revision 169ec2660801ea09c639a563a5de568b7450af70c3a3161a1948d0a3320165ba\nCloned in 0.40s\n","stderr":"","exit_code":0},"error":null}
+12-21 16:05:39.372 21100 21120 I LO_ANDROID: CMD sync-stage-2 rc=0
+12-21 16:05:39.372 21100 21120 I LO_ANDROID: {"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (1 modified, 0 added, 0 deleted, 0 moved)\nStaged repository state a2446bd072634b6aa81bf94d8a5b96c5f508bd0ccc7f6c60fda4f4536f4ba3e8\n","stderr":"","exit_code":0},"error":null}
+12-21 16:05:39.888 21100 21120 I LO_ANDROID: CMD sync-commit-2 rc=0
+12-21 16:05:39.888 21100 21120 I LO_ANDROID: {"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 18 bytes/18 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a297a27c777001acbd607563a0aa79\nRevision  : 2\nSignature : a93f869ce7c0e6fc905bf45593575fe22437c6f3524676ae4e7a006e78e5d562\nParent    : 169ec2660801ea09c639a563a5de568b7450af70c3a3161a1948d0a3320165ba\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Mon, 21 Dec 2026 08:05:39 +0000\n    android-second\nCreator   : android-e2e@localhost\nCommitter : android-e2e@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+12-21 16:05:40.199 21100 21120 I LO_ANDROID: CMD sync-push-2 rc=0
+12-21 16:05:40.199 21100 21120 I LO_ANDROID: {"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a297a27c777001acbd607563a0aa79\nPushing a93f869ce7c0e6fc905bf45593575fe22437c6f3524676ae4e7a006e78e5d562 to branch main\nPushed revision 2 -> a93f869ce7c0e6fc905bf45593575fe22437c6f3524676ae4e7a006e78e5d562 to branch main\n","stderr":"","exit_code":0},"error":null}
+12-21 16:05:40.482 21100 21120 I LO_ANDROID: CMD sync-pull rc=0
+12-21 16:05:40.482 21100 21120 I LO_ANDROID: {"schema_version":"1.0","ok":true,"command":"sync","data":{"stdout":"Sync from remote lore://192.168.8.102:41337\nOn branch main revision 1 -> 169ec2660801ea09c639a563a5de568b7450af70c3a3161a1948d0a3320165ba\nSynchronizing to revision 2 -> a93f869ce7c0e6fc905bf45593575fe22437c6f3524676ae4e7a006e78e5d562\nCalculating deltas 1 -> 2\nVerifying 1 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
+12-21 16:05:40.483 21100 21120 I LO_ANDROID: PASS bundled lo CLI executable present: /data/app/~~MB6W1lY8X0jrTw4q0JXM2w==/com.loremesh.loandroid.demo-vfVZ0PvOqL12pmGEICJI5w==/lib/arm64/liblo_cli.so
+12-21 16:05:40.483 21100 21120 I LO_ANDROID: PASS bundled lore CLI executable present: /data/app/~~MB6W1lY8X0jrTw4q0JXM2w==/com.loremesh.loandroid.demo-vfVZ0PvOqL12pmGEICJI5w==/lib/arm64/liblore_cli.so
+12-21 16:05:40.483 21100 21120 I LO_ANDROID: PASS on-device bundle export via bundled lo CLI
+12-21 16:05:40.483 21100 21120 I LO_ANDROID: PASS on-device bundle verify checksum/format
+12-21 16:05:40.483 21100 21120 I LO_ANDROID: PASS on-device bundle import updates refs
+12-21 16:05:40.483 21100 21120 I LO_ANDROID: PASS remote URL argument provided for sync test
+12-21 16:05:40.484 21100 21120 I LO_ANDROID: PASS on-device lo init creates repo via remote template
+12-21 16:05:40.484 21100 21120 I LO_ANDROID: PASS on-device lo stage scans/stages file
+12-21 16:05:40.484 21100 21120 I LO_ANDROID: PASS on-device lo commit succeeds
+12-21 16:05:40.484 21100 21120 I LO_ANDROID: PASS on-device lo push publishes revision to remote
+12-21 16:05:40.484 21100 21120 I LO_ANDROID: PASS on-device lo clone receives committed file
+12-21 16:05:40.484 21100 21120 I LO_ANDROID: PASS on-device lo second commit succeeds
+12-21 16:05:40.484 21100 21120 I LO_ANDROID: PASS on-device lo push second revision
+12-21 16:05:40.484 21100 21120 I LO_ANDROID: PASS on-device lo sync updates clone from remote
+12-21 16:05:40.497 21100 21120 I LO_ANDROID: LO_ANDROID_RESULT PASS phase=mobile

@@ -3,7 +3,7 @@
   "id": "P3-04-ANDROID",
   "title": "Android JNI/AAR 与 Kotlin SDK",
   "phase": "Phase 3",
-  "status": "NEEDS_USER_INPUT",
+  "status": "PASSED",
   "priority": "P0",
   "risk_level": "CRITICAL",
   "owner_role": "Android Platform Lead",

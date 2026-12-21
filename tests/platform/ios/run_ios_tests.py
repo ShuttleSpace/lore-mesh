@@ -17,7 +17,7 @@ def main():
     assert lib.exists()
     sdk = run(['xcrun','--sdk','iphonesimulator','--show-sdk-path'], capture=True).stdout.strip()
     outbin = ev/'ios_smoke_sim'
-    cmd = ['xcrun','swiftc','-sdk',sdk,'-target','arm64-apple-ios-simulator','-I',str(ROOT/'bindings/swift/Sources/Lo/include'), str(ROOT/'tests/platform/ios/ios_smoke.swift'), str(lib), '-o', str(outbin)]
+    cmd = ['xcrun','swiftc','-sdk',sdk,'-target','arm64-apple-ios17.0-simulator','-I',str(ROOT/'bindings/swift/Sources/Lo/include'), str(ROOT/'tests/platform/ios/ios_smoke.swift'), str(lib), '-o', str(outbin)]
     b = run(cmd, check=False)
     if b.returncode != 0:
         print('SIMULATOR_BUILD FAILED'); sys.exit(1)

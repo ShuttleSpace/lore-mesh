@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.loremesh.loandroid.demo.test">
+  <uses-permission android:name="android.permission.INTERNET"/>
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
-  <application android:label="@string/app_name" android:debuggable="true"/>
+  <application android:label="@string/app_name" android:debuggable="true" android:extractNativeLibs="true"/>
   <instrumentation android:name="com.loremesh.loandroid.demo.test.LoInstrumentation" android:targetPackage="com.loremesh.loandroid.demo" android:functionalTest="true"/>
 </manifest>

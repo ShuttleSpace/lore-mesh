@@ -1,0 +1,16 @@
+INSTRUMENTATION_RESULT: passed=true
+INSTRUMENTATION_RESULT: summary=PASS bundled lo CLI executable present: /data/app/~~MB6W1lY8X0jrTw4q0JXM2w==/com.loremesh.loandroid.demo-vfVZ0PvOqL12pmGEICJI5w==/lib/arm64/liblo_cli.so
+PASS bundled lore CLI executable present: /data/app/~~MB6W1lY8X0jrTw4q0JXM2w==/com.loremesh.loandroid.demo-vfVZ0PvOqL12pmGEICJI5w==/lib/arm64/liblore_cli.so
+PASS on-device bundle export via bundled lo CLI
+PASS on-device bundle verify checksum/format
+PASS on-device bundle import updates refs
+PASS remote URL argument provided for sync test
+PASS on-device lo init creates repo via remote template
+PASS on-device lo stage scans/stages file
+PASS on-device lo commit succeeds
+PASS on-device lo push publishes revision to remote
+PASS on-device lo clone receives committed file
+PASS on-device lo second commit succeeds
+PASS on-device lo push second revision
+PASS on-device lo sync updates clone from remote
+INSTRUMENTATION_CODE: -1

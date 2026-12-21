@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.0",
+  "device": "3acc2e3b",
+  "remote": "lore://192.168.8.102:41337",
+  "apks": {
+    "lo-android-target.apk": "14e365a829d4e0bcc43ea34c630b7d29e6cf7973a932d6574a5705acd28bddf9",
+    "lo-android-test.apk": "0a174c29d0c3e74ca2210b67da540628a58d0163a2b706c03543fce5d5cbb6c6"
+  },
+  "checks": [
+    {
+      "phase": "jni",
+      "passed": true,
+      "exit_code": 0
+    },
+    {
+      "phase": "grant",
+      "passed": true,
+      "exit_code": 0
+    },
+    {
+      "phase": "verify",
+      "passed": true,
+      "exit_code": 0
+    },
+    {
+      "phase": "mobile",
+      "passed": true,
+      "exit_code": 0
+    }
+  ],
+  "started_at": "2026-12-21T08:05:14Z",
+  "device_info": [
+    "Redmi K30 Pro Zoom Edition",
+    "12",
+    "aarch64"
+  ],
+  "server_health_http": "200",
+  "finished_at": "2026-12-21T08:05:41Z",
+  "passed": true
+}

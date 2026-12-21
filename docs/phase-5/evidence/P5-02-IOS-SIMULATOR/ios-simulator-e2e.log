@@ -1,0 +1,33 @@
++ xcrun --sdk iphonesimulator --show-sdk-path
++ xcrun swiftc -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.3.sdk -target arm64-apple-ios17.0-simulator -I /Users/humphrey/Project/Combine/lore-mesh/bindings/swift/Sources/Lo/include /Users/humphrey/Project/Combine/lore-mesh/tests/platform/ios/ios_smoke.swift /Users/humphrey/Project/Combine/lore-mesh/target/aarch64-apple-ios-sim/release/liblo_ffi.a -o /Users/humphrey/Project/Combine/lore-mesh/docs/phase-3/evidence/P3-03-IOS/ios_smoke_sim
+clang: warning: using sysroot for 'macOS 27.3' but targeting 'arm64-apple-ios17.0.0-simulator' [-Wincompatible-sysroot]
++ xcrun simctl list devices booted
++ xcrun simctl spawn booted /Users/humphrey/Project/Combine/lore-mesh/docs/phase-3/evidence/P3-03-IOS/ios_smoke_sim
+PASS ABI version query = 1
+PASS contract version query = 1.0.0
+PASS context create
+PASS capabilities JSON non-empty
+PASS capabilities task/runtime stable
+PASS capabilities uri declared
+PASS task create
+PASS task begin
+PASS task state RUNNING
+PASS query rejects zero-length output
+PASS task cancel requested from running
+PASS task state CANCEL_REQUESTED
+PASS task cancel confirm
+PASS task state CANCELLED
+PASS cancel from terminal CANCELLED is conflict
+PASS complete after cancel is conflict
+PASS task retain
+PASS task release
+PASS release idempotent
+PASS released handle rejected
+PASS second task create
+PASS second task begin
+PASS second task complete
+PASS second task COMPLETED
+PASS second task release
+PASS destroyed context rejected
+IOS_SMOKE PASS simulator lifecycle/threading/cancel
+IOS_SMOKE_RESULT {"simulator_build": "PASS", "simulator_runtime": "PASS on booted arm64 iOS simulator", "device_e2e": "NEEDS_USER_INPUT", "device_probe_lines": [], "file_authorization_revoke_lifecycle": "NOT_VERIFIED_NEEDS_USER_INPUT_AND_APP_LIFECYCLE_IMPLEMENTATION", "support_level": "EXPERIMENTAL"}

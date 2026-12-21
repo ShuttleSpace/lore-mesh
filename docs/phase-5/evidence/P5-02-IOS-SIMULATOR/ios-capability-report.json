@@ -1,0 +1,8 @@
+{
+  "simulator_build": "PASS",
+  "simulator_runtime": "PASS on booted arm64 iOS simulator",
+  "device_e2e": "NEEDS_USER_INPUT",
+  "device_probe_lines": [],
+  "file_authorization_revoke_lifecycle": "NOT_VERIFIED_NEEDS_USER_INPUT_AND_APP_LIFECYCLE_IMPLEMENTATION",
+  "support_level": "EXPERIMENTAL"
+}

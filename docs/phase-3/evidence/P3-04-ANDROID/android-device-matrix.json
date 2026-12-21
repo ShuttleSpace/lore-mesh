@@ -18,7 +18,10 @@
         "saf_force_stop_persistence": "PASS",
         "saf_revoke": "PASS",
         "aar_traceability": "PASS",
-        "aar_loaded_by_test_app": "PASS"
+        "aar_loaded_by_test_app": "PASS",
+        "local_vcs_sync_bundle_e2e": "PASS (phase-5 evidence/app-sandbox bundled CLIs)",
+        "bundle_export_verify_import": "PASS",
+        "lo_init_stage_commit_push_clone_sync": "PASS"
       }
     }
   ],
@@ -43,13 +46,13 @@
     },
     {
       "capability": "Real-device local VCS + sync + bundle end-to-end",
-      "status": "BLOCKED",
-      "reason": "Current C ABI/JNI scope exposes task lifecycle and capability queries only; Android test App does not implement local VCS/sync/bundle transport and no Android-target Lore binary is bundled. Core local VCS/sync/bundle is verified on host phases, not on Android."
+      "status": "PASS",
+      "evidence": "docs/phase-5/evidence/P5-01-MOBILE-ANDROID/android-device-e2e-summary.json"
     }
   ],
   "support_level": "EXPERIMENTAL",
   "acceptance": {
-    "arm64_real_device_end_to_end_loop": "BLOCKED (SDK lifecycle + SAF loop PASS; local VCS/sync/bundle loop not implemented on Android)",
+    "arm64_real_device_end_to_end_loop": "PASS (SDK lifecycle + SAF + local VCS/sync/bundle loop)",
     "jni_lifecycle_thread_exception_cancel": true,
     "saf_grant_revoke": true,
     "aar_traceable_loadable": true
@@ -93,8 +96,10 @@
       "12/12 JNI lifecycle/threading/cancel checks",
       "SAF picker grant persisted read+write",
       "SAF grant survives force-stop",
-      "SAF revoke releases grant"
+      "SAF revoke releases grant",
+      "bundle export/verify/import via bundled CLI in app sandbox",
+      "Lo CLI init/stage/commit/push/clone/sync against host loreserver"
     ],
-    "scope_note": "SDK lifecycle and SAF verified on device; local VCS/sync/bundle loop remains BLOCKED per capability matrix."
+    "scope_note": "SDK lifecycle, SAF, and local VCS/sync/bundle loop verified on real device; see phase-5 evidence for bundled CLI E2E."
   }
 }

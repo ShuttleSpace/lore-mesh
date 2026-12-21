@@ -1,0 +1,35 @@
+diff --git a/lore-client/src/cli/commands/completions.rs b/lore-client/src/cli/commands/completions.rs
+index 63fc9c88..f4f8dcf1 100644
+--- a/lore-client/src/cli/commands/completions.rs
++++ b/lore-client/src/cli/commands/completions.rs
+@@ -15,7 +15,7 @@ use crate::cli::LoreCli;
+ const FILENAME: &str = "lore.ps1";
+ #[cfg(target_os = "macos")]
+ const FILENAME: &str = "_lore";
+-#[cfg(target_os = "linux")]
++#[cfg(any(target_os = "linux", target_os = "android"))]
+ const FILENAME: &str = "lore";
+ 
+ #[derive(Args)]
+diff --git a/lore-revision/build.rs b/lore-revision/build.rs
+index c4878981..9dc3d69b 100644
+--- a/lore-revision/build.rs
++++ b/lore-revision/build.rs
+@@ -7,7 +7,7 @@ use std::str::FromStr;
+ fn default_swfs_lib_dir(platform: &str) -> String {
+     match platform {
+         "macos" => "macos".to_owned(),
+-        "linux" => "linux".to_owned(),
++        "linux" | "android" => "linux".to_owned(),
+         "windows" => "win64".to_owned(),
+         _ => {
+             panic!("Unknown platform");
+@@ -33,7 +33,7 @@ fn main() {
+     };
+ 
+     match platform.as_str() {
+-        "macos" | "linux" => {
++        "macos" | "linux" | "android" => {
+             // SWFS is not available on this platform yet, so there is nothing to link. Link the
+             // library here once it is.
+         }

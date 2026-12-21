@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.loremesh.loandroid.demo">
+  <uses-permission android:name="android.permission.INTERNET"/>
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
-  <application android:label="@string/app_name" android:debuggable="true">
+  <application android:label="@string/app_name" android:debuggable="true" android:extractNativeLibs="true">
     <activity android:name="com.loremesh.loandroid.demo.SafTestActivity" android:exported="true"/>
     <provider android:name="com.loremesh.loandroid.demo.LoDocumentsProvider" android:authorities="com.loremesh.loandroid.demo.documents" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
       <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER"/></intent-filter>

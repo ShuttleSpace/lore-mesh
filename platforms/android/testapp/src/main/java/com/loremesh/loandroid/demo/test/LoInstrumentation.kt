@@ -11,6 +11,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import com.loremesh.loandroid.LoAndroid
 import com.loremesh.loandroid.TaskState
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -103,6 +104,79 @@ class LoInstrumentation : Instrumentation() {
         if (remaining) failed()
     }
 
+    private fun runCmd(name: String, argv: List<String>, cwd: File, env: Map<String, String>): Pair<Int, String> {
+        if (!cwd.exists()) cwd.mkdirs()
+        val pb = ProcessBuilder(argv).directory(cwd).redirectErrorStream(true)
+        pb.environment().putAll(env)
+        val proc = pb.start()
+        val out = proc.inputStream.bufferedReader().readText()
+        val rc = proc.waitFor()
+        Log.i(tag, "CMD $name rc=$rc\n$out")
+        return Pair(rc, out)
+    }
+
+    private fun mobileTests(lines: MutableList<String>, check: (Boolean, String) -> Unit) {
+        val ctx = targetContext
+        val nativeDir = File(ctx.applicationInfo.nativeLibraryDir)
+        val lo = File(nativeDir, "liblo_cli.so")
+        val lore = File(nativeDir, "liblore_cli.so")
+        check(lo.canExecute(), "bundled lo CLI executable present: ${lo.absolutePath}")
+        check(lore.canExecute(), "bundled lore CLI executable present: ${lore.absolutePath}")
+        if (!lo.canExecute() || !lore.canExecute()) return
+        val base = File(ctx.filesDir, "mobile-e2e").apply { deleteRecursively(); mkdirs() }
+        val home = File(base, "home").apply { mkdirs() }
+        val env = mapOf(
+            "HOME" to home.absolutePath,
+            "LO_LORE_BIN" to lore.absolutePath,
+            "LO_IDENTITY" to "android-e2e@localhost",
+            "TMPDIR" to base.absolutePath
+        )
+        val okJson = { text: String -> text.lines().any { it.contains("\"ok\":true") } }
+
+        // Bundle export / verify / import on-device.
+        val bundleDir = File(base, "bundle").apply { mkdirs() }
+        File(bundleDir, "obj.txt").writeText("bundle-from-app")
+        val bundleFile = File(base, "e2e.lob")
+        var r = runCmd("bundle-export", listOf(lo.absolutePath, "--json", "bundle", "export", "--output", bundleFile.absolutePath,
+            "--bundle-id", "android-app-bundle", "--object", "obj/a=obj.txt", "--new-head", "rev-1"), bundleDir, env)
+        check(r.first == 0 && bundleFile.exists() && okJson(r.second), "on-device bundle export via bundled lo CLI")
+        r = runCmd("bundle-verify", listOf(lo.absolutePath, "--json", "bundle", "verify", "--input", bundleFile.absolutePath), bundleDir, env)
+        check(r.first == 0 && okJson(r.second) && r.second.contains("\"valid\":true"), "on-device bundle verify checksum/format")
+        val bundleRepo = File(base, "bundle-repo").apply { mkdirs() }
+        r = runCmd("bundle-import", listOf(lo.absolutePath, "--json", "bundle", "import", "--input", bundleFile.absolutePath,
+            "--repo", bundleRepo.absolutePath, "--branch", "refs/heads/main", "--new-head", "rev-1"), bundleDir, env)
+        val refs = File(bundleRepo, "refs.toml")
+        check(r.first == 0 && okJson(r.second) && refs.exists() && refs.readText().contains("rev-1"), "on-device bundle import updates refs")
+
+        // Local VCS + remote sync + clone + pull through bundled lo CLI and bundled lore CLI.
+        val remoteBase = args?.getString("remote") ?: ""
+        check(remoteBase.startsWith("lore://"), "remote URL argument provided for sync test")
+        if (remoteBase.startsWith("lore://")) {
+            val repoUrl = remoteBase.trimEnd('/') + "/android-app-e2e-" + System.currentTimeMillis()
+            val a = File(base, "sync-a").apply { mkdirs() }
+            val b = File(base, "sync-b")
+            r = runCmd("sync-init", listOf(lo.absolutePath, "--json", "init", repoUrl, a.absolutePath), a, env)
+            check(r.first == 0 && okJson(r.second) && File(a, ".lore").exists(), "on-device lo init creates repo via remote template")
+            File(a, "f.txt").writeText("android-app-first")
+            r = runCmd("sync-stage-1", listOf(lo.absolutePath, "--json", "stage", "."), a, env)
+            check(r.first == 0 && okJson(r.second), "on-device lo stage scans/stages file")
+            r = runCmd("sync-commit-1", listOf(lo.absolutePath, "--json", "commit", "android-first"), a, env)
+            check(r.first == 0 && okJson(r.second) && r.second.contains("android-first"), "on-device lo commit succeeds")
+            r = runCmd("sync-push-1", listOf(lo.absolutePath, "--json", "push"), a, env)
+            check(r.first == 0 && okJson(r.second), "on-device lo push publishes revision to remote")
+            r = runCmd("sync-clone", listOf(lo.absolutePath, "--json", "clone", repoUrl, b.absolutePath), base, env)
+            check(r.first == 0 && okJson(r.second) && File(b, "f.txt").readText() == "android-app-first", "on-device lo clone receives committed file")
+            File(a, "f.txt").writeText("android-app-second")
+            runCmd("sync-stage-2", listOf(lo.absolutePath, "--json", "stage", "."), a, env)
+            r = runCmd("sync-commit-2", listOf(lo.absolutePath, "--json", "commit", "android-second"), a, env)
+            check(r.first == 0 && okJson(r.second), "on-device lo second commit succeeds")
+            r = runCmd("sync-push-2", listOf(lo.absolutePath, "--json", "push"), a, env)
+            check(r.first == 0 && okJson(r.second), "on-device lo push second revision")
+            r = runCmd("sync-pull", listOf(lo.absolutePath, "--json", "sync"), b, env)
+            check(r.first == 0 && okJson(r.second) && File(b, "f.txt").readText() == "android-app-second", "on-device lo sync updates clone from remote")
+        }
+    }
+
     override fun onStart() {
         super.onStart(); runTests()
     }
@@ -113,6 +187,10 @@ class LoInstrumentation : Instrumentation() {
         val check = { cond: Boolean, name: String -> lines.add((if (cond) "PASS" else "FAIL") + " " + name); if (!cond) failed = true }
         try {
             Log.i(tag, "start phase=" + (args?.getString("phase")))
+            val phase = args?.getString("phase") ?: "all"
+            if (phase == "mobile") {
+                mobileTests(lines, check)
+            } else {
             check(LoAndroid.abiVersion() == 1, "JNI ABI version query = 1")
             check(LoAndroid.contractVersion() == "1.0.0", "JNI contract version query = 1.0.0")
             val ctx = LoAndroid.openContext()
@@ -140,8 +218,8 @@ class LoInstrumentation : Instrumentation() {
             try { LoAndroid.openContext().let { val bad = it; it.close(); ctx.createTask() } } catch (_: Throwable) { closedRejected = true }
             check(closedRejected, "JNI released context rejects task creation")
             Log.i(tag, "JNI tests finished")
-            val phase = args?.getString("phase") ?: "all"
             when (phase) { "jni" -> {}; "grant" -> safGrant(lines) { failed = true }; "verify" -> safVerify(lines) { failed = true }; else -> { safGrant(lines) { failed = true }; safVerify(lines) { failed = true } } }
+            }
         } catch (t: Throwable) {
             failed = true; lines.add("FAIL uncaught ${t.javaClass.name}: ${t.message}")
             Log.e(tag, "UNCAUGHT", t)
