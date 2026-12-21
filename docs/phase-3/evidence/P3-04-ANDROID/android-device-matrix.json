@@ -57,14 +57,14 @@
   "traceability": {
     "schema_version": "1.0",
     "artifact": "lo-android-sdk-0.1.0.aar",
-    "aar_sha256": "6c72a32fb07efbbc519ad06ed7c318c9f34383aafe6083f9256c8f11d7930c61",
+    "aar_sha256": "b65cb11def6d2f15b42af6fb225ee8eba24d986f669f8b1cda14f09d2c502931",
     "target_apk": "lo-android-target.apk",
-    "target_apk_sha256": "e0943f2f561076d61620254a1404de73863f14f788c1662450c59619672c017b",
+    "target_apk_sha256": "50fc9f423d07b9c9d9265556a162c78c4e49617c8f576a1403f6cb3fae7ca5de",
     "test_apk": "lo-android-test.apk",
-    "test_apk_sha256": "4e11697dd0201fce71a0572a3ca3dfe00e1d8469a6b29931aaacee48578eefa5",
+    "test_apk_sha256": "44fe4cab95949f5e11757b9fc2a557176370fbef375075eb8d94244c0c8038a2",
     "source": {
       "rust_lib": "target/aarch64-linux-android/release/liblo_ffi.so",
-      "rust_sha256": "dccd13a798c593947afbd78a985294fbb099576d134616bb6db784372eec872c",
+      "rust_sha256": "5d4d7962dfc11500010054c8e1fc27d2bb3b9db189c1697fb1d84f970f20ceaf",
       "wrapper_sources": [
         "bindings/kotlin/src/main/kotlin/com/loremesh/loandroid/LoAndroid.kt"
       ],
@@ -80,5 +80,21 @@
     },
     "loadable_by_test_app": true,
     "abi": "arm64-v8a"
+  },
+  "device_verification": {
+    "device_serial": "3acc2e3b",
+    "status": "PASS",
+    "evidence": [
+      "android-real-device-jni.log",
+      "android-real-device-saf-grant.log",
+      "android-real-device-saf-verify.log"
+    ],
+    "checks": [
+      "12/12 JNI lifecycle/threading/cancel checks",
+      "SAF picker grant persisted read+write",
+      "SAF grant survives force-stop",
+      "SAF revoke releases grant"
+    ],
+    "scope_note": "SDK lifecycle and SAF verified on device; local VCS/sync/bundle loop remains BLOCKED per capability matrix."
   }
 }
