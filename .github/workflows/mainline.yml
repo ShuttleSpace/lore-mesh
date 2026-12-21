@@ -47,6 +47,33 @@ jobs:
         run: |
           python tests/e2e/run_e2e.py
           python tools/benchmarks/run_benchmarks.py
+  wasm-local-vcs:
+    name: wasm local vcs (chromium)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install wasm-bindgen CLI
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - name: Build WASM local VCS
+        run: python tools/wasm/build_wasm.py
+      - name: Browser OPFS/IndexedDB/Worker/bundle E2E
+        run: node bindings/web/tests/browser.mjs | tee bindings/web/browser-e2e.log
+      - name: Upload browser E2E log
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm-local-vcs-browser-log
+          path: bindings/web/browser-e2e.log
   desktop:
     name: desktop release (${{ matrix.label }})
     strategy:

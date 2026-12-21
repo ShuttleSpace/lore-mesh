@@ -1,0 +1,508 @@
+import init, * as core from '../pkg/lo_wasm.js';
+import {
+  OpfsStore,
+  deleteMetadata,
+  getMetadata,
+  putMetadata,
+} from './storage.js';
+
+const BUNDLE_MAGIC = new Uint8Array([0x4c, 0x4d, 0x57, 0x42, 0x31, 0, 0, 0]); // LMWB1\0\0\0
+const BUNDLE_VERSION = 1;
+const BUNDLE_FORMAT = 'loremesh-wasm-bundle-v1';
+
+let wasmReady;
+async function ensureWasm() {
+  if (!wasmReady) wasmReady = init();
+  await wasmReady;
+}
+
+function utf8Encode(value) {
+  if (typeof value === 'string') return new TextEncoder().encode(value);
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  throw new Error('content must be string or Uint8Array');
+}
+
+function utf8Decode(bytes) {
+  return new TextDecoder().decode(bytes);
+}
+
+function readU32(view, offset) {
+  return view.getUint32(offset, true);
+}
+
+function writeU32(view, offset, value) {
+  view.setUint32(offset, value, true);
+}
+
+function bytesEqual(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+export class LocalRepo {
+  constructor({ name, repoId, stateJson, author, base, objectStore, worktreeStore }) {
+    this.name = name;
+    this.repoId = repoId;
+    this.stateJson = stateJson;
+    this.data = JSON.parse(stateJson);
+    this.author = author || 'browser@local';
+    this.base = base;
+    this.objectStore = objectStore;
+    this.worktreeStore = worktreeStore;
+  }
+
+  static async capabilities() {
+    await ensureWasm();
+    const picker = typeof globalThis.showSaveFilePicker === 'function'
+      && typeof globalThis.showOpenFilePicker === 'function';
+    let persisted = false;
+    let estimate = null;
+    try {
+      if (globalThis.navigator?.storage?.persisted) persisted = await navigator.storage.persisted();
+      if (globalThis.navigator?.storage?.estimate) estimate = await navigator.storage.estimate();
+    } catch {
+      // Storage Manager is not available in every worker/browser context.
+    }
+    return {
+      localVcs: true,
+      wasm: true,
+      wasmVersion: core.version(),
+      persistence: ['opfs', 'indexeddb'],
+      bundleFormat: BUNDLE_FORMAT,
+      filePicker: picker ? 'file-system-access' : 'download-input-fallback',
+      remoteSync: 'UNSUPPORTED_NO_BROWSER_GATEWAY',
+      nativeServer: false,
+      arbitraryPathAccess: false,
+      backgroundExecution: false,
+      persisted,
+      estimate,
+      adapter: 'experimental-lore-free-local-vcs',
+    };
+  }
+
+  async requestPersistentStorage() {
+    if (!globalThis.navigator?.storage?.persist) return false;
+    return navigator.storage.persist();
+  }
+
+  static async create(name, options = {}) {
+    await ensureWasm();
+    if (typeof name !== 'string' || !name.trim()) throw new Error('repository name is required');
+    if (await getMetadata(name)) throw new Error(`repository ${name} already exists`);
+    const repoId = options.repoId || `repo-${crypto.randomUUID().replace(/-/g, '')}`;
+    const stateJson = core.init(name, repoId);
+    const base = await OpfsStore.open();
+    const objectStore = await base.repoStore(repoId, 'objects');
+    const worktreeStore = await base.repoStore(repoId, 'worktree');
+    await putMetadata({ name, repo_id: repoId, state_json: stateJson, updated_at: Date.now() });
+    return new LocalRepo({ name, repoId, stateJson, author: options.author, base, objectStore, worktreeStore });
+  }
+
+  static async open(name, options = {}) {
+    await ensureWasm();
+    const meta = await getMetadata(name);
+    if (!meta) throw new Error(`repository ${name} not found`);
+    core.validate_state(meta.state_json);
+    const base = await OpfsStore.open();
+    const objectStore = await base.repoStore(meta.repo_id, 'objects');
+    const worktreeStore = await base.repoStore(meta.repo_id, 'worktree');
+    const repo = new LocalRepo({
+      name,
+      repoId: meta.repo_id,
+      stateJson: meta.state_json,
+      author: options.author || meta.author,
+      base,
+      objectStore,
+      worktreeStore,
+    });
+    await repo._reconcileWorktree();
+    return repo;
+  }
+
+  static async exists(name) {
+    return Boolean(await getMetadata(name));
+  }
+
+  static async remove(name) {
+    const meta = await getMetadata(name);
+    if (!meta) return false;
+    const base = await OpfsStore.open();
+    await base.removeRepo(meta.repo_id);
+    await deleteMetadata(name);
+    return true;
+  }
+
+  async _persist(nextStateJson) {
+    const parsed = JSON.parse(nextStateJson);
+    await putMetadata({
+      name: this.name,
+      repo_id: parsed.repo_id,
+      state_json: nextStateJson,
+      author: this.author,
+      updated_at: Date.now(),
+    });
+    this.stateJson = nextStateJson;
+    this.data = parsed;
+  }
+
+  async _writeObject(hash, bytes) {
+    const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const actual = core.hash_bytes(data);
+    if (actual !== hash) throw new Error(`object hash mismatch: expected ${hash}, got ${actual}`);
+    await this.objectStore.writeFile(hash, data);
+  }
+
+  async _readObject(hash) {
+    const bytes = await this.objectStore.readFile(hash);
+    const actual = core.hash_bytes(bytes);
+    if (actual !== hash) throw new Error(`object ${hash} failed integrity check`);
+    return bytes;
+  }
+
+  async _reconcileWorktree() {
+    const files = await this.worktreeStore.listFiles();
+    let next = this.stateJson;
+    const present = new Set(files);
+    for (const path of files) {
+      const bytes = await this.worktreeStore.readFile(path);
+      const hash = core.hash_bytes(bytes);
+      let objectExists = true;
+      try {
+        await this._readObject(hash);
+      } catch {
+        objectExists = false;
+      }
+      if (!objectExists) await this._writeObject(hash, bytes);
+      if (next !== this.stateJson || this.data.worktree[path] !== hash) {
+        next = core.record_worktree(next, path, hash);
+      } else if (this.data.worktree[path] !== hash) {
+        next = core.record_worktree(next, path, hash);
+      }
+    }
+    for (const path of Object.keys(this.data.worktree)) {
+      if (!present.has(path)) next = core.remove_worktree(next, path);
+    }
+    if (next !== this.stateJson) await this._persist(next);
+  }
+
+  status() {
+    return JSON.parse(core.status(this.stateJson));
+  }
+
+  diff() {
+    return JSON.parse(core.diff(this.stateJson));
+  }
+
+  branches() {
+    return {
+      current: this.data.head,
+      branches: Object.entries(this.data.branches).map(([name, tip]) => ({ name, tip })),
+    };
+  }
+
+  log(limit = 20) {
+    return JSON.parse(core.log(this.stateJson, limit));
+  }
+
+  async readFile(path) {
+    return this.worktreeStore.readFile(path);
+  }
+
+  async readText(path) {
+    return utf8Decode(await this.worktreeStore.readFile(path));
+  }
+
+  async writeFile(path, content) {
+    const bytes = utf8Encode(content);
+    const hash = core.hash_bytes(bytes);
+    const next = core.record_worktree(this.stateJson, path, hash);
+    await this._writeObject(hash, bytes);
+    await this.worktreeStore.writeFile(path, bytes);
+    await this._persist(next);
+    return { path, hash, size: bytes.length };
+  }
+
+  async deleteFile(path) {
+    const next = core.remove_worktree(this.stateJson, path);
+    await this.worktreeStore.deleteFile(path);
+    await this._persist(next);
+    return { path, deleted: true };
+  }
+
+  async stage(path) {
+    let bytes;
+    try {
+      bytes = await this.worktreeStore.readFile(path);
+    } catch (err) {
+      if (err?.name === 'NotFoundError') {
+        const next = core.stage_delete(this.stateJson, path);
+        await this._persist(next);
+        return { path, status: 'deleted' };
+      }
+      throw err;
+    }
+    const hash = core.hash_bytes(bytes);
+    const next = core.stage(this.stateJson, path, hash);
+    await this._writeObject(hash, bytes);
+    await this._persist(next);
+    return { path, hash, status: 'staged' };
+  }
+
+  async stageAll() {
+    const files = await this.worktreeStore.listFiles();
+    const present = new Set(files);
+    let next = this.stateJson;
+    for (const path of files) {
+      const bytes = await this.worktreeStore.readFile(path);
+      const hash = core.hash_bytes(bytes);
+      await this._writeObject(hash, bytes);
+      next = core.stage(next, path, hash);
+    }
+    const indexPaths = Object.keys(JSON.parse(next).index);
+    for (const path of indexPaths) {
+      if (!present.has(path)) next = core.stage_delete(next, path);
+    }
+    await this._persist(next);
+    return this.status();
+  }
+
+  async unstage(path) {
+    const next = core.unstage(this.stateJson, path);
+    await this._persist(next);
+    return this.status();
+  }
+
+  async commit(message, options = {}) {
+    const author = options.author || this.author;
+    const timestamp = BigInt(options.timestamp ?? Math.floor(Date.now() / 1000));
+    const next = core.commit(this.stateJson, message, author, timestamp);
+    await this._persist(next);
+    return this.log(1)[0];
+  }
+
+  async createBranch(name) {
+    const next = core.create_branch(this.stateJson, name);
+    await this._persist(next);
+    return this.branches();
+  }
+
+  async checkout(branch) {
+    const tree = JSON.parse(core.tree_for_rev(this.stateJson, branch));
+    const blobs = new Map();
+    for (const hash of new Set(Object.values(tree))) blobs.set(hash, await this._readObject(hash));
+    const next = core.checkout(this.stateJson, branch);
+    for (const [path, hash] of Object.entries(tree)) {
+      await this.worktreeStore.writeFile(path, blobs.get(hash));
+    }
+    const stale = await this.worktreeStore.listFiles();
+    for (const path of stale) {
+      if (!Object.prototype.hasOwnProperty.call(tree, path)) await this.worktreeStore.deleteFile(path);
+    }
+    await this._persist(next);
+    return { branch, files: Object.keys(tree).length };
+  }
+
+  async show(rev, path) {
+    const hash = core.show_path(this.stateJson, rev, path);
+    return this._readObject(hash);
+  }
+
+  async showText(rev, path) {
+    return utf8Decode(await this.show(rev, path));
+  }
+
+  async verify() {
+    core.validate_state(this.stateJson);
+    const hashes = JSON.parse(core.referenced_hashes(this.stateJson));
+    for (const hash of hashes) await this._readObject(hash);
+    const files = await this.worktreeStore.listFiles();
+    for (const path of files) {
+      const bytes = await this.worktreeStore.readFile(path);
+      const hash = core.hash_bytes(bytes);
+      if (this.data.worktree[path] !== hash) throw new Error(`worktree metadata mismatch for ${path}`);
+    }
+    const tracked = Object.keys(this.data.worktree);
+    if (tracked.length !== files.length) throw new Error('worktree metadata lists missing files');
+    return { ok: true, objects: hashes.length, worktreeFiles: files.length, head: this.data.branches[this.data.head] };
+  }
+
+  async exportBundle() {
+    const hashes = JSON.parse(core.referenced_hashes(this.stateJson));
+    const objects = [];
+    let total = 0;
+    for (const hash of hashes) {
+      const bytes = await this._readObject(hash);
+      objects.push({ hash, bytes });
+      total += bytes.length;
+    }
+    const objectsMeta = objects.map(({ hash, bytes }) => ({ hash, size: bytes.length }));
+    const manifestJson = core.bundle_manifest(this.stateJson, JSON.stringify(objectsMeta));
+    const manifestBytes = new TextEncoder().encode(manifestJson);
+    const out = new Uint8Array(16 + manifestBytes.length + total);
+    out.set(BUNDLE_MAGIC, 0);
+    const view = new DataView(out.buffer);
+    writeU32(view, 8, BUNDLE_VERSION);
+    writeU32(view, 12, manifestBytes.length);
+    out.set(manifestBytes, 16);
+    let offset = 16 + manifestBytes.length;
+    for (const { bytes } of objects) {
+      out.set(bytes, offset);
+      offset += bytes.length;
+    }
+    return out;
+  }
+
+  static async parseBundle(input) {
+    await ensureWasm();
+    const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+    if (bytes.length < 16) throw new Error('bundle too short');
+    if (!bytesEqual(bytes.subarray(0, 8), BUNDLE_MAGIC)) throw new Error('bad bundle magic');
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (readU32(view, 8) !== BUNDLE_VERSION) throw new Error('unsupported bundle version');
+    const manifestLen = readU32(view, 12);
+    if (16 + manifestLen > bytes.length) throw new Error('truncated bundle manifest');
+    const manifestJson = utf8Decode(bytes.subarray(16, 16 + manifestLen));
+    const manifest = JSON.parse(manifestJson);
+    if (manifest.format !== BUNDLE_FORMAT || manifest.manifest_version !== 1) {
+      throw new Error('unsupported bundle format');
+    }
+    const stateJson = JSON.stringify(manifest.state);
+    core.validate_state(stateJson);
+    const seen = new Set();
+    let offset = 16 + manifestLen;
+    const objects = new Map();
+    for (const entry of manifest.objects) {
+      if (!entry || typeof entry.hash !== 'string' || typeof entry.size !== 'number' || entry.size < 0) {
+        throw new Error('invalid bundle object entry');
+      }
+      if (seen.has(entry.hash)) throw new Error('duplicate bundle object');
+      seen.add(entry.hash);
+      if (offset + entry.size > bytes.length) throw new Error('truncated bundle object');
+      const data = bytes.subarray(offset, offset + entry.size);
+      const actual = core.hash_bytes(data);
+      if (actual !== entry.hash) throw new Error(`bundle object ${entry.hash} hash mismatch`);
+      objects.set(entry.hash, data);
+      offset += entry.size;
+    }
+    if (offset !== bytes.length) throw new Error('trailing bytes in bundle');
+    const referenced = JSON.parse(core.referenced_hashes(stateJson));
+    for (const hash of referenced) if (!objects.has(hash)) throw new Error(`bundle missing object ${hash}`);
+    return { manifest, stateJson, objects };
+  }
+
+  static async importBundle(input, options = {}) {
+    const { manifest, stateJson, objects } = await LocalRepo.parseBundle(input);
+    const name = options.name || manifest.state.name;
+    if (await getMetadata(name)) throw new Error(`repository ${name} already exists`);
+    const repoId = options.repoId || `repo-${crypto.randomUUID().replace(/-/g, '')}`;
+    const nextState = core.rename_state(stateJson, repoId, name);
+    core.validate_state(nextState);
+    const data = JSON.parse(nextState);
+    const base = await OpfsStore.open();
+    const objectStore = await base.repoStore(repoId, 'objects');
+    const worktreeStore = await base.repoStore(repoId, 'worktree');
+    for (const [hash, bytes] of objects) {
+      await objectStore.writeFile(hash, bytes);
+    }
+    for (const [path, hash] of Object.entries(data.worktree)) {
+      const bytes = objects.get(hash);
+      if (!bytes) throw new Error(`bundle worktree object ${hash} missing`);
+      await worktreeStore.writeFile(path, bytes);
+    }
+    await putMetadata({
+      name,
+      repo_id: repoId,
+      state_json: nextState,
+      author: options.author,
+      updated_at: Date.now(),
+    });
+    return new LocalRepo({
+      name,
+      repoId,
+      stateJson: nextState,
+      author: options.author,
+      base,
+      objectStore,
+      worktreeStore,
+    });
+  }
+
+  async exportBundleFile(filename = `${this.name}.lmb`) {
+    const bytes = await this.exportBundle();
+    if (typeof globalThis.showSaveFilePicker === 'function') {
+      try {
+        const handle = await globalThis.showSaveFilePicker({
+          suggestedName: filename,
+          types: [{ description: 'Lo WASM local repository bundle', accept: { 'application/octet-stream': ['.lmb'] } }],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(bytes);
+        await writable.close();
+        return { method: 'file-system-access', filename, bytes: bytes.length };
+      } catch (err) {
+        if (err?.name === 'AbortError') return null;
+        if (err?.name !== 'SecurityError' && err?.name !== 'NotAllowedError') throw err;
+      }
+    }
+    if (typeof document === 'undefined') throw new Error('file export requires a document or File System Access API');
+    const blob = new Blob([bytes], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return { method: 'download', filename, bytes: bytes.length };
+  }
+
+  static async pickBundleFile() {
+    if (typeof globalThis.showOpenFilePicker === 'function') {
+      try {
+        const [handle] = await globalThis.showOpenFilePicker({
+          multiple: false,
+          types: [{ description: 'Lo WASM local repository bundle', accept: { 'application/octet-stream': ['.lmb'] } }],
+        });
+        return handle.getFile();
+      } catch (err) {
+        if (err?.name === 'AbortError') return null;
+        if (err?.name !== 'SecurityError' && err?.name !== 'NotAllowedError') throw err;
+      }
+    }
+    if (typeof document === 'undefined') throw new Error('file import requires a document or File System Access API');
+    return new Promise((resolve, reject) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.lmb,application/octet-stream';
+      input.style.display = 'none';
+      input.onchange = () => {
+        const file = input.files && input.files[0];
+        input.remove();
+        if (file) resolve(file);
+        else reject(new Error('no file selected'));
+      };
+      input.oncancel = () => {
+        input.remove();
+        reject(new Error('file selection cancelled'));
+      };
+      document.body.appendChild(input);
+      input.click();
+    });
+  }
+
+  static async importFromFile(file, options = {}) {
+    if (!file || typeof file.arrayBuffer !== 'function') throw new Error('a File/Blob is required');
+    return LocalRepo.importBundle(new Uint8Array(await file.arrayBuffer()), options);
+  }
+
+  async importFromPicker(options = {}) {
+    const file = await LocalRepo.pickBundleFile();
+    if (!file) return null;
+    return LocalRepo.importFromFile(file, options);
+  }
+}

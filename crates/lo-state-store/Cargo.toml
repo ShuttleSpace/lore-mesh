@@ -7,3 +7,6 @@ edition.workspace = true
 lo-domain = { path = "../lo-domain" }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 sha2 = "0.10.9"
+
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled", "wasm-bindgen"] }

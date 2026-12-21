@@ -24,6 +24,7 @@ members = [
   "crates/lo-extension-runtime",
   "crates/lo-merge-core",
   "crates/lo-ffi",
+  "crates/lo-wasm",
 
 ]
 

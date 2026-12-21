@@ -115,6 +115,11 @@
       "owner": "FFI Lead",
       "phase": "Phase 3",
       "admission_adr": "ADR-002"
+    },
+    "lo-wasm": {
+      "owner": "Platform Integration Lead",
+      "phase": "Post-Phase 4 experimental",
+      "admission_adr": "ADR-009"
     }
   },
   "allowed_edges": {
@@ -207,6 +212,12 @@
     "lo-ffi": [
       "lo-domain",
       "lo-api"
+    ],
+    "lo-wasm": [
+      "serde",
+      "serde_json",
+      "sha2",
+      "wasm-bindgen"
     ]
   },
   "forbidden_dependencies": {

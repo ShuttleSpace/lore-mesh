@@ -1,0 +1,19 @@
+{
+  "name": "@loremesh/local-wasm",
+  "version": "0.1.0",
+  "description": "Experimental browser WASM local VCS with OPFS/IndexedDB persistence",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "pkg",
+    "README.md"
+  ],
+  "scripts": {
+    "build:wasm": "python3 ../../tools/wasm/build_wasm.py",
+    "test": "node tests/browser.mjs"
+  }
+}
