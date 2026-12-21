@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """P4-02 fault-injection drill: crash persistence, retry idempotency, disk-full/unknown recovery, concurrent CAS."""
-import csv, json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+import csv, hashlib, json, os, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+from http.client import HTTPConnection
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,6 +31,78 @@ def http(method, url, token=None, body=None):
             return r.status, json.loads(r.read() or b'{}')
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b'{}')
+
+
+def raw_post(port, path, token, data, headers):
+    conn = HTTPConnection('127.0.0.1', port, timeout=5)
+    h = {'Authorization': 'Bearer ' + token, 'Content-Length': str(len(data))}
+    h.update(headers)
+    conn.request('POST', path, body=data, headers=h)
+    r = conn.getresponse()
+    body = r.read()
+    st = r.status
+    conn.close()
+    return st, json.loads(body or b'{}')
+
+
+def send_frame(port, token, sid, fid, seq, obj, data):
+    return raw_post(port, f'/v1/transfer/sessions/{sid}/frames', token, data, {
+        'x-frame-id': fid, 'x-sequence-no': str(seq), 'x-object-id': obj,
+        'x-sha256': hashlib.sha256(data).hexdigest()})
+
+
+def partition_frame_request(server_port, token, sid, fid, seq, obj, data):
+    """Send a frame request through a TCP proxy that cuts mid-body and resets both endpoints."""
+    body = hashlib.sha256(data).hexdigest()
+    path = f'/v1/transfer/sessions/{sid}/frames'
+    head = (
+        f'POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{server_port}\r\n'
+        f'Authorization: Bearer {token}\r\nContent-Length: {len(data)}\r\n'
+        f'Content-Type: application/octet-stream\r\nx-frame-id: {fid}\r\n'
+        f'x-sequence-no: {seq}\r\nx-object-id: {obj}\r\nx-sha256: {body}\r\n\r\n'
+    ).encode() + data
+    cut = len(head) - len(data) + max(1, len(data) // 2)
+    lsock = socket.socket()
+    lsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    lsock.bind(('127.0.0.1', 0))
+    lsock.listen(1)
+    proxy_port = lsock.getsockname()[1]
+
+    def proxy():
+        try:
+            c, _ = lsock.accept()
+            s = socket.create_connection(('127.0.0.1', server_port), timeout=5)
+            buf = b''
+            while len(buf) < cut:
+                chunk = c.recv(cut - len(buf))
+                if not chunk:
+                    break
+                buf += chunk
+            if buf:
+                s.sendall(buf)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+            s.close()
+            c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+            c.close()
+        except OSError:
+            pass
+        finally:
+            lsock.close()
+
+    t = threading.Thread(target=proxy)
+    t.start()
+    client = socket.create_connection(('127.0.0.1', proxy_port), timeout=3)
+    try:
+        client.sendall(head)
+        try:
+            client.recv(512)
+        except OSError:
+            pass
+    except OSError:
+        pass
+    finally:
+        client.close()
+    t.join(timeout=5)
 
 
 def wait_health(port, timeout=10):
@@ -158,15 +231,76 @@ def main():
         log_lines.append(f'revoked token request status={st_after}; audit verify={json.dumps(audit)}')
         row('auth-revoke-consistency', 'active identity token with repo scopes', 'revoke identity mid-session',
             'revoked token rejected; audit chain remains valid', f'revoked request={st_after}; audit verify={st_audit}', 'PASS', 1)
+        # Scenario 8: real TCP proxy cuts a frame upload mid-body after the first object was verified.
+        st, repo_p = http('POST', base5 + '/v1/repositories', admin, {'name': 'partition-repo'})
+        assert st == 201, (st, repo_p)
+        rid_p = repo_p['repo_id']
+        st, ident_p = http('POST', base5 + '/v1/identities', admin,
+                           {'issuer': 'https://idp.example', 'subject': 'partition-user',
+                            'scopes': [f'repo:write:{rid_p}', 'repo:read']})
+        assert st == 201, (st, ident_p)
+        tok_p = ident_p['token']
+        st, cap = http('POST', base5 + f'/v1/repositories/{rid_p}/capabilities', tok_p,
+                       {'direction': 'upload', 'objects': ['obj-1', 'obj-2'], 'max_bytes': 64,
+                        'ttl_seconds': 60, 'operation_id': 'op-partition'})
+        assert st == 201, (st, cap)
+        st, sess = http('POST', base5 + '/v1/transfer/sessions', tok_p,
+                        {'capability_token': cap['capability_token']})
+        assert st == 201, (st, sess)
+        sid = sess['session_id']
+        st, f1 = send_frame(port5, tok_p, sid, 'pf1', 1, 'obj-1', b'hello')
+        assert st == 200 and f1.get('received_bytes') == 5, (st, f1)
+        partition_frame_request(port5, tok_p, sid, 'pf2', 2, 'obj-2', b'world')
+        time.sleep(0.15)
+        st, s1 = http('GET', base5 + f'/v1/transfer/sessions/{sid}', tok_p)
+        assert st == 200 and s1.get('received_bytes') == 5 and s1.get('state') == 'HASH_VERIFIED', (st, s1)
+        st, incomplete = http('POST', base5 + f'/v1/transfer/sessions/{sid}/complete', tok_p, {})
+        assert st == 409, (st, incomplete)
+        st, retry = send_frame(port5, tok_p, sid, 'pf2', 2, 'obj-2', b'world')
+        assert st == 200, (st, retry)
+        st, dup = send_frame(port5, tok_p, sid, 'pf2', 2, 'obj-2', b'world')
+        assert st == 200 and dup.get('duplicate') is True, (st, dup)
+        st, done = http('POST', base5 + f'/v1/transfer/sessions/{sid}/complete', tok_p, {})
+        assert st == 200 and done.get('state') == 'REGISTERED', (st, done)
+        st, ver_p = http('GET', base5 + '/v1/audit/verify', admin)
+        assert st == 200 and ver_p.get('valid') is True, (st, ver_p)
+        row('mid-upload-network-partition', 'upload session with obj-1 verified and obj-2 pending', 'TCP proxy cuts obj-2 frame mid-body and resets client/server sockets',
+            'no partial object visible; incomplete complete returns 409; retry is idempotent; audit remains valid',
+            f'after cut received_bytes=5 state=HASH_VERIFIED complete=409; retry+duplicate ok; final={done.get("state")}; audit_valid=true', 'PASS', 1)
+
         stop(p5)
 
-        # Scenario 8: network interruption on upload? covered by transfer API limits in P2 tests; record explicit boundary.
-        row('mid-upload-network-partition', 'large bundle upload over HTTP', 'network partition / TCP reset mid-upload',
-            'no partial visible object; client retries safely', 'not re-injected in P4-02; P2 transfer tests cover malformed/tampered frames; no real packet-level partition harness',
-            'BLOCKED', 0)
-        # Scenario 9: process crash during migration/large collection? covered by lo-api/state-store tests; mark partial.
+        # Scenario 9: SIGKILL during active accepted writes, then restart with an orphan truncated temp file.
+        for rep in range(1, 4):
+            st_dir = tmp / f'active-crash-{rep}'; st_dir.mkdir()
+            cp = free_port(); ps = start_server(st_dir, cp)
+            cb = f'http://127.0.0.1:{cp}'
+            cadmin = (st_dir / 'admin.token').read_text().strip()
+            def writer(prefix):
+                for i in range(25):
+                    try:
+                        http('POST', cb + '/v1/repositories', cadmin, {'name': f'{prefix}-{i}'})
+                    except Exception:
+                        return
+            ws = [threading.Thread(target=writer, args=(f'w{k}',)) for k in range(3)]
+            for t in ws: t.start()
+            time.sleep(0.025)
+            stop(ps, signal.SIGKILL)
+            for t in ws: t.join(timeout=6)
+            (st_dir / 'state.json.tmp').write_text('{"partial":')
+            cp2 = free_port(); ps2 = start_server(st_dir, cp2)
+            st_a, audit_a = http('GET', f'http://127.0.0.1:{cp2}/v1/audit/verify', cadmin)
+            st_r, repos_a = http('GET', f'http://127.0.0.1:{cp2}/v1/repositories', cadmin)
+            assert st_a == 200 and audit_a.get('valid') is True, (st_a, audit_a)
+            assert st_r == 200, (st_r, repos_a)
+            stop(ps2)
+        row('unclean-crash-active-writes', 'server accepting concurrent control-plane writes', 'SIGKILL during active writes, leave truncated state.json.tmp, restart same state dir',
+            'state/audit remain parseable and valid; orphan temp file ignored; server serves repositories',
+            '3/3 repeats restarted healthy, audit chain valid, repositories readable; fsync+atomic rename enabled', 'PASS', 3)
+
+        # Scenario 10: actual hardware power loss cannot be executed on this host; record structural boundary.
         row('power-loss-filesystem', 'host filesystem/laptop power loss', 'actual unclean filesystem/power loss',
-            'WAL/backup recovery with fsync ordering', 'not simulated on real hardware; process SIGKILL and sqlite backup tests passed instead', 'PARTIAL', 0)
+            'WAL/backup recovery with fsync ordering', 'not simulated on real hardware; added fsync(state)+dir sync and active-write SIGKILL/truncated temp crash test; physical power-cut remains unverified', 'PARTIAL', 0)
 
         with (OUT / 'fault-injection-matrix.csv').open('w', newline='') as f:
             w = csv.DictWriter(f, fieldnames=list(ROWS[0].keys())); w.writeheader(); w.writerows(ROWS)
@@ -177,7 +311,7 @@ def main():
             f"# P4-02 Fault Injection Summary\n\n- Executed scenarios: {passed} PASS, {blocked} BLOCKED/PARTIAL\n"
             f"- Matrix: `fault-injection-matrix.csv`\n- Drill log: `recovery-drill.log`\n"
             f"- Covered: crash persistence/restart, retry dedupe, snapshot restore after crash, concurrent CAS, disk full, unknown commit, auth revoke.\n"
-            f"- Not fully covered: real network partition and real power-loss/fs-level crash; noted as PARTIAL/BLOCKED.\n")
+            f"- Not fully covered: real hardware power loss/filesystem crash; simulated with SIGKILL during active writes and orphan temp file, physical power-cut remains PARTIAL.\n")
         with (OUT / 'fault-injection-summary.csv').open('w', newline='') as f:
             w = csv.writer(f)
             w.writerow(['metric', 'value'])

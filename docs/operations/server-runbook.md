@@ -30,6 +30,8 @@ lo-server doctor --state-dir /backup/lo-...
 - `COMPLETE`: safe to restore.
 - `INCOMPLETE`: do not restore; inspect `reason` and retake after fixing server/audit state.
 
+The manifest also records `components`: `control-plane` (`COMPLETE`/`INCOMPLETE`) and `repository-blobs` (`NOT_INCLUDED` in V0.1 because the server has no repository storage backend and no official Lore blob-store snapshot API; do not substitute private Lore Store file copying, and back up client repositories through supported public Lore/Lo Bundle workflows).
+
 Writes after the last successful snapshot are not captured. RPO equals the operator-defined snapshot interval; see `docs/phase-4/evidence/P4-03-BACKUP-DR/rpo-rto-measurement.json` for the measured post-snapshot exposure and restore time.
 
 ## Restore (isolated verification, controlled switch)

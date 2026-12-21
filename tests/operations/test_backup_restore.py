@@ -91,8 +91,11 @@ def main():
     assert m['consistency'] == 'COMPLETE', m
     manifest = json.loads((snap1 / 'backup-manifest.json').read_text())
     assert manifest['schema_version'] == '1.0' and len(manifest['files']) == 3
+    comps = {c['name']: c for c in manifest['components']}
+    assert comps['control-plane']['consistency'] == 'COMPLETE', manifest
+    assert comps['repository-blobs']['consistency'] == 'NOT_INCLUDED' and comps['repository-blobs'].get('reason'), manifest
     assert run([str(SERVER), 'verify', '--state-dir', str(snap1)]).returncode == 0
-    print('PASS snapshot COMPLETE with checksum manifest and audit verification')
+    print('PASS snapshot COMPLETE with checksum manifest, component scope and audit verification')
 
     # Corrupt source state/audit, snapshot must be marked INCOMPLETE, restore must refuse.
     bad_src = tmp / 'bad-src'; shutil.copytree(srv, bad_src)
@@ -126,7 +129,12 @@ def main():
         assert st == 200 and 'rev-dr-1' in json.dumps(br), (st, br)
         st, ver = http('GET', base2 + '/v1/audit/verify', admin)
         assert st == 200 and ver.get('valid') is True, (st, ver)
-        print('PASS isolated restore serves stored repo/ref/identity/permissions and valid audit chain')
+        st, pub2 = http('POST', base2 + f'/v1/repositories/{rid}/publish', tok,
+                        {'branch': 'main', 'expected_head': 'rev-dr-1', 'new_head': 'rev-dr-2', 'operation_id': 'dr-2'})
+        assert st == 200, (st, pub2)
+        st, br2 = http('GET', base2 + f'/v1/repositories/{rid}/branches', admin)
+        assert st == 200 and 'rev-dr-2' in json.dumps(br2), (st, br2)
+        print('PASS isolated restore serves stored repo/ref/identity/permissions and valid audit chain; post-restore publish accepted')
     finally:
         stop(p2)
     # old token still works only where identity/state restored; API is usable

@@ -1,12 +1,13 @@
 metric,value
-scenarios_total,8
-pass,6
-blocked_or_partial,2
+scenarios_total,9
+pass,8
+blocked_or_partial,1
 crash-persistence-restart,PASS
 snapshot-restore-after-crash,PASS
 concurrent-write-cas,PASS
 disk-full-write-failure,PASS
 crash-during-commit-unknown-outcome,PASS
 auth-revoke-consistency,PASS
-mid-upload-network-partition,BLOCKED
+mid-upload-network-partition,PASS
+unclean-crash-active-writes,PASS
 power-loss-filesystem,PARTIAL

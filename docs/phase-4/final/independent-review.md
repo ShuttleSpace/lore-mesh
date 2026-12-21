@@ -44,3 +44,9 @@ Reviewed `docs/phase-4/final/phase-result.json` against raw evidence directories
 ## Addendum — user-approved scope adjustments (2026-12-21)
 
 Gate 4 is **PASS under user-approved scope adjustments SA-4-01/02/03**, recorded in `docs/phase-4/final/phase-result.json#approved_scope_adjustments`: release signing is deferred to final unified production hardening (unsigned checksum-only internal RC only, not a public production release); third-party penetration test and residual risk closure are deferred; mobile verification uses connected Android real device + iOS Simulator, other platforms use GitHub Actions CI, and physical iOS / Android full local VCS loop / Windows-Linux packaged baselines remain deferred scope. No artifact is claimed as signed or production-ready.
+
+## Post-gate gap closure (2026-12-21)
+
+- P4-02 network partition is now executed: a TCP proxy cuts a transfer frame mid-body and resets both sockets; no partial object is visible, complete returns 409, retry is idempotent, final state REGISTERED, audit valid. Fault matrix is now 8 PASS, 1 PARTIAL.
+- P4-02 active-write crash simulation now runs SIGKILL while concurrent control-plane writes are in flight, leaves an orphan truncated `state.json.tmp`, restarts and verifies valid audit/state 3/3 times; server persistence now fsyncs state file + parent directory. Actual hardware power loss remains PARTIAL/unverified.
+- P4-03 manifest now records scope components (`control-plane COMPLETE`, `repository-blobs NOT_INCLUDED` with reason) and isolated restore drill additionally verifies a post-restore publish. Lore blob-store snapshot remains a documented gap because no official snapshot API exists and private Store copying is forbidden.

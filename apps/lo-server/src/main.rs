@@ -1,6 +1,7 @@
 use lo_server_core::{Json, Server, ServerConfig};
 use sha2::{Digest, Sha256};
-use std::fs;
+use std::fs::{self, File};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -41,8 +42,24 @@ fn validate_state_dir(dir: &Path) -> Result<(), String> {
 
 fn copy_file(src: &Path, dst: &Path) -> Result<(), String> {
     fs::copy(src, dst)
-        .map(|_| ())
-        .map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))
+        .map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))?;
+    sync_file(dst).map_err(|e| format!("sync {}: {e}", dst.display()))
+}
+
+fn sync_file(path: &Path) -> std::io::Result<()> {
+    File::open(path)?.sync_all()
+}
+
+fn sync_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        File::open(path)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
 }
 
 fn now_secs() -> u64 {
@@ -103,6 +120,23 @@ fn write_manifest(
         ),
         ("files", Json::Arr(files)),
         ("consistency", Json::s(consistency)),
+        (
+            "components",
+            Json::Arr(vec![
+                Json::obj(vec![
+                    ("name", Json::s("control-plane")),
+                    ("consistency", Json::s(consistency)),
+                ]),
+                Json::obj(vec![
+                    ("name", Json::s("repository-blobs")),
+                    ("consistency", Json::s("NOT_INCLUDED")),
+                    (
+                        "reason",
+                        Json::s("V0.1 server does not store repository blobs; no official Lore blob store snapshot API is available"),
+                    ),
+                ]),
+            ]),
+        ),
     ];
     if let Some(r) = reason {
         pairs.push(("reason", Json::s(r)));
@@ -110,8 +144,13 @@ fn write_manifest(
     let manifest = Json::obj(pairs);
     let p = out.join("backup-manifest.json");
     let tmp = out.join("backup-manifest.json.tmp");
-    fs::write(&tmp, manifest.dump()).map_err(|e| format!("write manifest: {e}"))?;
+    let mut f = File::create(&tmp).map_err(|e| format!("write manifest: {e}"))?;
+    f.write_all(manifest.dump().as_bytes())
+        .map_err(|e| format!("write manifest: {e}"))?;
+    f.sync_all().map_err(|e| format!("sync manifest: {e}"))?;
+    drop(f);
     fs::rename(&tmp, &p).map_err(|e| format!("commit manifest: {e}"))?;
+    sync_dir(out).map_err(|e| format!("sync snapshot dir: {e}"))?;
     Ok(())
 }
 
@@ -128,6 +167,17 @@ fn verify_backup(snapshot: &Path) -> Result<Json, String> {
         .ok_or("manifest missing consistency")?;
     if consistency != "COMPLETE" {
         return Err(format!("snapshot marked {consistency}"));
+    }
+    let components = manifest
+        .get_arr("components")
+        .ok_or("manifest missing components")?;
+    let control = components
+        .iter()
+        .find(|c| c.get_str("name") == Some("control-plane"))
+        .and_then(|c| c.get_str("consistency"))
+        .ok_or("manifest missing control-plane component")?;
+    if control != "COMPLETE" {
+        return Err(format!("control-plane component is {control}"));
     }
     let files = manifest.get_arr("files").ok_or("manifest missing files")?;
     if files.len() != 3 {

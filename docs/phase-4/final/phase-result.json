@@ -72,7 +72,7 @@
         {
           "criterion": "关键恢复场景重复运行通过。",
           "status": "PASS",
-          "note": "6 PASS scenarios repeated: crash persistence/retry dedupe, snapshot restore, concurrent CAS, disk full, unknown commit, auth revoke; 2 PARTIAL/BLOCKED recorded (network partition, real power loss/fs crash)."
+          "note": "8 PASS scenarios repeated: crash persistence/retry dedupe, snapshot restore, concurrent CAS, disk full, unknown commit, auth revoke, TCP mid-upload partition/reset with safe idempotent retry, and SIGKILL during active writes with orphan truncated temp file (3x); 1 PARTIAL remains for actual hardware power loss/filesystem crash. fsync(state)+parent dir sync enabled; physical power-cut remains unverified."
         },
         {
           "criterion": "回归超限会阻止合并/发布。",
@@ -261,8 +261,8 @@
   "notes": [
     "Gate 4 PASS under user-approved scope adjustments SA-4-01/02/03 (recorded 2026-12-21): unsigned checksum/manifest internal RC only, not a public production release; signing, pentest/risk closure and deferred platform scope are handled in final unified production hardening.",
     "P4-01: security suite, SBOM (57 packages), license report, OSV scan (0), fuzz corpus PASS after upgrading rusqlite to 0.44.0 removing RUSTSEC-2026-0459. Artifact signing is deferred by SA-4-01; third-party penetration test deferred by SA-4-02. All artifacts remain NOT_SIGNED.",
-    "P4-02: macOS arm64 bundle benchmark has absolute caps and historical regression limits; fault matrix 6 PASS, 2 PARTIAL/BLOCKED (network partition, real power loss). Android/iOS/Windows/Linux standard-device baselines deferred by SA-4-03.",
-    "P4-03: control-plane backup/restore drill, INCOMPLETE and tamper rejection, RPO/RTO measurement, upgrade/rollback boundaries, OCI image build + non-root health smoke PASS. Limit: no Lore blob store snapshot API in V0.1 server; control-plane state only.",
+    "P4-02: macOS arm64 bundle benchmark has absolute caps and historical regression limits; fault matrix 8 PASS, 1 PARTIAL (actual hardware power loss; network partition now PASS via TCP proxy cutting a frame mid-body with idempotent retry and no partial object). Android/iOS/Windows/Linux standard-device baselines deferred by SA-4-03.",
+    "P4-03: control-plane backup/restore drill, INCOMPLETE and tamper rejection, manifest component scope, post-restore publish, RPO/RTO measurement, upgrade/rollback boundaries, OCI image build + non-root health smoke PASS. Limit: manifest records repository-blobs NOT_INCLUDED because V0.1 server stores control-plane state only and no official Lore blob store snapshot API exists; private Lore Store file copying is forbidden and remains a documented gap.",
     "P4-04: host E2E all 6 steps PASS; GitHub CI matrix PASS at run 50736615845 (ubuntu/macos/windows, including Linux E2E/fault/benchmark gates); platform matrix records Stable only macOS arm64, others Experimental. Unsigned internal RC allowed by SA-4-01; public release remains blocked until signing and deferred items are completed.",
     "Source commit c3ccd730ee9ce7340d84b2f14ce367c118b12dde recorded in source-traceability.json; do not claim a signed or public production V0.1 release."
   ]

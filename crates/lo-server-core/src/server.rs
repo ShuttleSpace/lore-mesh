@@ -545,12 +545,23 @@ impl Server {
     fn persist(&self, st: &WebState) -> Result<(), String> {
         let path = self.config.state_dir.join("state.json");
         let tmp = self.config.state_dir.join("state.json.tmp");
-        fs::write(&tmp, st.to_json().dump()).map_err(|e| format!("write state: {e}"))?;
+        let bytes = st.to_json().dump();
+        let mut f = OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .open(&tmp)
+            .map_err(|e| format!("write state: {e}"))?;
+        f.write_all(bytes.as_bytes())
+            .map_err(|e| format!("write state: {e}"))?;
+        f.sync_all().map_err(|e| format!("sync state: {e}"))?;
+        drop(f);
         #[cfg(windows)]
         if path.exists() {
             let _ = fs::remove_file(&path);
         }
         fs::rename(&tmp, &path).map_err(|e| format!("commit state: {e}"))?;
+        sync_dir(&self.config.state_dir).map_err(|e| format!("sync state dir: {e}"))?;
         Ok(())
     }
     fn append_audit(
@@ -626,6 +637,19 @@ impl Server {
 
 fn hash_audit(rec: &AuditRecord) -> String {
     sha256_hex(rec.canonical().as_bytes())
+}
+
+fn sync_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Open the directory read-only so the rename is durable across power loss.
+        let f = OpenOptions::new().read(true).custom_flags(0).open(path)?;
+        f.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 fn authenticate(st: &WebState, req: &HttpRequest) -> ApiResult<Identity> {

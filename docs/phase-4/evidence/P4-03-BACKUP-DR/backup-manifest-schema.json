@@ -3,29 +3,108 @@
   "$id": "https://loremesh.dev/schemas/backup-manifest-1.0.json",
   "title": "Lo Server backup manifest v1.0",
   "type": "object",
-  "required": ["schema_version", "snapshot_id", "created_at", "source_state_dir", "service", "contract_version", "files", "consistency"],
+  "required": [
+    "schema_version",
+    "snapshot_id",
+    "created_at",
+    "source_state_dir",
+    "service",
+    "contract_version",
+    "files",
+    "consistency",
+    "components"
+  ],
   "properties": {
-    "schema_version": {"const": "1.0"},
-    "snapshot_id": {"type": "string", "pattern": "^snap-[0-9]+-[0-9]+$"},
-    "created_at": {"type": "integer", "minimum": 0, "description": "Unix seconds when snapshot was created"},
-    "source_state_dir": {"type": "string"},
-    "service": {"const": "lo-server"},
-    "contract_version": {"type": "string"},
+    "schema_version": {
+      "const": "1.0"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^snap-[0-9]+-[0-9]+$"
+    },
+    "created_at": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix seconds when snapshot was created"
+    },
+    "source_state_dir": {
+      "type": "string"
+    },
+    "service": {
+      "const": "lo-server"
+    },
+    "contract_version": {
+      "type": "string"
+    },
     "files": {
       "type": "array",
       "minItems": 3,
       "maxItems": 3,
       "items": {
         "type": "object",
-        "required": ["path", "sha256", "bytes"],
+        "required": [
+          "path",
+          "sha256",
+          "bytes"
+        ],
         "properties": {
-          "path": {"enum": ["state.json", "audit.jsonl", "admin.token"]},
-          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-          "bytes": {"type": "integer", "minimum": 0}
+          "path": {
+            "enum": [
+              "state.json",
+              "audit.jsonl",
+              "admin.token"
+            ]
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       }
     },
-    "consistency": {"enum": ["COMPLETE", "INCOMPLETE"]},
-    "reason": {"type": "string", "description": "Present when consistency is INCOMPLETE; snapshot must not be restored"}
+    "consistency": {
+      "enum": [
+        "COMPLETE",
+        "INCOMPLETE"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "description": "Present when consistency is INCOMPLETE; snapshot must not be restored"
+    },
+    "components": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "consistency"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "control-plane",
+              "repository-blobs"
+            ]
+          },
+          "consistency": {
+            "enum": [
+              "COMPLETE",
+              "INCOMPLETE",
+              "NOT_INCLUDED"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 }
