@@ -1,11 +1,15 @@
 //! Bundle V1: streaming container with Header + canonical CBOR Manifest +
 //! Frames + Index + Footer, bounded verification, safe import and explicit
 //! clone deferral. No Lore store internals are touched.
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use chacha20poly1305::{ChaCha20Poly1305, Key as AeadKey, Nonce as AeadNonce};
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use x25519_dalek::{PublicKey as XPublicKey, StaticSecret};
 
 pub const MAGIC: &[u8; 8] = b"LOB1\r\n\x1a\n";
 pub const HEADER_LEN: usize = 20;
@@ -34,6 +38,8 @@ pub enum BundleError {
         expected: Option<String>,
     },
     Corrupt(String),
+    EncryptedBundleRequiresKey,
+    Cryptography(String),
 }
 impl std::fmt::Display for BundleError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -91,6 +97,25 @@ pub struct BundleRevision {
     pub fragment_ids: Vec<String>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BundleSignature {
+    pub algorithm: String,
+    pub key_id: String,
+    pub public_key: String,
+    pub signature: String,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BundleEncryption {
+    pub algorithm: String,
+    pub key_id: String,
+    pub recipient_public_key: Option<String>,
+    pub ephemeral_public_key: Option<String>,
+    pub salt: Option<String>,
+    pub iterations: Option<u64>,
+    pub wrapped_key_nonce: String,
+    pub wrapped_key: String,
+    pub frame_nonce_base: String,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BundleManifest {
     pub bundle_id: String,
     pub format_version: u32,
@@ -99,6 +124,8 @@ pub struct BundleManifest {
     pub links: Vec<BundleLink>,
     pub revisions: Vec<BundleRevision>,
     pub requires_clone_semantics: bool,
+    pub signature: Option<BundleSignature>,
+    pub encryption: Option<BundleEncryption>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BundleObject {
@@ -539,6 +566,21 @@ fn sha256_hex(bytes: &[u8]) -> String {
 fn valid_hash(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
+fn valid_hex(s: &str, bytes: usize) -> bool {
+    s.len() == bytes * 2 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+fn decode_hex(s: &str) -> Result<Vec<u8>, BundleError> {
+    if s.len() % 2 != 0 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(BundleError::InvalidContainer("invalid hex".into()));
+    }
+    let mut out = Vec::with_capacity(s.len() / 2);
+    for pair in s.as_bytes().chunks(2) {
+        let hi = (pair[0] as char).to_digit(16).unwrap() as u8;
+        let lo = (pair[1] as char).to_digit(16).unwrap() as u8;
+        out.push((hi << 4) | lo);
+    }
+    Ok(out)
+}
 
 // ---------------- manifest encode/decode ----------------
 fn manifest_to_cbor(m: &BundleManifest) -> Cbor {
@@ -604,7 +646,7 @@ fn manifest_to_cbor(m: &BundleManifest) -> Cbor {
             ])
         })
         .collect();
-    Cbor::Map(vec![
+    let mut pairs = vec![
         (
             Cbor::Text("bundle_id".into()),
             Cbor::Text(m.bundle_id.clone()),
@@ -624,10 +666,414 @@ fn manifest_to_cbor(m: &BundleManifest) -> Cbor {
             Cbor::Text("requires_clone_semantics".into()),
             Cbor::Bool(m.requires_clone_semantics),
         ),
-    ])
+    ];
+    if let Some(enc) = &m.encryption {
+        pairs.push((
+            Cbor::Text("encryption".into()),
+            Cbor::Map(vec![
+                (
+                    Cbor::Text("algorithm".into()),
+                    Cbor::Text(enc.algorithm.clone()),
+                ),
+                (Cbor::Text("key_id".into()), Cbor::Text(enc.key_id.clone())),
+                (
+                    Cbor::Text("recipient_public_key".into()),
+                    enc.recipient_public_key
+                        .clone()
+                        .map(Cbor::Text)
+                        .unwrap_or(Cbor::Null),
+                ),
+                (
+                    Cbor::Text("ephemeral_public_key".into()),
+                    enc.ephemeral_public_key
+                        .clone()
+                        .map(Cbor::Text)
+                        .unwrap_or(Cbor::Null),
+                ),
+                (
+                    Cbor::Text("salt".into()),
+                    enc.salt.clone().map(Cbor::Text).unwrap_or(Cbor::Null),
+                ),
+                (
+                    Cbor::Text("iterations".into()),
+                    enc.iterations.map(Cbor::UInt).unwrap_or(Cbor::Null),
+                ),
+                (
+                    Cbor::Text("wrapped_key_nonce".into()),
+                    Cbor::Text(enc.wrapped_key_nonce.clone()),
+                ),
+                (
+                    Cbor::Text("wrapped_key".into()),
+                    Cbor::Text(enc.wrapped_key.clone()),
+                ),
+                (
+                    Cbor::Text("frame_nonce_base".into()),
+                    Cbor::Text(enc.frame_nonce_base.clone()),
+                ),
+            ]),
+        ));
+    }
+    if let Some(sig) = &m.signature {
+        pairs.push((
+            Cbor::Text("signature".into()),
+            Cbor::Map(vec![
+                (
+                    Cbor::Text("algorithm".into()),
+                    Cbor::Text(sig.algorithm.clone()),
+                ),
+                (Cbor::Text("key_id".into()), Cbor::Text(sig.key_id.clone())),
+                (
+                    Cbor::Text("public_key".into()),
+                    Cbor::Text(sig.public_key.clone()),
+                ),
+                (
+                    Cbor::Text("signature".into()),
+                    Cbor::Text(sig.signature.clone()),
+                ),
+            ]),
+        ));
+    }
+    Cbor::Map(pairs)
 }
 pub fn manifest_cbor(m: &BundleManifest) -> Vec<u8> {
     cbor_encode(&manifest_to_cbor(m))
+}
+pub fn manifest_signing_bytes(m: &BundleManifest) -> Vec<u8> {
+    let mut unsigned = m.clone();
+    unsigned.signature = None;
+    manifest_cbor(&unsigned)
+}
+
+fn random_bytes<const N: usize>() -> Result<[u8; N], BundleError> {
+    let mut out = [0u8; N];
+    getrandom::getrandom(&mut out)
+        .map_err(|e| BundleError::Cryptography(format!("rng failed: {e}")))?;
+    Ok(out)
+}
+
+#[derive(Clone)]
+pub struct BundleSigningKey {
+    key: SigningKey,
+}
+impl BundleSigningKey {
+    pub fn from_seed(seed: [u8; 32]) -> Self {
+        Self {
+            key: SigningKey::from_bytes(&seed),
+        }
+    }
+    pub fn generate() -> Result<Self, BundleError> {
+        Ok(Self::from_seed(random_bytes::<32>()?))
+    }
+    pub fn public_key_hex(&self) -> String {
+        hex_bytes(self.key.verifying_key().as_bytes())
+    }
+    pub fn sign_manifest(
+        &self,
+        manifest: &mut BundleManifest,
+        key_id: &str,
+    ) -> Result<(), BundleError> {
+        if safe_id(key_id).is_err() {
+            return Err(BundleError::InvalidContainer(
+                "invalid signing key_id".into(),
+            ));
+        }
+        let payload = manifest_signing_bytes(manifest);
+        let sig = self.key.sign(&payload);
+        manifest.signature = Some(BundleSignature {
+            algorithm: "ed25519".into(),
+            key_id: key_id.to_string(),
+            public_key: self.public_key_hex(),
+            signature: hex_bytes(&sig.to_bytes()),
+        });
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BundleEncryptionTarget {
+    Recipient { key_id: String, public_key: String },
+    Password { key_id: String, password: String },
+}
+#[derive(Debug, Clone)]
+pub enum BundleSecret {
+    Recipient { secret: [u8; 32] },
+    Password { password: String },
+}
+#[derive(Default)]
+pub struct BundleWriteSecurity {
+    pub signing_key: Option<(BundleSigningKey, String)>,
+    pub encryption: Option<BundleEncryptionTarget>,
+}
+
+pub fn verify_manifest_signature(manifest: &BundleManifest) -> Result<(), BundleError> {
+    let Some(sig) = &manifest.signature else {
+        return Ok(());
+    };
+    if sig.algorithm != "ed25519" {
+        return Err(BundleError::Cryptography(format!(
+            "unsupported signature algorithm {}",
+            sig.algorithm
+        )));
+    }
+    let pub_bytes: [u8; 32] = decode_hex(&sig.public_key)?
+        .try_into()
+        .map_err(|_| BundleError::InvalidContainer("bad signature public key".into()))?;
+    let sig_bytes: [u8; 64] = decode_hex(&sig.signature)?
+        .try_into()
+        .map_err(|_| BundleError::InvalidContainer("bad signature bytes".into()))?;
+    let verifying = VerifyingKey::from_bytes(&pub_bytes)
+        .map_err(|e| BundleError::Cryptography(format!("bad public key: {e}")))?;
+    let signature = Signature::from_bytes(&sig_bytes);
+    verifying
+        .verify(&manifest_signing_bytes(manifest), &signature)
+        .map_err(|_| BundleError::Cryptography("manifest signature mismatch".into()))
+}
+
+fn frame_nonce(base_hex: &str, offset: u64) -> Result<[u8; 12], BundleError> {
+    let base = decode_hex(base_hex)?;
+    let mut nonce: [u8; 12] = base
+        .try_into()
+        .map_err(|_| BundleError::InvalidContainer("bad frame nonce base".into()))?;
+    let off = offset.to_be_bytes();
+    for (i, b) in off.iter().enumerate() {
+        nonce[4 + i] ^= b;
+    }
+    Ok(nonce)
+}
+fn frame_aad(object_id: &str, content_hash: &str, offset: u64) -> Vec<u8> {
+    format!("LOB1-enc-frame-v1|{object_id}|{content_hash}|{offset}").into_bytes()
+}
+fn encrypt_frame(
+    key: &[u8; 32],
+    plaintext: Vec<u8>,
+    enc: &BundleEncryption,
+    object_id: &str,
+    content_hash: &str,
+    offset: u64,
+) -> Result<Vec<u8>, BundleError> {
+    let cipher = ChaCha20Poly1305::new(AeadKey::from_slice(key));
+    let nonce = frame_nonce(&enc.frame_nonce_base, offset)?;
+    cipher
+        .encrypt(
+            AeadNonce::from_slice(&nonce),
+            Payload {
+                msg: &plaintext,
+                aad: &frame_aad(object_id, content_hash, offset),
+            },
+        )
+        .map_err(|_| BundleError::Cryptography("frame encryption failed".into()))
+}
+fn decrypt_frame(
+    key: &[u8; 32],
+    ciphertext: &[u8],
+    enc: &BundleEncryption,
+    object_id: &str,
+    content_hash: &str,
+    offset: u64,
+) -> Result<Vec<u8>, BundleError> {
+    let cipher = ChaCha20Poly1305::new(AeadKey::from_slice(key));
+    let nonce = frame_nonce(&enc.frame_nonce_base, offset)?;
+    cipher
+        .decrypt(
+            AeadNonce::from_slice(&nonce),
+            Payload {
+                msg: ciphertext,
+                aad: &frame_aad(object_id, content_hash, offset),
+            },
+        )
+        .map_err(|_| BundleError::Cryptography("frame authentication failed".into()))
+}
+fn derive_hkdf_key(ikm: &[u8], salt: Option<&[u8]>, info: &[u8]) -> Result<[u8; 32], BundleError> {
+    let hk = hkdf::Hkdf::<Sha256>::new(salt, ikm);
+    let mut out = [0u8; 32];
+    hk.expand(info, &mut out)
+        .map_err(|_| BundleError::Cryptography("hkdf expand failed".into()))?;
+    Ok(out)
+}
+fn encrypt_manifest(
+    manifest: &mut BundleManifest,
+    target: &BundleEncryptionTarget,
+) -> Result<[u8; 32], BundleError> {
+    let data_key = random_bytes::<32>()?;
+    let frame_nonce_base = hex_bytes(&random_bytes::<12>()?);
+    let wrapped_nonce = hex_bytes(&random_bytes::<12>()?);
+    let (
+        algorithm,
+        key_id,
+        recipient_public_key,
+        ephemeral_public_key,
+        salt,
+        iterations,
+        aad,
+        wrap_key,
+    ) = match target {
+        BundleEncryptionTarget::Recipient { key_id, public_key } => {
+            if safe_id(key_id).is_err() || !valid_hex(public_key, 32) {
+                return Err(BundleError::InvalidContainer(
+                    "invalid recipient encryption target".into(),
+                ));
+            }
+            let recipient: [u8; 32] = decode_hex(public_key)?
+                .try_into()
+                .map_err(|_| BundleError::InvalidContainer("bad recipient key".into()))?;
+            let ephemeral_secret = StaticSecret::from(random_bytes::<32>()?);
+            let ephemeral_public = XPublicKey::from(&ephemeral_secret);
+            let recipient_public = XPublicKey::from(recipient);
+            let shared = ephemeral_secret.diffie_hellman(&recipient_public);
+            if !shared.was_contributory() {
+                return Err(BundleError::Cryptography(
+                    "recipient public key produced low-order shared secret".into(),
+                ));
+            }
+            let ephemeral_hex = hex_bytes(ephemeral_public.as_bytes());
+            let wrap_key = derive_hkdf_key(
+                shared.as_bytes(),
+                Some(recipient_public.as_bytes()),
+                b"lo-bundle-data-key-v1",
+            )?;
+            let aad = format!("LOB1-key-wrap-v1|{public_key}|{ephemeral_hex}").into_bytes();
+            (
+                "x25519-chacha20poly1305-v1".to_string(),
+                key_id.clone(),
+                Some(public_key.clone()),
+                Some(ephemeral_hex),
+                None,
+                None,
+                aad,
+                wrap_key,
+            )
+        }
+        BundleEncryptionTarget::Password { key_id, password } => {
+            if safe_id(key_id).is_err() || password.is_empty() {
+                return Err(BundleError::InvalidContainer(
+                    "invalid password encryption target".into(),
+                ));
+            }
+            let salt = random_bytes::<16>()?;
+            let iterations = 200_000u64;
+            let mut wrap_key = [0u8; 32];
+            pbkdf2::pbkdf2_hmac::<Sha256>(
+                password.as_bytes(),
+                &salt,
+                iterations as u32,
+                &mut wrap_key,
+            );
+            let salt_hex = hex_bytes(&salt);
+            let aad = format!("LOB1-key-wrap-pw-v1|{salt_hex}|{iterations}").into_bytes();
+            (
+                "pbkdf2-chacha20poly1305-v1".to_string(),
+                key_id.clone(),
+                None,
+                None,
+                Some(salt_hex),
+                Some(iterations),
+                aad,
+                wrap_key,
+            )
+        }
+    };
+    let cipher = ChaCha20Poly1305::new(AeadKey::from_slice(&wrap_key));
+    let wrapped = cipher
+        .encrypt(
+            AeadNonce::from_slice(&decode_hex(&wrapped_nonce)?),
+            Payload {
+                msg: &data_key,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| BundleError::Cryptography("data key wrapping failed".into()))?;
+    manifest.encryption = Some(BundleEncryption {
+        algorithm,
+        key_id,
+        recipient_public_key,
+        ephemeral_public_key,
+        salt,
+        iterations,
+        wrapped_key_nonce: wrapped_nonce,
+        wrapped_key: hex_bytes(&wrapped),
+        frame_nonce_base,
+    });
+    Ok(data_key)
+}
+fn decrypt_manifest_key(
+    enc: &BundleEncryption,
+    secret: &BundleSecret,
+) -> Result<[u8; 32], BundleError> {
+    let (aad, wrap_key) = match (enc.algorithm.as_str(), secret) {
+        ("x25519-chacha20poly1305-v1", BundleSecret::Recipient { secret }) => {
+            let recipient_hex = enc
+                .recipient_public_key
+                .as_deref()
+                .ok_or_else(|| BundleError::InvalidContainer("missing recipient key".into()))?;
+            let ephemeral_hex = enc
+                .ephemeral_public_key
+                .as_deref()
+                .ok_or_else(|| BundleError::InvalidContainer("missing ephemeral key".into()))?;
+            let ephemeral: [u8; 32] = decode_hex(ephemeral_hex)?
+                .try_into()
+                .map_err(|_| BundleError::InvalidContainer("bad ephemeral key".into()))?;
+            let recipient_public: [u8; 32] = decode_hex(recipient_hex)?
+                .try_into()
+                .map_err(|_| BundleError::InvalidContainer("bad recipient key".into()))?;
+            let static_secret = StaticSecret::from(*secret);
+            let expected_public = XPublicKey::from(&static_secret);
+            if expected_public.as_bytes() != &recipient_public {
+                return Err(BundleError::Cryptography(
+                    "recipient secret does not match envelope".into(),
+                ));
+            }
+            let shared = static_secret.diffie_hellman(&XPublicKey::from(ephemeral));
+            if !shared.was_contributory() {
+                return Err(BundleError::Cryptography(
+                    "low-order shared secret rejected".into(),
+                ));
+            }
+            let wrap_key = derive_hkdf_key(
+                shared.as_bytes(),
+                Some(&recipient_public),
+                b"lo-bundle-data-key-v1",
+            )?;
+            let aad = format!("LOB1-key-wrap-v1|{recipient_hex}|{ephemeral_hex}").into_bytes();
+            (aad, wrap_key)
+        }
+        ("pbkdf2-chacha20poly1305-v1", BundleSecret::Password { password }) => {
+            let salt_hex = enc
+                .salt
+                .as_deref()
+                .ok_or_else(|| BundleError::InvalidContainer("missing salt".into()))?;
+            let salt = decode_hex(salt_hex)?;
+            let iterations = enc
+                .iterations
+                .ok_or_else(|| BundleError::InvalidContainer("missing iterations".into()))?;
+            let mut wrap_key = [0u8; 32];
+            pbkdf2::pbkdf2_hmac::<Sha256>(
+                password.as_bytes(),
+                &salt,
+                iterations as u32,
+                &mut wrap_key,
+            );
+            let aad = format!("LOB1-key-wrap-pw-v1|{salt_hex}|{iterations}").into_bytes();
+            (aad, wrap_key)
+        }
+        _ => {
+            return Err(BundleError::Cryptography(
+                "secret type does not match encryption algorithm".into(),
+            ))
+        }
+    };
+    let cipher = ChaCha20Poly1305::new(AeadKey::from_slice(&wrap_key));
+    let plain = cipher
+        .decrypt(
+            AeadNonce::from_slice(&decode_hex(&enc.wrapped_key_nonce)?),
+            Payload {
+                msg: &decode_hex(&enc.wrapped_key)?,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| BundleError::Cryptography("data key unwrap failed".into()))?;
+    plain
+        .try_into()
+        .map_err(|_| BundleError::Cryptography("bad data key length".into()))
 }
 fn cbor_to_manifest(v: &Cbor, limits: &BundleLimits) -> Result<BundleManifest, BundleError> {
     let m = as_map(v)?;
@@ -754,6 +1200,98 @@ fn cbor_to_manifest(v: &Cbor, limits: &BundleLimits) -> Result<BundleManifest, B
             ))
         }
     };
+    let signature = match map_get(m, "signature") {
+        None | Some(Cbor::Null) => None,
+        Some(v) => {
+            let sm = as_map(v)?;
+            let algorithm = as_str(must_get(sm, "algorithm")?)?;
+            if algorithm != "ed25519" {
+                return Err(BundleError::Cryptography(format!(
+                    "unsupported signature algorithm {algorithm}"
+                )));
+            }
+            let key_id = as_str(must_get(sm, "key_id")?)?;
+            let public_key = as_str(must_get(sm, "public_key")?)?;
+            let signature = as_str(must_get(sm, "signature")?)?;
+            if !valid_hex(&public_key, 32) || !valid_hex(&signature, 64) {
+                return Err(BundleError::InvalidContainer(
+                    "invalid signature encoding".into(),
+                ));
+            }
+            Some(BundleSignature {
+                algorithm,
+                key_id,
+                public_key,
+                signature,
+            })
+        }
+    };
+    let encryption = match map_get(m, "encryption") {
+        None | Some(Cbor::Null) => None,
+        Some(v) => {
+            let em = as_map(v)?;
+            let algorithm = as_str(must_get(em, "algorithm")?)?;
+            if !matches!(
+                algorithm.as_str(),
+                "x25519-chacha20poly1305-v1" | "pbkdf2-chacha20poly1305-v1"
+            ) {
+                return Err(BundleError::Cryptography(format!(
+                    "unsupported encryption algorithm {algorithm}"
+                )));
+            }
+            let key_id = as_str(must_get(em, "key_id")?)?;
+            let opt_text = |k: &str| -> Result<Option<String>, BundleError> {
+                match map_get(em, k) {
+                    None | Some(Cbor::Null) => Ok(None),
+                    Some(Cbor::Text(s)) => Ok(Some(s.clone())),
+                    _ => Err(BundleError::InvalidContainer(format!("bad {k}"))),
+                }
+            };
+            let recipient_public_key = opt_text("recipient_public_key")?;
+            let ephemeral_public_key = opt_text("ephemeral_public_key")?;
+            let salt = opt_text("salt")?;
+            let iterations = match map_get(em, "iterations") {
+                None | Some(Cbor::Null) => None,
+                Some(Cbor::UInt(n)) => Some(*n),
+                _ => return Err(BundleError::InvalidContainer("bad iterations".into())),
+            };
+            let wrapped_key_nonce = as_str(must_get(em, "wrapped_key_nonce")?)?;
+            let wrapped_key = as_str(must_get(em, "wrapped_key")?)?;
+            let frame_nonce_base = as_str(must_get(em, "frame_nonce_base")?)?;
+            if !valid_hex(&wrapped_key_nonce, 12)
+                || !valid_hex(&wrapped_key, 48)
+                || !valid_hex(&frame_nonce_base, 12)
+            {
+                return Err(BundleError::InvalidContainer(
+                    "invalid encryption encoding".into(),
+                ));
+            }
+            if algorithm == "x25519-chacha20poly1305-v1" {
+                if recipient_public_key.as_deref().map(|s| valid_hex(s, 32)) != Some(true)
+                    || ephemeral_public_key.as_deref().map(|s| valid_hex(s, 32)) != Some(true)
+                {
+                    return Err(BundleError::InvalidContainer("bad x25519 keys".into()));
+                }
+            } else if salt.as_deref().map(|s| valid_hex(s, 16)) != Some(true)
+                || iterations.map(|n| n < 10_000 || n > 10_000_000) != Some(false)
+            {
+                return Err(BundleError::InvalidContainer(
+                    "bad password encryption parameters".into(),
+                ));
+            }
+            Some(BundleEncryption {
+                algorithm,
+                key_id,
+                recipient_public_key,
+                ephemeral_public_key,
+                salt,
+                iterations,
+                wrapped_key_nonce,
+                wrapped_key,
+                frame_nonce_base,
+            })
+        }
+    };
     Ok(BundleManifest {
         bundle_id,
         format_version,
@@ -762,6 +1300,8 @@ fn cbor_to_manifest(v: &Cbor, limits: &BundleLimits) -> Result<BundleManifest, B
         links: out_links,
         revisions: out_revs,
         requires_clone_semantics: requires,
+        signature,
+        encryption,
     })
 }
 
@@ -779,6 +1319,35 @@ impl BundleWriter {
         objects: &[BundleObject],
         limits: &BundleLimits,
     ) -> Result<Index, BundleError> {
+        Self::write_with_security(
+            path,
+            manifest,
+            objects,
+            limits,
+            BundleWriteSecurity::default(),
+        )
+    }
+    pub fn write_with_security(
+        path: &Path,
+        manifest: &BundleManifest,
+        objects: &[BundleObject],
+        limits: &BundleLimits,
+        security: BundleWriteSecurity,
+    ) -> Result<Index, BundleError> {
+        if manifest.signature.is_some() || manifest.encryption.is_some() {
+            return Err(BundleError::InvalidContainer(
+                "manifest security metadata must be produced by the writer".into(),
+            ));
+        }
+        let mut owned = manifest.clone();
+        let data_key = match &security.encryption {
+            Some(target) => Some(encrypt_manifest(&mut owned, target)?),
+            None => None,
+        };
+        if let Some((key, key_id)) = &security.signing_key {
+            key.sign_manifest(&mut owned, key_id)?;
+        }
+        let manifest = &owned;
         if manifest.format_version != FORMAT_VERSION {
             return Err(BundleError::UnsupportedVersion(manifest.format_version));
         }
@@ -862,6 +1431,22 @@ impl BundleWriter {
                     ))
                 }
             };
+            let frame_offset = file_pos;
+            let payload = if let Some(key) = &data_key {
+                let enc = manifest.encryption.as_ref().ok_or_else(|| {
+                    BundleError::InvalidContainer("missing encryption metadata".into())
+                })?;
+                encrypt_frame(
+                    key,
+                    payload,
+                    enc,
+                    &obj_meta.object_id,
+                    &obj_meta.content_hash,
+                    frame_offset,
+                )?
+            } else {
+                payload
+            };
             if payload.len() > limits.max_frame_payload {
                 return Err(BundleError::ResourceLimit("frame payload too large".into()));
             }
@@ -890,7 +1475,6 @@ impl BundleWriter {
             if frame_bytes.len() > limits.max_frame_payload + 1024 {
                 return Err(BundleError::ResourceLimit("frame too large".into()));
             }
-            let frame_offset = file_pos;
             write_all(&frame_len.to_le_bytes(), &mut f, &mut hasher)?;
             write_all(&frame_bytes, &mut f, &mut hasher)?;
             file_pos += 4 + frame_len as u64;
@@ -916,8 +1500,7 @@ impl BundleWriter {
         footer.extend_from_slice(&bundle_hash);
         f.write_all(&footer)
             .map_err(|e| BundleError::Io(e.to_string()))?;
-        f.sync_all()
-            .map_err(|e| BundleError::Io(e.to_string()))?;
+        f.sync_all().map_err(|e| BundleError::Io(e.to_string()))?;
         drop(f);
         if let Err(e) = replace_file(&tmp, path) {
             let _ = fs::remove_file(&tmp);
@@ -1033,9 +1616,24 @@ pub struct BundleReader {
     pub footer_hash: String,
     pub index_offset: u64,
     pub index_len: u32,
+    data_key: Option<[u8; 32]>,
 }
 impl BundleReader {
     pub fn open(path: &Path, limits: BundleLimits) -> Result<Self, BundleError> {
+        Self::open_inner(path, limits, None)
+    }
+    pub fn open_with_secret(
+        path: &Path,
+        limits: BundleLimits,
+        secret: &BundleSecret,
+    ) -> Result<Self, BundleError> {
+        Self::open_inner(path, limits, Some(secret))
+    }
+    fn open_inner(
+        path: &Path,
+        limits: BundleLimits,
+        secret: Option<&BundleSecret>,
+    ) -> Result<Self, BundleError> {
         let meta = fs::metadata(path).map_err(|e| BundleError::Io(e.to_string()))?;
         let file_len = meta.len();
         if file_len < (HEADER_LEN + FOOTER_LEN) as u64 {
@@ -1070,6 +1668,14 @@ impl BundleReader {
             .map_err(|e| BundleError::Io(e.to_string()))?;
         let manifest_val = decode_cbor_canonical(&manifest_bytes, limits.max_cbor_depth)?;
         let manifest = cbor_to_manifest(&manifest_val, &limits)?;
+        verify_manifest_signature(&manifest)?;
+        let data_key = match &manifest.encryption {
+            Some(enc) => {
+                let secret = secret.ok_or(BundleError::EncryptedBundleRequiresKey)?;
+                Some(decrypt_manifest_key(enc, secret)?)
+            }
+            None => None,
+        };
         let mut footer = [0u8; FOOTER_LEN];
         f.seek(SeekFrom::End(-(FOOTER_LEN as i64)))
             .map_err(|e| BundleError::Io(e.to_string()))?;
@@ -1157,6 +1763,7 @@ impl BundleReader {
             footer_hash: hex_bytes(&bundle_hash),
             index_offset,
             index_len,
+            data_key,
         })
     }
 
@@ -1180,9 +1787,10 @@ impl BundleReader {
         let val = decode_cbor_canonical(&bytes, self.limits.max_cbor_depth)?;
         let m = as_map(&val)?;
         let object_id = as_str(must_get(m, "object_id")?)?;
+        let content_hash = as_str(must_get(m, "content_hash")?)?;
         let compression = as_str(must_get(m, "compression")?)?;
         let declared = as_uint(must_get(m, "declared_uncompressed_len")?)?;
-        let payload = match must_get(m, "payload")? {
+        let mut payload = match must_get(m, "payload")? {
             Cbor::Bytes(b) => b.clone(),
             _ => {
                 return Err(BundleError::InvalidContainer(
@@ -1190,6 +1798,13 @@ impl BundleReader {
                 ))
             }
         };
+        if let Some(enc) = &self.manifest.encryption {
+            let key = self
+                .data_key
+                .as_ref()
+                .ok_or(BundleError::EncryptedBundleRequiresKey)?;
+            payload = decrypt_frame(key, &payload, enc, &object_id, &content_hash, offset)?;
+        }
         if payload.len() > self.limits.max_frame_payload {
             return Err(BundleError::ResourceLimit("frame payload too large".into()));
         }
@@ -1210,7 +1825,6 @@ impl BundleReader {
             )?,
             other => return Err(BundleError::UnsupportedCompression(other.into())),
         };
-        let content_hash = as_str(must_get(m, "content_hash")?)?;
         let actual = sha256_hex(&data);
         if actual != content_hash {
             return Err(BundleError::BadHash {
@@ -1595,6 +2209,8 @@ mod tests {
                 fragment_ids: vec!["obj/a".into()],
             }],
             requires_clone_semantics: false,
+            signature: None,
+            encryption: None,
         }
     }
     #[test]
@@ -1665,6 +2281,8 @@ mod tests {
             links: vec![],
             revisions: vec![],
             requires_clone_semantics: false,
+            signature: None,
+            encryption: None,
         };
         BundleWriter::write(&path, &m, &objects, &BundleLimits::default()).unwrap();
         let r = BundleReader::open(&path, BundleLimits::default()).unwrap();
@@ -1816,6 +2434,190 @@ mod tests {
         assert_eq!(rep.imported_objects, 1);
         assert_eq!(imp.read_refs().unwrap().get("main").unwrap(), "rev1");
         assert!(matches!(clone_support(), CloneSupport::Deferred { .. }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn signed_and_encrypted_bundle_roundtrip_and_failures() {
+        let dir = std::env::temp_dir().join(format!("lo-bundle-crypto-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let objects = [BundleObject {
+            object_id: "obj/a".into(),
+            bytes: b"hello bundle".to_vec(),
+        }];
+        let signer = BundleSigningKey::from_seed([9u8; 32]);
+        let other = BundleSigningKey::from_seed([8u8; 32]);
+
+        // Signature-only bundle verifies on open; altered manifest fails signature.
+        let signed_path = dir.join("signed.lo");
+        BundleWriter::write_with_security(
+            &signed_path,
+            &manifest(),
+            &objects,
+            &BundleLimits::default(),
+            BundleWriteSecurity {
+                signing_key: Some((signer.clone(), "key-1".into())),
+                encryption: None,
+            },
+        )
+        .unwrap();
+        let r = BundleReader::open(&signed_path, BundleLimits::default()).unwrap();
+        assert!(r.manifest.signature.is_some());
+        assert_eq!(r.verify_all().unwrap(), 12);
+        let mut altered = r.manifest.clone();
+        altered.bundle_id = "bundle-tampered".into();
+        assert!(matches!(
+            verify_manifest_signature(&altered),
+            Err(BundleError::Cryptography(_))
+        ));
+        let mut bad_sig = r.manifest.clone();
+        bad_sig.signature.as_mut().unwrap().signature = "00".repeat(64);
+        assert!(verify_manifest_signature(&bad_sig).is_err());
+        // A signature is verifiable, not trusted: callers must pin expected public keys.
+        let mut resigned = r.manifest.clone();
+        other.sign_manifest(&mut resigned, "key-1").unwrap();
+        assert!(verify_manifest_signature(&resigned).is_ok());
+        assert_ne!(
+            resigned.signature.as_ref().unwrap().public_key,
+            r.manifest.signature.as_ref().unwrap().public_key
+        );
+
+        // Recipient encryption: wrong/missing key fails, correct key verifies and reads.
+        let recipient_secret = [7u8; 32];
+        let recipient_pub =
+            hex_bytes(XPublicKey::from(&StaticSecret::from(recipient_secret)).as_bytes());
+        let recipient_path = dir.join("recipient.lo");
+        BundleWriter::write_with_security(
+            &recipient_path,
+            &manifest(),
+            &objects,
+            &BundleLimits::default(),
+            BundleWriteSecurity {
+                signing_key: Some((signer.clone(), "key-1".into())),
+                encryption: Some(BundleEncryptionTarget::Recipient {
+                    key_id: "recipient-1".into(),
+                    public_key: recipient_pub.clone(),
+                }),
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            BundleReader::open(&recipient_path, BundleLimits::default()),
+            Err(BundleError::EncryptedBundleRequiresKey)
+        ));
+        assert!(BundleReader::open_with_secret(
+            &recipient_path,
+            BundleLimits::default(),
+            &BundleSecret::Recipient { secret: [6u8; 32] }
+        )
+        .is_err());
+        let rr = BundleReader::open_with_secret(
+            &recipient_path,
+            BundleLimits::default(),
+            &BundleSecret::Recipient {
+                secret: recipient_secret,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            rr.manifest.encryption.as_ref().unwrap().algorithm,
+            "x25519-chacha20poly1305-v1"
+        );
+        assert_eq!(rr.verify_all().unwrap(), 12);
+        assert_eq!(rr.read_object("obj/a").unwrap().1, b"hello bundle");
+        assert!(verify_manifest_signature(&rr.manifest).is_ok());
+
+        // Frame AEAD rejects wrong key and altered associated data.
+        let enc = rr.manifest.encryption.as_ref().unwrap();
+        let key = [3u8; 32];
+        let ct = encrypt_frame(
+            &key,
+            b"payload".to_vec(),
+            enc,
+            "obj/a",
+            &rr.manifest.objects[0].content_hash,
+            64,
+        )
+        .unwrap();
+        assert_eq!(
+            decrypt_frame(
+                &key,
+                &ct,
+                enc,
+                "obj/a",
+                &rr.manifest.objects[0].content_hash,
+                64
+            )
+            .unwrap(),
+            b"payload"
+        );
+        assert!(decrypt_frame(
+            &[4u8; 32],
+            &ct,
+            enc,
+            "obj/a",
+            &rr.manifest.objects[0].content_hash,
+            64
+        )
+        .is_err());
+        assert!(decrypt_frame(
+            &key,
+            &ct,
+            enc,
+            "obj/b",
+            &rr.manifest.objects[0].content_hash,
+            64
+        )
+        .is_err());
+        assert!(decrypt_frame(
+            &key,
+            &ct,
+            enc,
+            "obj/a",
+            &rr.manifest.objects[0].content_hash,
+            65
+        )
+        .is_err());
+
+        // Password encryption: wrong password fails, correct password reads.
+        let pw_path = dir.join("password.lo");
+        BundleWriter::write_with_security(
+            &pw_path,
+            &manifest(),
+            &objects,
+            &BundleLimits::default(),
+            BundleWriteSecurity {
+                signing_key: None,
+                encryption: Some(BundleEncryptionTarget::Password {
+                    key_id: "bundle-password".into(),
+                    password: "correct horse".into(),
+                }),
+            },
+        )
+        .unwrap();
+        assert!(BundleReader::open_with_secret(
+            &pw_path,
+            BundleLimits::default(),
+            &BundleSecret::Password {
+                password: "wrong".into()
+            }
+        )
+        .is_err());
+        let pr = BundleReader::open_with_secret(
+            &pw_path,
+            BundleLimits::default(),
+            &BundleSecret::Password {
+                password: "correct horse".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            pr.manifest.encryption.as_ref().unwrap().algorithm,
+            "pbkdf2-chacha20poly1305-v1"
+        );
+        assert_eq!(pr.verify_all().unwrap(), 12);
+        assert_eq!(pr.read_object("obj/a").unwrap().1, b"hello bundle");
         let _ = fs::remove_dir_all(&dir);
     }
 }
