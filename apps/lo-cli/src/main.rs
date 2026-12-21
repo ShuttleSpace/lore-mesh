@@ -22,6 +22,72 @@ use lo_state_store::{hash_request, ProbeOutcome, Store};
 const SCHEMA_VERSION: &str = "1.0";
 const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lang {
+    En,
+    Zh,
+}
+
+impl Lang {
+    fn zh(self) -> bool {
+        self == Lang::Zh
+    }
+    fn code(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::Zh => "zh",
+        }
+    }
+}
+
+fn lang_from_code(code: &str) -> Lang {
+    let code = code.trim().to_ascii_lowercase();
+    if code == "zh" || code.starts_with("zh-") || code.starts_with("zh_") {
+        Lang::Zh
+    } else {
+        Lang::En
+    }
+}
+
+fn detect_lang() -> Lang {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let mut i = 0;
+    while i < args.len() {
+        let requested = if args[i] == "--lang" {
+            i += 1;
+            args.get(i).cloned()
+        } else {
+            args[i].strip_prefix("--lang=").map(str::to_string)
+        };
+        if let Some(v) = requested {
+            let v = v.trim().to_ascii_lowercase();
+            if v != "auto" {
+                return lang_from_code(&v);
+            }
+            break;
+        }
+        i += 1;
+    }
+    for key in ["LO_LANG", "LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(v) = env::var(key) {
+            let v = v.trim().to_ascii_lowercase();
+            if !v.is_empty() && v != "auto" {
+                return lang_from_code(&v);
+            }
+        }
+    }
+    Lang::En
+}
+
+fn validate_lang(v: &str) -> Result<(), String> {
+    let v = v.trim().to_ascii_lowercase();
+    if v == "auto" || v == "en" || v.starts_with("en-") || v.starts_with("en_") || v == "zh" || v.starts_with("zh-") || v.starts_with("zh_") {
+        Ok(())
+    } else {
+        Err(format!("unsupported language: {v} (expected auto, en or zh)"))
+    }
+}
+
 struct Parsed {
     json: bool,
     jsonl: bool,
@@ -134,13 +200,24 @@ fn parse_args() -> Result<Parsed, String> {
                 p.expected_head = Some(iter.next().ok_or("--expected-head requires a revision")?)
             }
             "--new-head" => p.new_head = Some(iter.next().ok_or("--new-head requires a revision")?),
-            "-h" | "--help" => return Err("help".to_string()),
+            "--lang" => {
+                let value = iter.next().ok_or("--lang requires auto|en|zh")?;
+                validate_lang(&value)?;
+            }
+            _ if arg.starts_with("--lang=") => validate_lang(&arg[7..])?,
+            "-h" | "--help" => {
+                let mut topic = positional.first().cloned().unwrap_or_default();
+                if topic == "help" {
+                    topic = positional.get(1).cloned().unwrap_or_default();
+                }
+                return Err(format!("help:{topic}"));
+            }
             _ if arg.starts_with('-') => return Err(format!("unknown option: {arg}")),
             _ => positional.push(arg),
         }
     }
     if positional.is_empty() {
-        return Err("usage: lo [--json|--jsonl] [--non-interactive] <command>".to_string());
+        return Err("help:".to_string());
     }
     p.command = positional.remove(0);
     p.args = positional;
@@ -176,8 +253,152 @@ fn task_status_data(state: TaskState) -> String {
     )
 }
 
-fn usage() -> String {
-    "usage: lo [--json|--jsonl] [--non-interactive] <version|doctor|task-status|init|open|clone|status|scan|stage|add|commit|diff|log|show|branch|merge|rebase|cherry-pick|revert|push|sync|verify|fragment|capabilities|recovery|operation|server|bundle>".to_string()
+#[derive(Clone, Copy)]
+enum HelpGroup {
+    Start,
+    Change,
+    History,
+    Collaborate,
+    Inspect,
+    Server,
+}
+
+struct HelpCommand {
+    name: &'static str,
+    group: HelpGroup,
+    en: &'static str,
+    zh: &'static str,
+    usage: &'static str,
+}
+
+const HELP_COMMANDS: &[HelpCommand] = &[
+    HelpCommand { name: "init", group: HelpGroup::Start, en: "Create an empty Lo repository or reinitialize an existing one", zh: "创建一个空的 Lo 仓库，或重新初始化现有仓库", usage: "lo init <url> [path] [--description <text>]" },
+    HelpCommand { name: "open", group: HelpGroup::Start, en: "Open an existing repository", zh: "打开现有仓库", usage: "lo open [path]" },
+    HelpCommand { name: "clone", group: HelpGroup::Start, en: "Clone a repository into a new directory", zh: "将仓库克隆到新目录", usage: "lo clone <url> <path> [--branch <name>]" },
+    HelpCommand { name: "status", group: HelpGroup::Change, en: "Show working tree and repository status", zh: "显示工作区与仓库状态", usage: "lo status [path] [--scan]" },
+    HelpCommand { name: "scan", group: HelpGroup::Change, en: "Scan the working tree and refresh the index", zh: "扫描工作树并刷新索引", usage: "lo scan [path] [--full]" },
+    HelpCommand { name: "add", group: HelpGroup::Change, en: "Add file contents to the index", zh: "将文件内容添加到索引", usage: "lo add [path...]" },
+    HelpCommand { name: "stage", group: HelpGroup::Change, en: "Alias for add", zh: "add 的别名", usage: "lo stage [path...]" },
+    HelpCommand { name: "commit", group: HelpGroup::Change, en: "Record staged changes to the repository", zh: "将暂存更改记录到仓库", usage: "lo commit <message> [--guarded] [--operation <id>]" },
+    HelpCommand { name: "diff", group: HelpGroup::Change, en: "Show changes in the working tree", zh: "显示工作区中的更改", usage: "lo diff" },
+    HelpCommand { name: "log", group: HelpGroup::History, en: "Show recent revision history", zh: "显示最近修订历史", usage: "lo log" },
+    HelpCommand { name: "show", group: HelpGroup::History, en: "Show a file at a revision", zh: "显示某个修订中的文件内容", usage: "lo show <revision> <file>" },
+    HelpCommand { name: "branch", group: HelpGroup::History, en: "List, create, switch, archive, rename, copy or delete branches", zh: "列出、创建、切换、归档、重命名、复制或删除分支", usage: "lo branch <list|create|switch|archive|rename|copy|delete> [args...]" },
+    HelpCommand { name: "merge", group: HelpGroup::History, en: "Merge another revision into the current branch", zh: "将另一个修订合并到当前分支", usage: "lo merge <revision>" },
+    HelpCommand { name: "rebase", group: HelpGroup::History, en: "Reapply commits on top of another revision", zh: "在另一个修订之上重新应用提交", usage: "lo rebase <revision>" },
+    HelpCommand { name: "cherry-pick", group: HelpGroup::History, en: "Apply a revision on top of the current branch", zh: "将某个修订应用到当前分支之上", usage: "lo cherry-pick <revision>" },
+    HelpCommand { name: "revert", group: HelpGroup::History, en: "Create a new revision that undoes an earlier one", zh: "创建一个撤销此前修订的新修订", usage: "lo revert <revision>" },
+    HelpCommand { name: "push", group: HelpGroup::Collaborate, en: "Upload local revisions to the remote", zh: "将本地修订上传到远端", usage: "lo push" },
+    HelpCommand { name: "sync", group: HelpGroup::Collaborate, en: "Synchronize local and remote revisions", zh: "同步本地与远端修订", usage: "lo sync" },
+    HelpCommand { name: "verify", group: HelpGroup::Collaborate, en: "Verify repository integrity", zh: "校验仓库完整性", usage: "lo verify" },
+    HelpCommand { name: "fragment", group: HelpGroup::Collaborate, en: "Query metadata for a fragment", zh: "查询 fragment 元数据", usage: "lo fragment query <address>" },
+    HelpCommand { name: "version", group: HelpGroup::Inspect, en: "Show CLI and contract versions", zh: "显示 CLI 与契约版本", usage: "lo version" },
+    HelpCommand { name: "doctor", group: HelpGroup::Inspect, en: "Check the local environment and dependencies", zh: "检查本地环境与依赖", usage: "lo doctor" },
+    HelpCommand { name: "task-status", group: HelpGroup::Inspect, en: "Show the state of a task or operation", zh: "显示任务或操作状态", usage: "lo task-status <state>" },
+    HelpCommand { name: "capabilities", group: HelpGroup::Inspect, en: "Show supported VCS capabilities", zh: "显示支持的 VCS 能力", usage: "lo capabilities" },
+    HelpCommand { name: "operation", group: HelpGroup::Inspect, en: "Query, cancel or resume operations", zh: "查询、取消或恢复操作", usage: "lo operation <query|status|cancel|resume> ..." },
+    HelpCommand { name: "recovery", group: HelpGroup::Inspect, en: "Reconcile operations, inspect locks or restore a backup", zh: "核对操作、查看锁或恢复备份", usage: "lo recovery <reconcile|locks|restore> ..." },
+    HelpCommand { name: "server", group: HelpGroup::Server, en: "Manage a local Lo Server", zh: "管理本地 Lo Server", usage: "lo server <init|config|start|status|stop|logs|doctor|run> ..." },
+    HelpCommand { name: "bundle", group: HelpGroup::Server, en: "Export, inspect, verify or import Lo Bundles", zh: "导出、检查、校验或导入 Lo Bundle", usage: "lo bundle <export|pack|inspect|verify|import> ..." },
+];
+
+fn group_title(group: HelpGroup, lang: Lang) -> &'static str {
+    match (group, lang) {
+        (HelpGroup::Start, Lang::En) => "start a working area",
+        (HelpGroup::Start, Lang::Zh) => "开始工作区",
+        (HelpGroup::Change, Lang::En) => "work on the current change",
+        (HelpGroup::Change, Lang::Zh) => "处理当前更改",
+        (HelpGroup::History, Lang::En) => "examine history and branching",
+        (HelpGroup::History, Lang::Zh) => "查看历史与分支",
+        (HelpGroup::Collaborate, Lang::En) => "collaborate and synchronize",
+        (HelpGroup::Collaborate, Lang::Zh) => "协作与同步",
+        (HelpGroup::Inspect, Lang::En) => "inspect, recover and operate",
+        (HelpGroup::Inspect, Lang::Zh) => "检查、恢复与运维",
+        (HelpGroup::Server, Lang::En) => "server and bundles",
+        (HelpGroup::Server, Lang::Zh) => "服务器与 Bundle",
+    }
+}
+
+fn command_desc(cmd: &HelpCommand, lang: Lang) -> &'static str {
+    if lang.zh() { cmd.zh } else { cmd.en }
+}
+
+fn usage_prefix(lang: Lang) -> &'static str {
+    if lang.zh() { "用法: " } else { "usage: " }
+}
+
+fn usage(lang: Lang) -> String {
+    let mut out = String::new();
+    out.push_str(usage_prefix(lang));
+    out.push_str("lo [--json|--jsonl] [--non-interactive] [--lang <auto|en|zh>] <command> [<args>]\n\n");
+    out.push_str(if lang.zh() {
+        "常用 Lo 命令如下：\n"
+    } else {
+        "These are common Lo commands used in various situations:\n"
+    });
+    let groups = [
+        HelpGroup::Start,
+        HelpGroup::Change,
+        HelpGroup::History,
+        HelpGroup::Collaborate,
+        HelpGroup::Inspect,
+        HelpGroup::Server,
+    ];
+    for group in groups {
+        out.push('\n');
+        out.push_str("  ");
+        out.push_str(group_title(group, lang));
+        out.push('\n');
+        for cmd in HELP_COMMANDS.iter().filter(|c| c.group as u8 == group as u8) {
+            out.push_str(&format!("    {:<14} {}\n", cmd.name, command_desc(cmd, lang)));
+        }
+    }
+    out.push('\n');
+    out.push_str(if lang.zh() { "选项:\n" } else { "options:\n" });
+    for line in if lang.zh() {
+        [
+            "  --json, --jsonl      输出 JSON 或 JSONL",
+            "  --non-interactive    不进行交互；需要确认时直接失败",
+            "  --lang <auto|en|zh>  选择帮助语言",
+            "  -h, --help           显示此帮助",
+        ]
+    } else {
+        [
+            "  --json, --jsonl      Emit JSON or JSONL output",
+            "  --non-interactive    Never prompt; fail if confirmation is required",
+            "  --lang <auto|en|zh>  Select help language",
+            "  -h, --help           Show this help",
+        ]
+    } {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.push('\n');
+    out.push_str(if lang.zh() {
+        "运行 'lo help <命令>' 或 'lo <命令> --help' 查看命令详情。\n"
+    } else {
+        "Run 'lo help <command>' or 'lo <command> --help' for details on a command.\n"
+    });
+    out
+}
+
+fn help_text(topic: Option<&str>, lang: Lang) -> Result<String, String> {
+    match topic.filter(|t| !t.is_empty()) {
+        None => Ok(usage(lang)),
+        Some(topic) => match HELP_COMMANDS.iter().find(|c| c.name == topic) {
+            Some(cmd) => Ok(format!(
+                "{}{}\n\n{}\n",
+                usage_prefix(lang),
+                cmd.usage,
+                command_desc(cmd, lang)
+            )),
+            None => Err(if lang.zh() {
+                format!("未知命令: {topic}")
+            } else {
+                format!("unknown command: {topic}")
+            }),
+        },
+    }
 }
 
 fn json_str(s: &str) -> String {
@@ -1441,27 +1662,44 @@ fn run_with_operation(p: &Parsed) -> Result<String, ApiError> {
     }
 }
 
+fn emit_help(topic: Option<&str>, json: bool) -> ExitCode {
+    let lang = detect_lang();
+    match help_text(topic, lang) {
+        Ok(text) => {
+            if json {
+                println!(
+                    "{}",
+                    envelope(
+                        true,
+                        "help",
+                        format!("{{\"usage\":\"{}\",\"language\":\"{}\"}}", escape(&text), lang.code()),
+                        None
+                    )
+                );
+            } else {
+                println!("{text}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            let err = ApiError::new("USAGE_ERROR", ErrorCategory::Validation, message);
+            if json {
+                eprintln!("{}", envelope(false, "help", "null".into(), Some(&err)));
+            } else {
+                eprintln!("{}", redact_secrets(&err.message));
+            }
+            ExitCode::from(2)
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let parsed = match parse_args() {
         Ok(p) => p,
         Err(message) => {
             let json = env::args().any(|a| a == "--json" || a == "--jsonl");
-            if message == "help" {
-                let text = usage();
-                if json {
-                    println!(
-                        "{}",
-                        envelope(
-                            true,
-                            "help",
-                            format!("{{\"usage\":\"{}\"}}", escape(&text)),
-                            None
-                        )
-                    );
-                } else {
-                    println!("{text}");
-                }
-                return ExitCode::SUCCESS;
+            if let Some(topic) = message.strip_prefix("help:") {
+                return emit_help(Some(topic), json);
             }
             let err = ApiError::new("USAGE_ERROR", ErrorCategory::Validation, message);
             if json {
@@ -1472,6 +1710,10 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+
+    if parsed.command == "help" {
+        return emit_help(parsed.args.first().map(|s| s.as_str()), parsed.json);
+    }
 
     let result = run_with_operation(&parsed);
     match result {

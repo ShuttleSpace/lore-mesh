@@ -208,6 +208,29 @@ def main():
     check(obj["error"]["code"] == "USAGE_ERROR" and p.returncode == codes["usage"], "parse error is USAGE_ERROR exit 2")
     env_validator.validate(obj)
 
+    # Git-style grouped, localized help.
+    p = run(["--help"], 0, env={"LO_LANG": "en"})
+    check("usage: lo" in p.stdout and "start a working area" in p.stdout and "work on the current change" in p.stdout,
+          "help is git-style grouped with English descriptions")
+    check(p.stdout.count("\n") > 20, "help is multi-line grouped output, not a one-line command list")
+    check("init" in p.stdout and "Create an empty Lo repository" in p.stdout, "help includes command descriptions")
+    p = run(["--lang", "zh", "--help"], 0, env={"LO_LANG": "en"})
+    check("用法: lo" in p.stdout and "开始工作区" in p.stdout and "创建一个空的 Lo 仓库" in p.stdout,
+          "--lang zh renders grouped Chinese help")
+    p = run(["--help"], 0, env={"LO_LANG": "zh_CN.UTF-8"})
+    check("开始工作区" in p.stdout and "处理当前更改" in p.stdout, "LO_LANG locale selects Chinese help")
+    p = run(["help", "commit"], 0, env={"LO_LANG": "en"})
+    check("usage: lo commit <message>" in p.stdout and "Record staged changes" in p.stdout, "help <command> shows command usage")
+    p = run(["commit", "--help"], 0, env={"LO_LANG": "zh"})
+    check("用法: lo commit <message>" in p.stdout and "将暂存更改记录到仓库" in p.stdout, "<command> --help shows localized command usage")
+    p = run(["--json", "--lang", "zh", "help", "init"], 0, env={"LO_LANG": "en"})
+    obj = parse_envelope(p)
+    check(obj["ok"] is True and obj["data"]["language"] == "zh" and "用法: lo init" in obj["data"]["usage"],
+          "JSON help envelope carries localized usage and language")
+    p = run(["--json", "--lang", "zh", "help", "nonesuch"], 2, env={"LO_LANG": "en"})
+    obj = parse_envelope(p, "stderr")
+    check(obj["error"]["code"] == "USAGE_ERROR", "unknown help topic is USAGE_ERROR")
+
     # Contract file consistency and non-interactive safety.
     check(codes["success"] == 0 and codes["usage"] == 2, "exit-codes table success=0, usage=2")
     start = time.monotonic()

@@ -52,14 +52,14 @@
     },
     {
       "check": "scan",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ntt27dzm/ws scan",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-sd94rz4w/ws scan",
       "data_schema": "scan",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "branch archive --dry-run",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ntt27dzm/ws branch archive feature --dry-run",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-sd94rz4w/ws branch archive feature --dry-run",
       "data_schema": "archive_preview",
       "exit_code": 0,
       "valid": true
@@ -72,5 +72,5 @@
       "valid": true
     }
   ],
-  "checks_passed": 46
+  "checks_passed": 64
 }
