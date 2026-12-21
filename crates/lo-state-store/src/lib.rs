@@ -1,5 +1,6 @@
-//! SQLite control-state store: schema v1, migrations/backup, append-only
-//! events and operation_id + request_hash idempotency. Lore owns VCS data.
+//! SQLite control-state store: schema v2, migrations/backup, append-only
+//! events, durable task state and operation_id + request_hash idempotency.
+//! Lore owns VCS data.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -12,8 +13,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 pub const SCHEMA_V1_SQL: &str = include_str!("../schema/v1.sql");
+pub const SCHEMA_V2_SQL: &str = include_str!("../schema/v2.sql");
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -75,6 +77,14 @@ pub struct EventRecord {
     pub kind: String,
     pub operation_id: Option<String>,
     pub payload: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskRecord {
+    pub task_id: String,
+    pub state: String,
+    pub result_json: Option<String>,
+    pub correlation_id: Option<String>,
 }
 
 pub struct Store {
@@ -181,7 +191,12 @@ impl Store {
                 backup_used = Some(path.to_string_lossy().to_string());
             }
         }
-        self.apply_v1_transaction()?;
+        if from_version < 1 {
+            self.apply_v1_transaction()?;
+        }
+        if from_version < 2 {
+            self.apply_v2_transaction()?;
+        }
         let integrity_ok = self.integrity_check()?;
         if !integrity_ok {
             return Err(StoreError::Integrity(
@@ -200,10 +215,22 @@ impl Store {
         let tx = self.conn.transaction()?;
         tx.execute_batch(SCHEMA_V1_SQL)?;
         tx.execute(
-            "INSERT OR REPLACE INTO schema_migrations(version, applied_at, description) VALUES (?1, ?2, ?3)",
-            params![SCHEMA_VERSION, now(), "phase0 schema v1"],
+            "INSERT OR REPLACE INTO schema_migrations(version, applied_at, description) VALUES (1, ?1, ?2)",
+            params![now(), "phase0 schema v1"],
         )?;
-        tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
+        tx.execute_batch("PRAGMA user_version = 1;")?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn apply_v2_transaction(&mut self) -> Result<(), StoreError> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(SCHEMA_V2_SQL)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO schema_migrations(version, applied_at, description) VALUES (2, ?1, ?2)",
+            params![now(), "durable tasks schema v2"],
+        )?;
+        tx.execute_batch("PRAGMA user_version = 2;")?;
         tx.commit()?;
         Ok(())
     }
@@ -213,8 +240,9 @@ impl Store {
     pub fn apply_bad_migration_for_test(&mut self, bad_sql: &str) -> Result<(), StoreError> {
         let tx = self.conn.transaction()?;
         tx.execute_batch(SCHEMA_V1_SQL)?;
+        tx.execute_batch(SCHEMA_V2_SQL)?;
         tx.execute_batch(bad_sql)?;
-        tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
+        tx.execute_batch("PRAGMA user_version = 2;")?;
         tx.commit()?;
         Ok(())
     }
@@ -253,6 +281,78 @@ impl Store {
         let conn = Connection::open(&live)?;
         self.conn = conn;
         Ok(())
+    }
+
+    pub fn get_task(&self, task_id: &str) -> Result<Option<TaskRecord>, StoreError> {
+        self.conn
+            .query_row(
+                "SELECT task_id, state, result_json, correlation_id FROM tasks WHERE task_id = ?1",
+                params![task_id],
+                |row| {
+                    Ok(TaskRecord {
+                        task_id: row.get(0)?,
+                        state: row.get(1)?,
+                        result_json: row.get(2)?,
+                        correlation_id: row.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(StoreError::from)
+    }
+
+    /// Persist a task snapshot and append a task history record when the
+    /// task is new or its state changes. The update is atomic.
+    pub fn put_task(
+        &mut self,
+        task_id: &str,
+        state: &str,
+        result_json: Option<&str>,
+        correlation_id: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let tx = self.conn.transaction()?;
+        let prior: Option<String> = tx
+            .query_row(
+                "SELECT state FROM tasks WHERE task_id = ?1",
+                params![task_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let stamp = now();
+        if prior.is_none() {
+            tx.execute(
+                "INSERT INTO tasks(task_id, state, result_json, correlation_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+                params![task_id, state, result_json, correlation_id, stamp],
+            )?;
+            tx.execute(
+                "INSERT INTO task_events(task_id, state, created_at) VALUES (?1, ?2, ?3)",
+                params![task_id, state, stamp],
+            )?;
+        } else {
+            let changed = prior.as_deref() != Some(state);
+            tx.execute(
+                "UPDATE tasks SET state = ?2, result_json = ?3, correlation_id = ?4, updated_at = ?5 WHERE task_id = ?1",
+                params![task_id, state, result_json, correlation_id, stamp],
+            )?;
+            if changed {
+                tx.execute(
+                    "INSERT INTO task_events(task_id, state, created_at) VALUES (?1, ?2, ?3)",
+                    params![task_id, state, stamp],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn task_events(&self, task_id: &str) -> Result<Vec<String>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT state FROM task_events WHERE task_id = ?1 ORDER BY sequence ASC",
+        )?;
+        let rows = stmt
+            .query_map(params![task_id], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(rows)
     }
 
     pub fn begin_operation(
@@ -736,18 +836,18 @@ mod tests {
         store.conn.execute_batch("CREATE TABLE legacy_data(id INTEGER PRIMARY KEY, v TEXT); INSERT INTO legacy_data(v) VALUES ('keep');").unwrap();
         let report = store.migrate_with_backup(Some(&backup)).unwrap();
         assert_eq!(report.from_version, 0);
-        assert_eq!(report.to_version, 1);
+        assert_eq!(report.to_version, 2);
         assert!(report.integrity_ok);
         assert!(backup.exists());
-        assert_eq!(store.schema_version().unwrap(), 1);
+        assert_eq!(store.schema_version().unwrap(), 2);
         let v: String = store
             .conn
             .query_row("SELECT v FROM legacy_data", [], |r| r.get(0))
             .unwrap();
         assert_eq!(v, "keep");
         let again = store.migrate_with_backup(Some(&backup)).unwrap();
-        assert_eq!(again.from_version, 1);
-        assert_eq!(again.to_version, 1);
+        assert_eq!(again.from_version, 2);
+        assert_eq!(again.to_version, 2);
     }
 
     #[test]
@@ -773,8 +873,54 @@ mod tests {
         drop(store);
         // Restore from a valid backup works.
         store2.restore_from_backup(&backup).unwrap();
-        assert_eq!(before, 1);
+        assert_eq!(before, 2);
         assert!(store2.integrity_check().unwrap());
+    }
+
+
+    #[test]
+    fn tasks_persist_state_and_history() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.migrate().unwrap();
+        store
+            .put_task("task-1", "CREATED", None, None)
+            .unwrap();
+        store
+            .put_task("task-1", "CREATED", Some("\"ok\""), Some("corr"))
+            .unwrap();
+        let rec = store.get_task("task-1").unwrap().unwrap();
+        assert_eq!(rec.state, "CREATED");
+        assert_eq!(rec.result_json.as_deref(), Some("\"ok\""));
+        assert_eq!(rec.correlation_id.as_deref(), Some("corr"));
+        assert_eq!(store.task_events("task-1").unwrap(), vec!["CREATED"]);
+        store.put_task("task-1", "RUNNING", None, Some("corr")).unwrap();
+        assert_eq!(
+            store.task_events("task-1").unwrap(),
+            vec!["CREATED", "RUNNING"]
+        );
+    }
+
+    #[test]
+    fn v1_database_migrates_to_v2_without_losing_data() {
+        let db = temp_path("v1-to-v2");
+        {
+            let conn = Connection::open(&db).unwrap();
+            conn.execute_batch(SCHEMA_V1_SQL).unwrap();
+            conn.execute(
+                "INSERT INTO operations(operation_id, request_hash, status, result_json, created_at) VALUES ('op-v1','hash','COMPLETED','{}','1')",
+                [],
+            )
+            .unwrap();
+            conn.execute_batch("PRAGMA user_version = 1;").unwrap();
+        }
+        let mut store = Store::open(&db).unwrap();
+        let report = store.migrate().unwrap();
+        assert_eq!(report.from_version, 1);
+        assert_eq!(report.to_version, 2);
+        assert_eq!(store.schema_version().unwrap(), 2);
+        assert_eq!(store.operation_status("op-v1").unwrap().unwrap().0, "COMPLETED");
+        store.put_task("task-new", "CREATED", None, None).unwrap();
+        assert!(store.get_task("task-new").unwrap().is_some());
     }
 
     #[test]

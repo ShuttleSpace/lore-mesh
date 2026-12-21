@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use lo_domain::{DomainError, OperationId, TaskId, TaskState};
 use lo_host::Host;
+use lo_state_store::{BeginOutcome, Store, StoreError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ErrorCategory {
@@ -42,6 +43,21 @@ impl ErrorCategory {
 
     pub fn default_retryable(&self) -> bool {
         matches!(self, ErrorCategory::Transient | ErrorCategory::Unavailable)
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "VALIDATION" => ErrorCategory::Validation,
+            "CONFLICT" => ErrorCategory::Conflict,
+            "PERMISSION" => ErrorCategory::Permission,
+            "NOT_FOUND" => ErrorCategory::NotFound,
+            "UNSUPPORTED" => ErrorCategory::Unsupported,
+            "UNAVAILABLE" => ErrorCategory::Unavailable,
+            "TRANSIENT" => ErrorCategory::Transient,
+            "INTERNAL" => ErrorCategory::Internal,
+            "OUTCOME_UNKNOWN" => ErrorCategory::OutcomeUnknown,
+            _ => return None,
+        })
     }
 }
 
@@ -417,6 +433,374 @@ pub enum ObservedOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+enum JsonValue {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Str(String),
+    Arr(Vec<JsonValue>),
+    Obj(Vec<(String, JsonValue)>),
+}
+
+impl JsonValue {
+    fn get(&self, key: &str) -> Option<&JsonValue> {
+        match self {
+            JsonValue::Obj(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+    fn str_field(&self, key: &str) -> Result<String, String> {
+        match self.get(key) {
+            Some(JsonValue::Str(v)) => Ok(v.clone()),
+            _ => Err(format!("missing string field {key}")),
+        }
+    }
+    fn int_field(&self, key: &str) -> Result<i64, String> {
+        match self.get(key) {
+            Some(JsonValue::Int(v)) => Ok(*v),
+            _ => Err(format!("missing integer field {key}")),
+        }
+    }
+    fn bool_field(&self, key: &str) -> Result<bool, String> {
+        match self.get(key) {
+            Some(JsonValue::Bool(v)) => Ok(*v),
+            _ => Err(format!("missing bool field {key}")),
+        }
+    }
+}
+
+fn json_string(value: &str) -> String {
+    format!("\"{}\"", escape(value))
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn decode_hex(value: &str) -> Result<Vec<u8>, String> {
+    if value.len() % 2 != 0 {
+        return Err("odd hex length".into());
+    }
+    let mut out = Vec::with_capacity(value.len() / 2);
+    let chars: Vec<char> = value.chars().collect();
+    for pair in chars.chunks(2) {
+        let byte = u8::from_str_radix(&format!("{}{}", pair[0], pair[1]), 16)
+            .map_err(|_| "invalid hex".to_string())?;
+        out.push(byte);
+    }
+    Ok(out)
+}
+
+fn encode_value(value: &Value) -> String {
+    match value {
+        Value::Null => "null".into(),
+        Value::Bool(v) => v.to_string(),
+        Value::Int(v) => v.to_string(),
+        Value::String(v) => json_string(v),
+        Value::Bytes(v) => format!("{{\"bytes\":{}}}", json_string(&encode_hex(v))),
+    }
+}
+
+fn decode_value(value: &JsonValue) -> Result<Value, String> {
+    Ok(match value {
+        JsonValue::Null => Value::Null,
+        JsonValue::Bool(v) => Value::Bool(*v),
+        JsonValue::Int(v) => Value::Int(*v),
+        JsonValue::Str(v) => Value::String(v.clone()),
+        JsonValue::Obj(_) => {
+            let bytes = value.str_field("bytes")?;
+            Value::Bytes(decode_hex(&bytes)?)
+        }
+        JsonValue::Arr(_) => return Err("unexpected array in task result".into()),
+    })
+}
+
+fn encode_error(err: &ApiError) -> JsonValue {
+    JsonValue::Obj(vec![
+        ("code".into(), JsonValue::Str(err.code.clone())),
+        (
+            "category".into(),
+            JsonValue::Str(err.category.as_str().into()),
+        ),
+        ("message".into(), JsonValue::Str(err.message.clone())),
+        ("retryable".into(), JsonValue::Bool(err.retryable)),
+        ("recovery".into(), JsonValue::Str(err.recovery.clone())),
+        (
+            "correlation_id".into(),
+            err.correlation_id
+                .clone()
+                .map(JsonValue::Str)
+                .unwrap_or(JsonValue::Null),
+        ),
+    ])
+}
+
+fn decode_error(value: &JsonValue) -> Result<ApiError, String> {
+    let category = ErrorCategory::parse(&value.str_field("category")?)
+        .ok_or_else(|| "unknown error category".to_string())?;
+    let correlation_id = match value.get("correlation_id") {
+        Some(JsonValue::Str(v)) => Some(v.clone()),
+        Some(JsonValue::Null) => None,
+        _ => return Err("invalid correlation_id".into()),
+    };
+    Ok(ApiError {
+        code: value.str_field("code")?,
+        category,
+        message: value.str_field("message")?,
+        retryable: value.bool_field("retryable")?,
+        recovery: value.str_field("recovery")?,
+        correlation_id,
+    })
+}
+
+fn encode_batch_result(result: &BatchResult) -> String {
+    let results = result
+        .results
+        .iter()
+        .map(|item| {
+            let (kind, value) = match item {
+                ItemResult::Applied(v) => ("applied", JsonValue::Str(v.clone())),
+                ItemResult::Partial(v) => ("partial", JsonValue::Str(v.clone())),
+                ItemResult::Skipped(v) => ("skipped", JsonValue::Str(v.clone())),
+                ItemResult::Error(e) => ("error", encode_error(e)),
+            };
+            JsonValue::Obj(vec![
+                ("kind".into(), JsonValue::Str(kind.into())),
+                ("value".into(), value),
+            ])
+        })
+        .collect();
+    let root = JsonValue::Obj(vec![
+        (
+            "operation_id".into(),
+            JsonValue::Str(result.operation_id.as_str().into()),
+        ),
+        ("partial".into(), JsonValue::Bool(result.partial)),
+        ("results".into(), JsonValue::Arr(results)),
+    ]);
+    encode_json(&root)
+}
+
+fn decode_batch_result(input: &str) -> Result<BatchResult, String> {
+    let root = parse_json(input)?;
+    let operation_id = OperationId::parse(&root.str_field("operation_id")?)
+        .map_err(|e| e.to_string())?;
+    let partial = root.bool_field("partial")?;
+    let Some(JsonValue::Arr(items)) = root.get("results") else {
+        return Err("missing batch results".into());
+    };
+    let mut results = Vec::with_capacity(items.len());
+    for item in items {
+        let kind = item.str_field("kind")?;
+        let value = item.get("value").ok_or_else(|| "missing value".to_string())?;
+        results.push(match kind.as_str() {
+            "applied" => ItemResult::Applied(str_value(value)?),
+            "partial" => ItemResult::Partial(str_value(value)?),
+            "skipped" => ItemResult::Skipped(str_value(value)?),
+            "error" => ItemResult::Error(decode_error(value)?),
+            _ => return Err("unknown batch result kind".into()),
+        });
+    }
+    Ok(BatchResult {
+        operation_id,
+        results,
+        partial,
+    })
+}
+
+fn str_value(value: &JsonValue) -> Result<String, String> {
+    match value {
+        JsonValue::Str(v) => Ok(v.clone()),
+        _ => Err("expected string".into()),
+    }
+}
+
+fn parse_json(input: &str) -> Result<JsonValue, String> {
+    let chars: Vec<char> = input.chars().collect();
+    let mut pos = 0usize;
+    let value = parse_json_value(&chars, &mut pos)?;
+    skip_ws(&chars, &mut pos);
+    if pos != chars.len() {
+        return Err("trailing JSON content".into());
+    }
+    Ok(value)
+}
+
+fn skip_ws(chars: &[char], pos: &mut usize) {
+    while *pos < chars.len() && chars[*pos].is_whitespace() {
+        *pos += 1;
+    }
+}
+
+fn parse_json_value(chars: &[char], pos: &mut usize) -> Result<JsonValue, String> {
+    skip_ws(chars, pos);
+    let Some(c) = chars.get(*pos).copied() else {
+        return Err("unexpected end of JSON".into());
+    };
+    match c {
+        'n' => {
+            expect_literal(chars, pos, "null")?;
+            Ok(JsonValue::Null)
+        }
+        't' => {
+            expect_literal(chars, pos, "true")?;
+            Ok(JsonValue::Bool(true))
+        }
+        'f' => {
+            expect_literal(chars, pos, "false")?;
+            Ok(JsonValue::Bool(false))
+        }
+        '"' => Ok(JsonValue::Str(parse_json_string(chars, pos)?)),
+        '[' => {
+            *pos += 1;
+            let mut items = Vec::new();
+            skip_ws(chars, pos);
+            if chars.get(*pos) == Some(&']') {
+                *pos += 1;
+                return Ok(JsonValue::Arr(items));
+            }
+            loop {
+                items.push(parse_json_value(chars, pos)?);
+                skip_ws(chars, pos);
+                match chars.get(*pos) {
+                    Some(',') => *pos += 1,
+                    Some(']') => {
+                        *pos += 1;
+                        break;
+                    }
+                    _ => return Err("expected , or ]".into()),
+                }
+            }
+            Ok(JsonValue::Arr(items))
+        }
+        '{' => {
+            *pos += 1;
+            let mut fields = Vec::new();
+            skip_ws(chars, pos);
+            if chars.get(*pos) == Some(&'}') {
+                *pos += 1;
+                return Ok(JsonValue::Obj(fields));
+            }
+            loop {
+                skip_ws(chars, pos);
+                let key = parse_json_string(chars, pos)?;
+                skip_ws(chars, pos);
+                if chars.get(*pos) != Some(&':') {
+                    return Err("expected :".into());
+                }
+                *pos += 1;
+                let value = parse_json_value(chars, pos)?;
+                fields.push((key, value));
+                skip_ws(chars, pos);
+                match chars.get(*pos) {
+                    Some(',') => *pos += 1,
+                    Some('}') => {
+                        *pos += 1;
+                        break;
+                    }
+                    _ => return Err("expected , or }".into()),
+                }
+            }
+            Ok(JsonValue::Obj(fields))
+        }
+        '-' | '0'..='9' => {
+            let start = *pos;
+            if c == '-' {
+                *pos += 1;
+            }
+            while *pos < chars.len() && chars[*pos].is_ascii_digit() {
+                *pos += 1;
+            }
+            let text: String = chars[start..*pos].iter().collect();
+            Ok(JsonValue::Int(
+                text.parse().map_err(|_| "invalid integer".to_string())?,
+            ))
+        }
+        _ => Err("unexpected JSON token".into()),
+    }
+}
+
+fn expect_literal(chars: &[char], pos: &mut usize, literal: &str) -> Result<(), String> {
+    for expected in literal.chars() {
+        if chars.get(*pos) != Some(&expected) {
+            return Err("invalid JSON literal".into());
+        }
+        *pos += 1;
+    }
+    Ok(())
+}
+
+fn parse_json_string(chars: &[char], pos: &mut usize) -> Result<String, String> {
+    if chars.get(*pos) != Some(&'"') {
+        return Err("expected string".into());
+    }
+    *pos += 1;
+    let mut out = String::new();
+    while let Some(c) = chars.get(*pos).copied() {
+        *pos += 1;
+        match c {
+            '"' => return Ok(out),
+            '\\' => {
+                let escaped = *chars.get(*pos).ok_or_else(|| "bad escape".to_string())?;
+                *pos += 1;
+                match escaped {
+                    '"' => out.push('"'),
+                    '\\' => out.push('\\'),
+                    '/' => out.push('/'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    'b' => out.push('\u{0008}'),
+                    'f' => out.push('\u{000c}'),
+                    'u' => {
+                        let mut code = 0u32;
+                        for _ in 0..4 {
+                            let digit = *chars.get(*pos).ok_or_else(|| "bad unicode escape".to_string())?;
+                            *pos += 1;
+                            code = code * 16
+                                + digit.to_digit(16).ok_or_else(|| "bad unicode escape".to_string())?;
+                        }
+                        out.push(char::from_u32(code).ok_or_else(|| "invalid codepoint".to_string())?);
+                    }
+                    _ => return Err("unknown escape".into()),
+                }
+            }
+            c if (c as u32) < 0x20 => return Err("control character in string".into()),
+            c => out.push(c),
+        }
+    }
+    Err("unterminated string".into())
+}
+
+fn encode_json(value: &JsonValue) -> String {
+    match value {
+        JsonValue::Null => "null".into(),
+        JsonValue::Bool(v) => v.to_string(),
+        JsonValue::Int(v) => v.to_string(),
+        JsonValue::Str(v) => json_string(v),
+        JsonValue::Arr(items) => {
+            let body: Vec<String> = items.iter().map(encode_json).collect();
+            format!("[{}]", body.join(","))
+        }
+        JsonValue::Obj(fields) => {
+            let body: Vec<String> = fields
+                .iter()
+                .map(|(k, v)| format!("{}:{}", json_string(k), encode_json(v)))
+                .collect();
+            format!("{{{}}}", body.join(","))
+        }
+    }
+}
+
+fn store_api_error(err: StoreError) -> ApiError {
+    ApiError::new(
+        "PERSIST_FAILED",
+        ErrorCategory::Internal,
+        format!("control state persistence failed: {err}"),
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskSnapshot {
     pub task_id: TaskId,
     pub state: TaskState,
@@ -424,16 +808,46 @@ pub struct TaskSnapshot {
     pub correlation_id: Option<String>,
 }
 
-#[derive(Debug)]
 struct TaskInner {
     task: lo_domain::Task,
     result: Option<Value>,
     correlation_id: Option<String>,
+    store: Option<Arc<Mutex<Store>>>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TaskHandle {
     inner: Arc<Mutex<TaskInner>>,
+}
+
+impl std::fmt::Debug for TaskHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        f.debug_struct("TaskHandle")
+            .field("task", &inner.task)
+            .field("result", &inner.result)
+            .field("correlation_id", &inner.correlation_id)
+            .field("persistent", &inner.store.is_some())
+            .finish()
+    }
+}
+
+impl TaskInner {
+    fn persist(&self) -> Result<(), ApiError> {
+        let Some(store) = &self.store else {
+            return Ok(());
+        };
+        let result_json = self.result.as_ref().map(encode_value);
+        let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .put_task(
+                self.task.id.as_str(),
+                self.task.state.as_str(),
+                result_json.as_deref(),
+                self.correlation_id.as_deref(),
+            )
+            .map_err(store_api_error)
+    }
 }
 
 impl TaskHandle {
@@ -443,8 +857,52 @@ impl TaskHandle {
                 task: lo_domain::Task::new(task_id),
                 result: None,
                 correlation_id: None,
+                store: None,
             })),
         }
+    }
+
+    /// Open a task backed by the durable control-state store. Existing state
+    /// and result are restored; an unseen task is created atomically.
+    pub fn open(task_id: TaskId, store: Arc<Mutex<Store>>) -> Result<Self, ApiError> {
+        let mut task = lo_domain::Task::new(task_id.clone());
+        let mut result = None;
+        let mut correlation_id = None;
+        {
+            let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(record) = guard
+                .get_task(task_id.as_str())
+                .map_err(store_api_error)?
+            {
+                task.state = TaskState::parse(&record.state).ok_or_else(|| {
+                    ApiError::new(
+                        "CORRUPT_TASK_STATE",
+                        ErrorCategory::Internal,
+                        format!("unknown persisted task state {}", record.state),
+                    )
+                })?;
+                correlation_id = record.correlation_id;
+                if let Some(json) = record.result_json {
+                    result = Some(decode_value(&parse_json(&json).map_err(|e| {
+                        ApiError::new("CORRUPT_TASK_RESULT", ErrorCategory::Internal, e)
+                    })?).map_err(|e| {
+                        ApiError::new("CORRUPT_TASK_RESULT", ErrorCategory::Internal, e)
+                    })?);
+                }
+            } else {
+                guard
+                    .put_task(task_id.as_str(), task.state.as_str(), None, None)
+                    .map_err(store_api_error)?;
+            }
+        }
+        Ok(Self {
+            inner: Arc::new(Mutex::new(TaskInner {
+                task,
+                result,
+                correlation_id,
+                store: Some(store),
+            })),
+        })
     }
 
     pub fn task_id(&self) -> TaskId {
@@ -466,7 +924,12 @@ impl TaskHandle {
 
     pub fn transition(&self, to: TaskState) -> Result<TaskState, ApiError> {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let previous = inner.task.state;
         inner.task.apply(to)?;
+        if let Err(err) = inner.persist() {
+            inner.task.state = previous;
+            return Err(err);
+        }
         Ok(inner.task.state)
     }
 
@@ -537,13 +1000,22 @@ impl TaskHandle {
 
     pub fn set_result(&self, value: Value) -> Result<(), ApiError> {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.result = Some(value);
+        let previous = inner.result.replace(value);
+        if let Err(err) = inner.persist() {
+            inner.result = previous;
+            return Err(err);
+        }
         Ok(())
     }
 
-    pub fn set_correlation_id(&self, id: impl Into<String>) {
+    pub fn set_correlation_id(&self, id: impl Into<String>) -> Result<(), ApiError> {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.correlation_id = Some(id.into());
+        let previous = inner.correlation_id.replace(id.into());
+        if let Err(err) = inner.persist() {
+            inner.correlation_id = previous;
+            return Err(err);
+        }
+        Ok(())
     }
 
     pub fn snapshot(&self) -> TaskSnapshot {
@@ -601,12 +1073,20 @@ impl BatchResult {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct BatchExecutor {
     history: HashMap<String, (String, BatchResult)>,
+    store: Option<Arc<Mutex<Store>>>,
 }
 
 impl BatchExecutor {
+    pub fn with_store(store: Arc<Mutex<Store>>) -> Self {
+        Self {
+            history: HashMap::new(),
+            store: Some(store),
+        }
+    }
+
     pub fn preview(request: &BatchRequest) -> BatchPreview {
         if request.request_hash.trim().is_empty() {
             return BatchPreview {
@@ -643,6 +1123,65 @@ impl BatchExecutor {
             ));
         }
         let op_id = request.operation_id.as_str().to_string();
+        if let Some(store) = self.store.clone() {
+            let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
+            match guard
+                .begin_operation(&op_id, &request.request_hash)
+                .map_err(store_api_error)?
+            {
+                BeginOutcome::Existing {
+                    status,
+                    result_json,
+                } => {
+                    drop(guard);
+                    return match (status.as_str(), result_json) {
+                        ("COMPLETED", Some(json)) => {
+                            let prior = decode_batch_result(&json).map_err(|e| {
+                                ApiError::new(
+                                    "CORRUPT_OPERATION_RESULT",
+                                    ErrorCategory::Internal,
+                                    e,
+                                )
+                            })?;
+                            self.history.insert(
+                                op_id.clone(),
+                                (request.request_hash.clone(), prior.clone()),
+                            );
+                            Ok(prior)
+                        }
+                        ("RUNNING", _) => Err(ApiError::new(
+                            "OPERATION_IN_PROGRESS",
+                            ErrorCategory::Conflict,
+                            "operation is still running",
+                        )),
+                        ("OUTCOME_UNKNOWN", _) => Err(ApiError::new(
+                            "QUERY_REQUIRED",
+                            ErrorCategory::OutcomeUnknown,
+                            "query operation outcome before retry",
+                        )),
+                        ("FAILED", _) => Err(ApiError::new(
+                            "OPERATION_FAILED",
+                            ErrorCategory::Conflict,
+                            "operation previously failed",
+                        )),
+                        _ => Err(ApiError::new(
+                            "CORRUPT_OPERATION_RESULT",
+                            ErrorCategory::Internal,
+                            "completed operation is missing result_json",
+                        )),
+                    };
+                }
+                BeginOutcome::Conflict => {
+                    drop(guard);
+                    return Err(ApiError::new(
+                        "IDEMPOTENCY_CONFLICT",
+                        ErrorCategory::Conflict,
+                        "operation_id reused with a different request_hash",
+                    ));
+                }
+                BeginOutcome::Started => {}
+            }
+        }
         if let Some((hash, prior)) = self.history.get(&op_id) {
             if hash == &request.request_hash {
                 return Ok(prior.clone());
@@ -681,6 +1220,12 @@ impl BatchExecutor {
                 && results.iter().any(|r| !matches!(r, ItemResult::Error(_))),
             results,
         };
+        if let Some(store) = &self.store {
+            let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
+            guard
+                .complete_operation(&op_id, &encode_batch_result(&result))
+                .map_err(store_api_error)?;
+        }
         self.history
             .insert(op_id, (request.request_hash.clone(), result.clone()));
         Ok(result)
@@ -796,7 +1341,7 @@ mod tests {
             .unwrap();
         handle.resume().unwrap();
         handle.set_result(Value::String("done".into())).unwrap();
-        handle.set_correlation_id("corr-1");
+        handle.set_correlation_id("corr-1").unwrap();
         let snap = handle.snapshot();
         assert_eq!(snap.state, TaskState::Running);
         assert_eq!(snap.result, Some(Value::String("done".into())));
@@ -869,6 +1414,81 @@ mod tests {
         conflicting.request_hash = "hash-2".into();
         assert_eq!(
             exec.execute(&conflicting, |_| unreachable!())
+                .unwrap_err()
+                .code,
+            "IDEMPOTENCY_CONFLICT"
+        );
+    }
+
+
+    #[test]
+    fn durable_task_restores_state_result_and_correlation() {
+        let mut store = lo_state_store::Store::open_in_memory().unwrap();
+        store.migrate().unwrap();
+        let store = Arc::new(Mutex::new(store));
+        let task_id = TaskId::parse("durable-task").unwrap();
+        let handle = TaskHandle::open(task_id.clone(), store.clone()).unwrap();
+        handle.transition(TaskState::Validating).unwrap();
+        handle.transition(TaskState::Planned).unwrap();
+        handle.transition(TaskState::Running).unwrap();
+        handle
+            .set_result(Value::Bytes(vec![0, 1, 255]))
+            .unwrap();
+        handle.set_correlation_id("corr-durable").unwrap();
+        drop(handle);
+
+        let reopened = TaskHandle::open(task_id, store).unwrap();
+        let snap = reopened.snapshot();
+        assert_eq!(snap.state, TaskState::Running);
+        assert_eq!(snap.result, Some(Value::Bytes(vec![0, 1, 255])));
+        assert_eq!(snap.correlation_id.as_deref(), Some("corr-durable"));
+    }
+
+    #[test]
+    fn durable_batch_replays_and_persists_conflicts() {
+        let mut store = lo_state_store::Store::open_in_memory().unwrap();
+        store.migrate().unwrap();
+        let store = Arc::new(Mutex::new(store));
+        let req = BatchRequest {
+            operation_id: OperationId::parse("batch-durable").unwrap(),
+            request_hash: "hash-durable".into(),
+            items: vec![
+                BatchItem {
+                    key: "a".into(),
+                    payload: "1".into(),
+                },
+                BatchItem {
+                    key: "b".into(),
+                    payload: "2".into(),
+                },
+            ],
+            allow_partial: true,
+        };
+        let mut first = BatchExecutor::with_store(store.clone());
+        let result = first
+            .execute(&req, |item| {
+                if item.key == "b" {
+                    ItemResult::Error(ApiError::new(
+                        "BAD",
+                        ErrorCategory::Validation,
+                        "bad",
+                    ))
+                } else {
+                    ItemResult::Applied(item.payload.clone())
+                }
+            })
+            .unwrap();
+        assert!(result.partial);
+        let mut replay = BatchExecutor::with_store(store.clone());
+        let replayed = replay
+            .execute(&req, |_| panic!("must not reapply after restart"))
+            .unwrap();
+        assert_eq!(replayed, result);
+        let mut conflicting = req.clone();
+        conflicting.request_hash = "other".into();
+        assert_eq!(
+            replay
+                .execute(&conflicting, |_| unreachable!())
                 .unwrap_err()
                 .code,
             "IDEMPOTENCY_CONFLICT"

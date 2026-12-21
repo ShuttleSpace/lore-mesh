@@ -5,6 +5,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -22,6 +23,7 @@ pub struct ServerConfig {
     pub tls_cert: Option<PathBuf>,
     pub tls_key: Option<PathBuf>,
     pub max_body: usize,
+    pub max_connections: usize,
 }
 impl ServerConfig {
     pub fn loopback(bind: &str, state_dir: PathBuf) -> Self {
@@ -33,6 +35,7 @@ impl ServerConfig {
             tls_cert: None,
             tls_key: None,
             max_body: 8 * 1024 * 1024,
+            max_connections: 256,
         }
     }
     /// Default listen safety: loopback unless public binding is explicit, and a
@@ -53,6 +56,9 @@ impl ServerConfig {
                         .into(),
                 );
             }
+        }
+        if self.max_connections == 0 {
+            return Err("max_connections must be greater than zero".into());
         }
         if self.tls_cert.is_some() != self.tls_key.is_some() {
             return Err("--tls-cert and --tls-key must be provided together".into());
@@ -432,6 +438,17 @@ pub struct Server {
     pub config: ServerConfig,
     state: Arc<Mutex<WebState>>,
     admin_token: String,
+    active_connections: Arc<AtomicUsize>,
+}
+
+struct ConnectionGuard {
+    active: Arc<AtomicUsize>,
+}
+
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl Server {
@@ -528,6 +545,7 @@ impl Server {
             config,
             state: Arc::new(Mutex::new(st)),
             admin_token,
+            active_connections: Arc::new(AtomicUsize::new(0)),
         })
     }
     pub fn admin_token(&self) -> &str {
@@ -2313,9 +2331,27 @@ impl Server {
     pub fn serve(self: Arc<Self>, listener: TcpListener) {
         for stream in listener.incoming() {
             match stream {
-                Ok(s) => {
+                Ok(mut s) => {
+                    let active = self.active_connections.fetch_add(1, Ordering::AcqRel);
+                    if active >= self.config.max_connections {
+                        self.active_connections.fetch_sub(1, Ordering::AcqRel);
+                        let _ = write_response(
+                            &mut s,
+                            &ApiError::new(
+                                503,
+                                "MAX_CONNECTIONS",
+                                "server connection limit reached; retry later",
+                            )
+                            .to_response(""),
+                        );
+                        continue;
+                    }
+                    let guard = ConnectionGuard {
+                        active: Arc::clone(&self.active_connections),
+                    };
                     let srv = Arc::clone(&self);
                     thread::spawn(move || {
+                        let _guard = guard;
                         let _ = handle_connection(srv, s);
                     });
                 }

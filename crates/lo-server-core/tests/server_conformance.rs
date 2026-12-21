@@ -937,3 +937,43 @@ fn persistence_restart_revocation_and_audit_tamper_detection() {
     assert!(Server::new(ServerConfig::loopback("127.0.0.1:0", dir.clone())).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn rejects_new_connections_at_configured_limit() {
+    let dir = tmpdir("conn-limit");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir);
+    cfg.max_connections = 1;
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let serving = Arc::clone(&srv);
+    std::thread::spawn(move || serving.serve(listener));
+    let held = TcpStream::connect(addr).unwrap();
+    // Give the accept loop time to register the held connection.
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let mut second = TcpStream::connect(addr).unwrap();
+    second
+        .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+        .unwrap();
+    second
+        .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut raw = Vec::new();
+    let mut chunk = [0u8; 512];
+    second
+        .set_read_timeout(Some(std::time::Duration::from_millis(500)))
+        .unwrap();
+    while let Ok(n) = second.read(&mut chunk) {
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&chunk[..n]);
+        if raw.windows(12).any(|w| w == b"MAX_CONNECTI") {
+            break;
+        }
+    }
+    let resp = String::from_utf8_lossy(&raw);
+    assert!(resp.starts_with("HTTP/1.1 503"), "unexpected response: {resp}");
+    assert!(resp.contains("application/json"), "response={resp:?}");
+    drop(held);
+}
