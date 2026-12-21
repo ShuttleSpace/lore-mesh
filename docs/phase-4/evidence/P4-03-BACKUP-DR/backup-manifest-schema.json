@@ -39,7 +39,7 @@
     "files": {
       "type": "array",
       "minItems": 3,
-      "maxItems": 3,
+      "maxItems": 5,
       "items": {
         "type": "object",
         "required": [
@@ -52,7 +52,9 @@
             "enum": [
               "state.json",
               "audit.jsonl",
-              "admin.token"
+              "admin.token",
+              "audit-signing.key",
+              "audit-checkpoint.json"
             ]
           },
           "sha256": {

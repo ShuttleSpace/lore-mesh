@@ -7,3 +7,4 @@ edition.workspace = true
 lo-domain = { path = "../lo-domain" }
 sha2 = "0.10.9"
 getrandom = "0.2"
+ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std"] }

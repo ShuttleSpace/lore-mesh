@@ -90,7 +90,7 @@ def main():
     m = json.loads(out.stdout)
     assert m['consistency'] == 'COMPLETE', m
     manifest = json.loads((snap1 / 'backup-manifest.json').read_text())
-    assert manifest['schema_version'] == '1.0' and len(manifest['files']) == 3
+    assert manifest['schema_version'] == '1.0' and len(manifest['files']) == 5
     comps = {c['name']: c for c in manifest['components']}
     assert comps['control-plane']['consistency'] == 'COMPLETE', manifest
     assert comps['repository-blobs']['consistency'] == 'NOT_INCLUDED' and comps['repository-blobs'].get('reason'), manifest

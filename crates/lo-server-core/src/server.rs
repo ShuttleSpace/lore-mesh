@@ -1,5 +1,6 @@
 use crate::json::{self, Json};
 use crate::model::*;
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -24,6 +25,8 @@ pub struct ServerConfig {
     pub tls_key: Option<PathBuf>,
     pub max_body: usize,
     pub max_connections: usize,
+    pub audit_anchor: Option<PathBuf>,
+    pub audit_checkpoint_interval: u64,
 }
 impl ServerConfig {
     pub fn loopback(bind: &str, state_dir: PathBuf) -> Self {
@@ -36,6 +39,8 @@ impl ServerConfig {
             tls_key: None,
             max_body: 8 * 1024 * 1024,
             max_connections: 256,
+            audit_anchor: None,
+            audit_checkpoint_interval: 32,
         }
     }
     /// Default listen safety: loopback unless public binding is explicit, and a
@@ -59,6 +64,9 @@ impl ServerConfig {
         }
         if self.max_connections == 0 {
             return Err("max_connections must be greater than zero".into());
+        }
+        if self.audit_checkpoint_interval == 0 {
+            return Err("audit_checkpoint_interval must be greater than zero".into());
         }
         if self.tls_cert.is_some() != self.tls_key.is_some() {
             return Err("--tls-cert and --tls-key must be provided together".into());
@@ -434,10 +442,217 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+const AUDIT_SIGNING_KEY_FILE: &str = "audit-signing.key";
+const AUDIT_CHECKPOINT_FILE: &str = "audit-checkpoint.json";
+
+fn checkpoint_message(seq: u64, hash: &str) -> Vec<u8> {
+    format!("lo-audit-checkpoint-v1\n{seq}\n{hash}").into_bytes()
+}
+
+fn load_or_create_audit_key(state_dir: &Path) -> Result<SigningKey, String> {
+    let path = state_dir.join(AUDIT_SIGNING_KEY_FILE);
+    if path.exists() {
+        private_file(&path)?;
+        let raw = fs::read_to_string(&path).map_err(|e| format!("read audit key: {e}"))?;
+        let trimmed = raw.trim();
+        let bytes = unhex(trimmed).ok_or_else(|| "audit signing key is not hex".to_string())?;
+        if bytes.len() != 32 {
+            return Err("audit signing key must be 32 bytes".into());
+        }
+        let mut seed = [0u8; 32];
+        seed.copy_from_slice(&bytes);
+        return Ok(SigningKey::from_bytes(&seed));
+    }
+    let mut seed = [0u8; 32];
+    getrandom::getrandom(&mut seed).map_err(|e| format!("audit key RNG unavailable: {e}"))?;
+    let key = SigningKey::from_bytes(&seed);
+    let mut opts = OpenOptions::new();
+    opts.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(&path)
+        .map_err(|e| format!("create audit key: {e}"))?;
+    f.write_all(hex(&seed).as_bytes())
+        .map_err(|e| format!("write audit key: {e}"))?;
+    f.sync_all().map_err(|e| format!("sync audit key: {e}"))?;
+    private_file(&path)?;
+    sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
+    Ok(key)
+}
+
+fn make_audit_checkpoint(key: &SigningKey, seq: u64, hash: &str) -> Json {
+    let signature = key.sign(&checkpoint_message(seq, hash));
+    Json::obj(vec![
+        ("version", Json::Num(1)),
+        ("algorithm", Json::s("ed25519")),
+        ("public_key", Json::s(hex(key.verifying_key().as_bytes()))),
+        ("seq", Json::Num(seq as i64)),
+        ("hash", Json::s(hash)),
+        ("signature", Json::s(hex(&signature.to_bytes()))),
+    ])
+}
+
+fn parse_audit_checkpoint(v: &Json, verifying_key: &VerifyingKey) -> Result<(u64, String), String> {
+    if v.get_i64("version") != Some(1) || v.get_str("algorithm") != Some("ed25519") {
+        return Err("unsupported audit checkpoint format".into());
+    }
+    let seq = v
+        .get_i64("seq")
+        .filter(|n| *n >= 0)
+        .ok_or_else(|| "audit checkpoint has invalid seq".to_string())? as u64;
+    let hash = v
+        .get_str("hash")
+        .ok_or_else(|| "audit checkpoint missing hash".to_string())?
+        .to_string();
+    let public_key = v
+        .get_str("public_key")
+        .ok_or_else(|| "audit checkpoint missing public key".to_string())?;
+    if public_key != hex(verifying_key.as_bytes()) {
+        return Err("audit checkpoint public key does not match server signing key".into());
+    }
+    let sig_bytes = unhex(
+        v.get_str("signature")
+            .ok_or_else(|| "audit checkpoint missing signature".to_string())?,
+    )
+    .ok_or_else(|| "audit checkpoint signature is not hex".to_string())?;
+    if sig_bytes.len() != 64 {
+        return Err("audit checkpoint signature has wrong length".into());
+    }
+    let signature = Signature::from_slice(&sig_bytes)
+        .map_err(|e| format!("audit checkpoint signature malformed: {e}"))?;
+    verifying_key
+        .verify(&checkpoint_message(seq, &hash), &signature)
+        .map_err(|_| "audit checkpoint signature verification failed".to_string())?;
+    Ok((seq, hash))
+}
+
+fn checkpoint_matches_audit(seq: u64, hash: &str, audit: &[AuditRecord]) -> Result<(), String> {
+    if seq > audit.len() as u64 {
+        return Err(format!(
+            "audit checkpoint seq {seq} is ahead of audit ledger ({} records)",
+            audit.len()
+        ));
+    }
+    let expected = if seq == 0 {
+        ""
+    } else {
+        audit[seq as usize - 1].hash.as_str()
+    };
+    if expected != hash {
+        return Err(format!(
+            "audit checkpoint seq {seq} hash does not match audit ledger"
+        ));
+    }
+    Ok(())
+}
+
+fn verify_checkpoint_file(
+    state_dir: &Path,
+    verifying_key: &VerifyingKey,
+    audit: &[AuditRecord],
+) -> Result<Option<(u64, String)>, String> {
+    let path = state_dir.join(AUDIT_CHECKPOINT_FILE);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("read audit checkpoint: {e}"))?;
+    let v = json::parse(&raw)?;
+    let (seq, hash) = parse_audit_checkpoint(&v, verifying_key)?;
+    checkpoint_matches_audit(seq, &hash, audit)?;
+    Ok(Some((seq, hash)))
+}
+
+fn write_checkpoint_file(state_dir: &Path, json: &Json) -> Result<(), String> {
+    let path = state_dir.join(AUDIT_CHECKPOINT_FILE);
+    let tmp = state_dir.join(format!(
+        "{AUDIT_CHECKPOINT_FILE}.tmp-{}",
+        std::process::id()
+    ));
+    let bytes = json.dump();
+    let mut opts = OpenOptions::new();
+    opts.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(&tmp)
+        .map_err(|e| format!("write audit checkpoint: {e}"))?;
+    private_file(&tmp)?;
+    f.write_all(bytes.as_bytes())
+        .map_err(|e| format!("write audit checkpoint: {e}"))?;
+    f.sync_all()
+        .map_err(|e| format!("sync audit checkpoint: {e}"))?;
+    drop(f);
+    fs::rename(&tmp, &path).map_err(|e| format!("commit audit checkpoint: {e}"))?;
+    sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
+    Ok(())
+}
+
+fn append_audit_anchor(anchor: &Path, json: &Json) -> Result<(), String> {
+    if let Some(parent) = anchor.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("create audit anchor dir: {e}"))?;
+        }
+    }
+    let mut opts = OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(anchor)
+        .map_err(|e| format!("audit anchor unavailable: {e}"))?;
+    f.write_all((json.dump() + "\n").as_bytes())
+        .map_err(|e| format!("audit anchor unavailable: {e}"))?;
+    f.sync_data()
+        .map_err(|e| format!("audit anchor unavailable: {e}"))?;
+    Ok(())
+}
+
+fn verify_audit_anchor(
+    anchor: &Path,
+    verifying_key: &VerifyingKey,
+    audit: &[AuditRecord],
+) -> Result<Option<(u64, String)>, String> {
+    if !anchor.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(anchor).map_err(|e| format!("read audit anchor: {e}"))?;
+    let mut previous_seq: Option<u64> = None;
+    let mut last = None;
+    for (idx, line) in raw.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let v = json::parse(line).map_err(|e| format!("audit anchor line {}: {e}", idx + 1))?;
+        let (seq, hash) = parse_audit_checkpoint(&v, verifying_key)
+            .map_err(|e| format!("audit anchor line {}: {e}", idx + 1))?;
+        if let Some(prev) = previous_seq {
+            if seq <= prev {
+                return Err("audit anchor sequence is not strictly increasing".into());
+            }
+        }
+        checkpoint_matches_audit(seq, &hash, audit)
+            .map_err(|e| format!("audit anchor line {}: {e}", idx + 1))?;
+        previous_seq = Some(seq);
+        last = Some((seq, hash));
+    }
+    Ok(last)
+}
+
 pub struct Server {
     pub config: ServerConfig,
     state: Arc<Mutex<WebState>>,
     admin_token: String,
+    audit_key: SigningKey,
     active_connections: Arc<AtomicUsize>,
 }
 
@@ -491,8 +706,7 @@ impl Server {
                 .map_err(|e| format!("write admin token: {e}"))?;
             f.write_all(token.as_bytes())
                 .map_err(|e| format!("write admin token: {e}"))?;
-            f.sync_all()
-                .map_err(|e| format!("sync admin token: {e}"))?;
+            f.sync_all().map_err(|e| format!("sync admin token: {e}"))?;
             private_file(&admin_path)?;
             (ws, true)
         };
@@ -541,10 +755,37 @@ impl Server {
             }
             st.next_audit_seq = seq;
         }
+        let audit_key = load_or_create_audit_key(&config.state_dir)?;
+        let verifying_key = audit_key.verifying_key();
+        let existing_checkpoint =
+            verify_checkpoint_file(&config.state_dir, &verifying_key, &st.audit)?;
+        if let Some(anchor) = &config.audit_anchor {
+            let _ = verify_audit_anchor(anchor, &verifying_key, &st.audit)?;
+        }
+        let head_seq = st.audit.len() as u64;
+        let head_hash = st.audit.last().map(|r| r.hash.clone()).unwrap_or_default();
+        if existing_checkpoint.as_ref().map(|(s, h)| (*s, h.as_str()))
+            != Some((head_seq, head_hash.as_str()))
+        {
+            let cp = make_audit_checkpoint(&audit_key, head_seq, &head_hash);
+            write_checkpoint_file(&config.state_dir, &cp)?;
+            if let Some(anchor) = &config.audit_anchor {
+                append_audit_anchor(anchor, &cp)?;
+            }
+        } else if let Some(anchor) = &config.audit_anchor {
+            let anchor_last = verify_audit_anchor(anchor, &verifying_key, &st.audit)?;
+            if anchor_last.as_ref().map(|(s, h)| (*s, h.as_str()))
+                != Some((head_seq, head_hash.as_str()))
+            {
+                let cp = make_audit_checkpoint(&audit_key, head_seq, &head_hash);
+                append_audit_anchor(anchor, &cp)?;
+            }
+        }
         Ok(Self {
             config,
             state: Arc::new(Mutex::new(st)),
             admin_token,
+            audit_key,
             active_connections: Arc::new(AtomicUsize::new(0)),
         })
     }
@@ -563,9 +804,7 @@ impl Server {
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
-        let mut f = opts
-            .open(&tmp)
-            .map_err(|e| format!("write state: {e}"))?;
+        let mut f = opts.open(&tmp).map_err(|e| format!("write state: {e}"))?;
         private_file(&tmp)?;
         f.write_all(bytes.as_bytes())
             .map_err(|e| format!("write state: {e}"))?;
@@ -626,6 +865,13 @@ impl Server {
             .map_err(|e| format!("audit unavailable: {e}"))?;
         st.next_audit_seq += 1;
         st.audit.push(rec.clone());
+        if rec.seq % self.config.audit_checkpoint_interval == 0 {
+            let cp = make_audit_checkpoint(&self.audit_key, rec.seq, &rec.hash);
+            write_checkpoint_file(&self.config.state_dir, &cp)?;
+            if let Some(anchor) = &self.config.audit_anchor {
+                append_audit_anchor(anchor, &cp)?;
+            }
+        }
         Ok(rec)
     }
 
@@ -2071,7 +2317,10 @@ impl Server {
                     ("frame_id", s(&frame_id)),
                     ("object_id", s(&existing.object_id)),
                     ("hash", s(&existing.content_hash)),
-                    ("received_bytes", Json::Num(existing.ack_received_bytes as i64)),
+                    (
+                        "received_bytes",
+                        Json::Num(existing.ack_received_bytes as i64),
+                    ),
                     ("state", s(&existing.ack_state)),
                 ]),
             ));
@@ -2294,12 +2543,33 @@ impl Server {
             }
             prev = rec.hash.clone();
         }
+        let verifying_key = self.audit_key.verifying_key();
+        let checkpoint_valid =
+            match verify_checkpoint_file(&self.config.state_dir, &verifying_key, &st.audit) {
+                Ok(Some(_)) => true,
+                Ok(None) => false,
+                Err(_) => false,
+            };
+        let mut anchor_valid = true;
+        if let Some(anchor) = &self.config.audit_anchor {
+            anchor_valid = matches!(
+                verify_audit_anchor(anchor, &verifying_key, &st.audit),
+                Ok(Some(_))
+            );
+        }
+        valid = valid && checkpoint_valid && anchor_valid;
         Ok(HttpResponse::json(
             200,
             Json::obj(vec![
                 ("valid", Json::Bool(valid)),
                 ("count", Json::Num(st.audit.len() as i64)),
                 ("head", s(prev)),
+                ("checkpoint_valid", Json::Bool(checkpoint_valid)),
+                (
+                    "anchor_configured",
+                    Json::Bool(self.config.audit_anchor.is_some()),
+                ),
+                ("anchor_valid", Json::Bool(anchor_valid)),
             ]),
         ))
     }

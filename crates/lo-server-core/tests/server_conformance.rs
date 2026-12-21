@@ -939,6 +939,73 @@ fn persistence_restart_revocation_and_audit_tamper_detection() {
 }
 
 #[test]
+fn audit_checkpoint_signing_and_anchor_fail_closed() {
+    let dir = tmpdir("audit-sign");
+    let anchor_dir = tmpdir("audit-anchor");
+    let anchor = anchor_dir.join("anchors.jsonl");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.audit_checkpoint_interval = 1;
+    cfg.audit_anchor = Some(anchor.clone());
+    let srv = Arc::new(Server::new(cfg.clone()).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let serving = Arc::clone(&srv);
+    thread::spawn(move || serving.serve(listener));
+    let t = TestServer {
+        srv: Arc::clone(&srv),
+        addr,
+        dir: dir.clone(),
+        admin: srv.admin_token().to_string(),
+    };
+    let _ = create_identity(&t, "idp", "audit-user", vec!["repo:create"]);
+    let _ = create_repo(&t, &t.admin, "audit-repo");
+    let (st, ver) = call(addr, "GET", "/v1/audit/verify", Some(&t.admin), &Json::Null);
+    assert_eq!(st, 200, "{}", ver.dump());
+    assert_eq!(ver.get_bool("valid"), Some(true), "{}", ver.dump());
+    assert_eq!(ver.get_bool("checkpoint_valid"), Some(true));
+    assert_eq!(ver.get_bool("anchor_configured"), Some(true));
+    assert_eq!(ver.get_bool("anchor_valid"), Some(true));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(dir.join("audit-signing.key"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    let cp_path = dir.join("audit-checkpoint.json");
+    let cp_raw = std::fs::read_to_string(&cp_path).unwrap();
+    assert!(cp_raw.contains("\"algorithm\":\"ed25519\""));
+    assert!(cp_raw.contains("\"public_key\":\""));
+    assert!(cp_raw.contains("\"signature\":\""));
+    let anchor_raw = std::fs::read_to_string(&anchor).unwrap();
+    assert!(anchor_raw.lines().count() >= 1);
+    // Restart with the same key, checkpoint and anchor must succeed.
+    assert!(Server::new(cfg.clone()).is_ok());
+    // Tampered checkpoint fails closed.
+    std::fs::write(&cp_path, cp_raw.replacen("ed25519", "ed25519x", 1)).unwrap();
+    assert!(Server::new(cfg.clone()).is_err());
+    std::fs::write(&cp_path, &cp_raw).unwrap();
+    // Tampered external anchor fails closed.
+    std::fs::write(&anchor, "{\"tampered\":true}\n").unwrap();
+    assert!(Server::new(cfg.clone()).is_err());
+    std::fs::write(&anchor, &anchor_raw).unwrap();
+    // Rolled-back audit ledger (fewer records than checkpoint/anchor) fails closed.
+    let audit = std::fs::read_to_string(dir.join("audit.jsonl")).unwrap();
+    let truncated: String = audit
+        .lines()
+        .take(audit.lines().count().saturating_sub(1))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    std::fs::write(dir.join("audit.jsonl"), truncated).unwrap();
+    assert!(Server::new(cfg).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&anchor_dir);
+}
+
+#[test]
 fn rejects_new_connections_at_configured_limit() {
     let dir = tmpdir("conn-limit");
     let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir);
@@ -973,7 +1040,10 @@ fn rejects_new_connections_at_configured_limit() {
         }
     }
     let resp = String::from_utf8_lossy(&raw);
-    assert!(resp.starts_with("HTTP/1.1 503"), "unexpected response: {resp}");
+    assert!(
+        resp.starts_with("HTTP/1.1 503"),
+        "unexpected response: {resp}"
+    );
     assert!(resp.contains("application/json"), "response={resp:?}");
     drop(held);
 }

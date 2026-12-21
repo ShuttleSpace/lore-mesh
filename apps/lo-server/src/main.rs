@@ -1,4 +1,12 @@
 use lo_server_core::{Json, Server, ServerConfig};
+
+const SNAPSHOT_FILES: [&str; 5] = [
+    "state.json",
+    "audit.jsonl",
+    "admin.token",
+    "audit-signing.key",
+    "audit-checkpoint.json",
+];
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::Write;
@@ -7,7 +15,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn usage() -> ! {
-    eprintln!("usage: lo-server serve --state-dir DIR [--bind HOST:PORT] [--allow-public] [--trusted-proxy IP|CIDR]... [--tls-cert FILE --tls-key FILE]\n       lo-server verify --state-dir DIR
+    eprintln!("usage: lo-server serve --state-dir DIR [--bind HOST:PORT] [--allow-public] [--trusted-proxy IP|CIDR]... [--tls-cert FILE --tls-key FILE] [--audit-anchor FILE]\n       lo-server verify --state-dir DIR
        lo-server doctor --state-dir DIR
        lo-server snapshot --state-dir DIR --out DIR
        lo-server backup --state-dir DIR --out DIR
@@ -41,8 +49,7 @@ fn validate_state_dir(dir: &Path) -> Result<(), String> {
 }
 
 fn copy_file(src: &Path, dst: &Path) -> Result<(), String> {
-    fs::copy(src, dst)
-        .map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))?;
+    fs::copy(src, dst).map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))?;
     sync_file(dst).map_err(|e| format!("sync {}: {e}", dst.display()))
 }
 
@@ -71,7 +78,10 @@ fn now_secs() -> u64 {
 
 fn file_entries(dir: &Path) -> Result<Vec<Json>, String> {
     let mut entries = Vec::new();
-    for name in ["state.json", "audit.jsonl", "admin.token"] {
+    for name in SNAPSHOT_FILES {
+        if !dir.join(name).is_file() {
+            continue;
+        }
         let (sha, bytes) = sha256_hex(&dir.join(name))?;
         entries.push(Json::obj(vec![
             ("path", Json::s(name)),
@@ -92,7 +102,7 @@ fn write_manifest(
         file_entries(out)?
     } else {
         let mut entries = Vec::new();
-        for name in ["state.json", "audit.jsonl", "admin.token"] {
+        for name in SNAPSHOT_FILES {
             let p = out.join(name);
             if p.is_file() {
                 let (sha, bytes) = sha256_hex(&p)?;
@@ -180,14 +190,16 @@ fn verify_backup(snapshot: &Path) -> Result<Json, String> {
         return Err(format!("control-plane component is {control}"));
     }
     let files = manifest.get_arr("files").ok_or("manifest missing files")?;
-    if files.len() != 3 {
-        return Err("manifest files incomplete".into());
-    }
     for name in ["state.json", "audit.jsonl", "admin.token"] {
-        let entry = files
-            .iter()
-            .find(|f| f.get_str("path") == Some(name))
-            .ok_or_else(|| format!("manifest missing {name}"))?;
+        if !files.iter().any(|f| f.get_str("path") == Some(name)) {
+            return Err(format!("manifest missing {name}"));
+        }
+    }
+    for entry in files {
+        let name = entry.get_str("path").ok_or("manifest entry missing path")?;
+        if !SNAPSHOT_FILES.contains(&name) {
+            return Err(format!("manifest contains unexpected file {name}"));
+        }
         let expected_sha = entry
             .get_str("sha256")
             .ok_or("manifest entry missing sha256")?;
@@ -225,8 +237,11 @@ fn cmd_snapshot(state_dir: &Path, out: &Path) -> Result<String, String> {
         ));
     }
     fs::create_dir_all(out).map_err(|e| format!("create snapshot dir: {e}"))?;
-    for name in ["state.json", "audit.jsonl", "admin.token"] {
-        copy_file(&state_dir.join(name), &out.join(name))?;
+    for name in SNAPSHOT_FILES {
+        let src = state_dir.join(name);
+        if src.is_file() {
+            copy_file(&src, &out.join(name))?;
+        }
     }
     #[cfg(unix)]
     {
@@ -282,14 +297,16 @@ fn cmd_restore(snapshot: &Path, target: &Path) -> Result<String, String> {
     ));
     let _ = fs::remove_dir_all(&tmp);
     fs::create_dir_all(&tmp).map_err(|e| format!("create restore staging dir: {e}"))?;
-    for name in [
-        "state.json",
-        "audit.jsonl",
-        "admin.token",
-        "backup-manifest.json",
-    ] {
-        copy_file(&snapshot.join(name), &tmp.join(name))?;
+    for name in SNAPSHOT_FILES {
+        let src = snapshot.join(name);
+        if src.is_file() {
+            copy_file(&src, &tmp.join(name))?;
+        }
     }
+    copy_file(
+        &snapshot.join("backup-manifest.json"),
+        &tmp.join("backup-manifest.json"),
+    )?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -414,6 +431,7 @@ fn serve(args: &[String]) {
     let mut trusted_proxies = Vec::new();
     let mut tls_cert = None;
     let mut tls_key = None;
+    let mut audit_anchor: Option<PathBuf> = None;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -444,6 +462,12 @@ fn serve(args: &[String]) {
                     args.get(i).cloned().unwrap_or_else(|| usage()),
                 ));
             }
+            "--audit-anchor" => {
+                i += 1;
+                audit_anchor = Some(PathBuf::from(
+                    args.get(i).cloned().unwrap_or_else(|| usage()),
+                ));
+            }
             other => {
                 eprintln!("unknown argument {other}");
                 usage();
@@ -457,6 +481,7 @@ fn serve(args: &[String]) {
     cfg.trusted_proxies = trusted_proxies;
     cfg.tls_cert = tls_cert;
     cfg.tls_key = tls_key;
+    cfg.audit_anchor = audit_anchor;
     let server = match lo_server_core::Server::new(cfg) {
         Ok(s) => Arc::new(s),
         Err(e) => {

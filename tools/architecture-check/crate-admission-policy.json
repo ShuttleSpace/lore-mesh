@@ -183,7 +183,8 @@
     "lo-server-core": [
       "lo-domain",
       "sha2",
-      "getrandom"
+      "getrandom",
+      "ed25519-dalek"
     ],
     "lo-server": [
       "lo-server-core",
