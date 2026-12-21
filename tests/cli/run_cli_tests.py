@@ -230,6 +230,31 @@ def main():
     p = run(["--json", "--lang", "zh", "help", "nonesuch"], 2, env={"LO_LANG": "en"})
     obj = parse_envelope(p, "stderr")
     check(obj["error"]["code"] == "USAGE_ERROR", "unknown help topic is USAGE_ERROR")
+    # Every command with subcommands exposes grouped, localized subcommand help.
+    for parent, expected in [
+        ("branch", "Create a branch"),
+        ("fragment", "Query metadata for a fragment"),
+        ("recovery", "Restore the state database"),
+        ("operation", "Request cancellation"),
+        ("server", "Start the local Lo Server"),
+        ("bundle", "Import a Bundle"),
+    ]:
+        p = run([parent, "--help"], 0, env={"LO_LANG": "en"})
+        check("usage: lo " + parent in p.stdout and "Subcommands are:" in p.stdout and expected in p.stdout,
+              f"lo {parent} --help lists grouped subcommands")
+    p = run(["--lang", "zh", "help", "server"], 0, env={"LO_LANG": "en"})
+    check("子命令如下：" in p.stdout and "初始化" in p.stdout and "生命周期" in p.stdout and "在前台运行 Lo Server" in p.stdout,
+          "lo help server renders grouped Chinese subcommands")
+    p = run(["--lang", "zh", "branch", "create", "--help"], 0, env={"LO_LANG": "en"})
+    check("用法: lo branch create <name>" in p.stdout and "创建分支" in p.stdout and "选项:" in p.stdout,
+          "lo branch create --help renders localized leaf subcommand usage and options")
+    p = run(["--json", "--lang", "zh", "help", "server", "config", "validate"], 0, env={"LO_LANG": "en"})
+    obj = parse_envelope(p)
+    check(obj["ok"] is True and "用法: lo server config validate" in obj["data"]["usage"] and "校验服务器配置文件" in obj["data"]["usage"],
+          "lo help can target nested subcommands and JSON carries localized usage")
+    p = run(["--help"], 0, env={"LO_LANG": "en"})
+    check("Run 'lo help <command> [<subcommand>]" in p.stdout,
+          "top-level help points to subcommand help")
 
     # Contract file consistency and non-interactive safety.
     check(codes["success"] == 0 and codes["usage"] == 2, "exit-codes table success=0, usage=2")

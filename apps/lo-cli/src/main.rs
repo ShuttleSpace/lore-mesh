@@ -207,11 +207,11 @@ fn parse_args() -> Result<Parsed, String> {
             }
             _ if arg.starts_with("--lang=") => validate_lang(&arg[7..])?,
             "-h" | "--help" => {
-                let mut topic = positional.first().cloned().unwrap_or_default();
-                if topic == "help" {
-                    topic = positional.get(1).cloned().unwrap_or_default();
+                let mut parts = positional.clone();
+                if parts.first().map(|s| s == "help").unwrap_or(false) {
+                    parts.remove(0);
                 }
-                return Err(format!("help:{topic}"));
+                return Err(format!("help:{}", parts.join(" ")));
             }
             _ if arg.starts_with('-') => return Err(format!("unknown option: {arg}")),
             _ => positional.push(arg),
@@ -284,7 +284,7 @@ const HELP_COMMANDS: &[HelpCommand] = &[
     HelpCommand { name: "diff", group: HelpGroup::Change, en: "Show changes in the working tree", zh: "显示工作区中的更改", usage: "lo diff" },
     HelpCommand { name: "log", group: HelpGroup::History, en: "Show recent revision history", zh: "显示最近修订历史", usage: "lo log" },
     HelpCommand { name: "show", group: HelpGroup::History, en: "Show a file at a revision", zh: "显示某个修订中的文件内容", usage: "lo show <revision> <file>" },
-    HelpCommand { name: "branch", group: HelpGroup::History, en: "List, create, switch, archive, rename, copy or delete branches", zh: "列出、创建、切换、归档、重命名、复制或删除分支", usage: "lo branch <list|create|switch|archive|rename|copy|delete> [args...]" },
+    HelpCommand { name: "branch", group: HelpGroup::History, en: "List, create, switch, archive, rename, copy or delete branches", zh: "列出、创建、切换、归档、重命名、复制或删除分支", usage: "lo branch <command> [args...]" },
     HelpCommand { name: "merge", group: HelpGroup::History, en: "Merge another revision into the current branch", zh: "将另一个修订合并到当前分支", usage: "lo merge <revision>" },
     HelpCommand { name: "rebase", group: HelpGroup::History, en: "Reapply commits on top of another revision", zh: "在另一个修订之上重新应用提交", usage: "lo rebase <revision>" },
     HelpCommand { name: "cherry-pick", group: HelpGroup::History, en: "Apply a revision on top of the current branch", zh: "将某个修订应用到当前分支之上", usage: "lo cherry-pick <revision>" },
@@ -292,15 +292,15 @@ const HELP_COMMANDS: &[HelpCommand] = &[
     HelpCommand { name: "push", group: HelpGroup::Collaborate, en: "Upload local revisions to the remote", zh: "将本地修订上传到远端", usage: "lo push" },
     HelpCommand { name: "sync", group: HelpGroup::Collaborate, en: "Synchronize local and remote revisions", zh: "同步本地与远端修订", usage: "lo sync" },
     HelpCommand { name: "verify", group: HelpGroup::Collaborate, en: "Verify repository integrity", zh: "校验仓库完整性", usage: "lo verify" },
-    HelpCommand { name: "fragment", group: HelpGroup::Collaborate, en: "Query metadata for a fragment", zh: "查询 fragment 元数据", usage: "lo fragment query <address>" },
+    HelpCommand { name: "fragment", group: HelpGroup::Collaborate, en: "Query metadata for a fragment", zh: "查询 fragment 元数据", usage: "lo fragment <command> [args...]" },
     HelpCommand { name: "version", group: HelpGroup::Inspect, en: "Show CLI and contract versions", zh: "显示 CLI 与契约版本", usage: "lo version" },
     HelpCommand { name: "doctor", group: HelpGroup::Inspect, en: "Check the local environment and dependencies", zh: "检查本地环境与依赖", usage: "lo doctor" },
     HelpCommand { name: "task-status", group: HelpGroup::Inspect, en: "Show the state of a task or operation", zh: "显示任务或操作状态", usage: "lo task-status <state>" },
     HelpCommand { name: "capabilities", group: HelpGroup::Inspect, en: "Show supported VCS capabilities", zh: "显示支持的 VCS 能力", usage: "lo capabilities" },
-    HelpCommand { name: "operation", group: HelpGroup::Inspect, en: "Query, cancel or resume operations", zh: "查询、取消或恢复操作", usage: "lo operation <query|status|cancel|resume> ..." },
-    HelpCommand { name: "recovery", group: HelpGroup::Inspect, en: "Reconcile operations, inspect locks or restore a backup", zh: "核对操作、查看锁或恢复备份", usage: "lo recovery <reconcile|locks|restore> ..." },
-    HelpCommand { name: "server", group: HelpGroup::Server, en: "Manage a local Lo Server", zh: "管理本地 Lo Server", usage: "lo server <init|config|start|status|stop|logs|doctor|run> ..." },
-    HelpCommand { name: "bundle", group: HelpGroup::Server, en: "Export, inspect, verify or import Lo Bundles", zh: "导出、检查、校验或导入 Lo Bundle", usage: "lo bundle <export|pack|inspect|verify|import> ..." },
+    HelpCommand { name: "operation", group: HelpGroup::Inspect, en: "Query, cancel or resume operations", zh: "查询、取消或恢复操作", usage: "lo operation <command> [args...]" },
+    HelpCommand { name: "recovery", group: HelpGroup::Inspect, en: "Reconcile operations, inspect locks or restore a backup", zh: "核对操作、查看锁或恢复备份", usage: "lo recovery <command> [args...]" },
+    HelpCommand { name: "server", group: HelpGroup::Server, en: "Manage a local Lo Server", zh: "管理本地 Lo Server", usage: "lo server <command> [args...]" },
+    HelpCommand { name: "bundle", group: HelpGroup::Server, en: "Export, inspect, verify, import or clone Lo Bundles", zh: "导出、检查、校验、导入或克隆 Lo Bundle", usage: "lo bundle <command> [args...]" },
 ];
 
 fn group_title(group: HelpGroup, lang: Lang) -> &'static str {
@@ -322,6 +322,240 @@ fn group_title(group: HelpGroup, lang: Lang) -> &'static str {
 
 fn command_desc(cmd: &HelpCommand, lang: Lang) -> &'static str {
     if lang.zh() { cmd.zh } else { cmd.en }
+}
+
+
+#[derive(Clone, Copy)]
+struct HelpOpt {
+    flag: &'static str,
+    en: &'static str,
+    zh: &'static str,
+}
+
+#[derive(Clone, Copy)]
+struct HelpNode {
+    name: &'static str,
+    group_en: &'static str,
+    group_zh: &'static str,
+    en: &'static str,
+    zh: &'static str,
+    usage: &'static str,
+    options: &'static [&'static [HelpOpt]],
+    children: &'static [HelpNode],
+}
+
+const OPT_REPO: &[HelpOpt] = &[HelpOpt { flag: "--repo <path>", en: "Repository path (default: current directory)", zh: "仓库路径（默认当前目录）" }];
+const OPT_DB: &[HelpOpt] = &[HelpOpt { flag: "--db <path>", en: "State database path", zh: "状态数据库路径" }];
+const OPT_DESCRIPTION: &[HelpOpt] = &[HelpOpt { flag: "--description <text>", en: "Repository description", zh: "仓库描述" }];
+const OPT_OFFLINE: &[HelpOpt] = &[HelpOpt { flag: "--offline", en: "Accepted for compatibility; local initialization is the default", zh: "兼容选项；默认即本地初始化" }];
+const OPT_SCAN: &[HelpOpt] = &[HelpOpt { flag: "--scan", en: "Refresh the workspace index before showing status", zh: "显示状态前刷新工作区索引" }];
+const OPT_FULL: &[HelpOpt] = &[HelpOpt { flag: "--full", en: "Force a full workspace scan", zh: "强制执行完整工作区扫描" }];
+const OPT_GUARDED: &[HelpOpt] = &[HelpOpt { flag: "--guarded", en: "Commit only after a guarded workspace check", zh: "在工作区保护检查通过后提交" }];
+const OPT_OPERATION: &[HelpOpt] = &[HelpOpt { flag: "--operation <id>", en: "Operation identifier", zh: "操作 ID" }];
+const OPT_OBSERVED: &[HelpOpt] = &[HelpOpt { flag: "--observed <state>", en: "Observed outcome: completed, failed or unknown", zh: "观察到的结果：completed、failed 或 unknown" }];
+const OPT_RESULT: &[HelpOpt] = &[HelpOpt { flag: "--result <json>", en: "Recorded result payload (default: {})", zh: "记录的结果载荷（默认 {}）" }];
+const OPT_BACKUP: &[HelpOpt] = &[HelpOpt { flag: "--backup <path>", en: "Backup database path", zh: "备份数据库路径" }];
+const OPT_DRY_RUN: &[HelpOpt] = &[HelpOpt { flag: "--dry-run", en: "Preview the action without mutating state", zh: "仅预览，不修改状态" }];
+const OPT_CONFIRM: &[HelpOpt] = &[HelpOpt { flag: "--confirm, --yes", en: "Confirm the mutating action", zh: "确认执行修改操作" }];
+const OPT_BRANCH: &[HelpOpt] = &[HelpOpt { flag: "--branch <name>", en: "Branch name or ref", zh: "分支名或 ref" }];
+const OPT_DATA_DIR: &[HelpOpt] = &[HelpOpt { flag: "--data-dir <path>", en: "Server data directory", zh: "服务器数据目录" }];
+const OPT_LISTEN: &[HelpOpt] = &[HelpOpt { flag: "--listen <host:port>", en: "Server bind address (default: 127.0.0.1:7443)", zh: "服务器监听地址（默认 127.0.0.1:7443）" }];
+const OPT_CONFIG_PATH: &[HelpOpt] = &[HelpOpt { flag: "--config <path>", en: "Server configuration file", zh: "服务器配置文件" }];
+const OPT_FOLLOW: &[HelpOpt] = &[HelpOpt { flag: "--follow", en: "Follow the log file for new output", zh: "持续跟踪日志输出" }];
+const OPT_FOREGROUND: &[HelpOpt] = &[HelpOpt { flag: "--foreground", en: "Run in the foreground (required for server run)", zh: "在前台运行（server run 必填）" }];
+const OPT_INPUT: &[HelpOpt] = &[HelpOpt { flag: "--input <file>", en: "Input Bundle file", zh: "输入 Bundle 文件" }];
+const OPT_OUTPUT: &[HelpOpt] = &[HelpOpt { flag: "--output <file>", en: "Output Bundle file", zh: "输出 Bundle 文件" }];
+const OPT_BUNDLE_ID: &[HelpOpt] = &[HelpOpt { flag: "--bundle-id <id>", en: "Bundle identifier (default: lo-bundle)", zh: "Bundle ID（默认 lo-bundle）" }];
+const OPT_OBJECT: &[HelpOpt] = &[HelpOpt { flag: "--object <id=path>", en: "Object specification; repeat for multiple objects", zh: "对象规格；可重复指定多个对象" }];
+const OPT_EXPECTED_HEAD: &[HelpOpt] = &[HelpOpt { flag: "--expected-head <rev>", en: "Expected current ref head for compare-and-set", zh: "用于 CAS 的期望当前 ref head" }];
+const OPT_NEW_HEAD: &[HelpOpt] = &[HelpOpt { flag: "--new-head <rev>", en: "New ref head (or export revision id)", zh: "新的 ref head（或导出修订 ID）" }];
+
+const BRANCH_CHILDREN: &[HelpNode] = &[
+    HelpNode { name: "list", group_en: "inspect and create", group_zh: "查看与创建", en: "List branches", zh: "列出分支", usage: "lo branch list", options: &[OPT_REPO], children: &[] },
+    HelpNode { name: "create", group_en: "inspect and create", group_zh: "查看与创建", en: "Create a branch", zh: "创建分支", usage: "lo branch create <name>", options: &[OPT_REPO], children: &[] },
+    HelpNode { name: "switch", group_en: "change and clean up", group_zh: "修改与清理", en: "Switch to a branch", zh: "切换到指定分支", usage: "lo branch switch <name>", options: &[OPT_REPO], children: &[] },
+    HelpNode { name: "archive", group_en: "change and clean up", group_zh: "修改与清理", en: "Archive a branch", zh: "归档分支", usage: "lo branch archive <name> [--dry-run|--confirm]", options: &[OPT_REPO, OPT_DRY_RUN, OPT_CONFIRM], children: &[] },
+    HelpNode { name: "rename", group_en: "change and clean up", group_zh: "修改与清理", en: "Rename a branch", zh: "重命名分支", usage: "lo branch rename <old> <new>", options: &[OPT_REPO], children: &[] },
+    HelpNode { name: "copy", group_en: "change and clean up", group_zh: "修改与清理", en: "Copy a branch", zh: "复制分支", usage: "lo branch copy <source> <target>", options: &[OPT_REPO], children: &[] },
+    HelpNode { name: "delete", group_en: "change and clean up", group_zh: "修改与清理", en: "Delete a branch", zh: "删除分支", usage: "lo branch delete <name>", options: &[OPT_REPO], children: &[] },
+];
+
+const FRAGMENT_CHILDREN: &[HelpNode] = &[
+    HelpNode { name: "query", group_en: "inspect", group_zh: "查看", en: "Query metadata for a fragment", zh: "查询 fragment 元数据", usage: "lo fragment query <address>", options: &[OPT_REPO], children: &[] },
+];
+
+const RECOVERY_CHILDREN: &[HelpNode] = &[
+    HelpNode { name: "reconcile", group_en: "reconcile and inspect", group_zh: "核对与查看", en: "Reconcile an operation with an observed outcome", zh: "根据观察结果核对操作状态", usage: "lo recovery reconcile --operation <id> --observed <completed|failed|unknown> [--result <json>]", options: &[OPT_DB, OPT_REPO, OPT_OPERATION, OPT_OBSERVED, OPT_RESULT], children: &[] },
+    HelpNode { name: "locks", group_en: "reconcile and inspect", group_zh: "核对与查看", en: "Inspect layer locks", zh: "查看分层锁", usage: "lo recovery locks", options: &[OPT_DB, OPT_REPO], children: &[] },
+    HelpNode { name: "restore", group_en: "restore", group_zh: "恢复", en: "Restore the state database from a backup", zh: "从备份恢复状态数据库", usage: "lo recovery restore --backup <path> [--dry-run|--confirm]", options: &[OPT_DB, OPT_REPO, OPT_BACKUP, OPT_DRY_RUN, OPT_CONFIRM], children: &[] },
+];
+
+const OPERATION_CHILDREN: &[HelpNode] = &[
+    HelpNode { name: "query", group_en: "inspect and control", group_zh: "查看与控制", en: "List operations or show one operation", zh: "列出操作或查看单个操作", usage: "lo operation query [--operation <id>]", options: &[OPT_DB, OPT_REPO, OPT_OPERATION], children: &[] },
+    HelpNode { name: "status", group_en: "inspect and control", group_zh: "查看与控制", en: "Alias for query", zh: "query 的别名", usage: "lo operation status [--operation <id>]", options: &[OPT_DB, OPT_REPO, OPT_OPERATION], children: &[] },
+    HelpNode { name: "cancel", group_en: "inspect and control", group_zh: "查看与控制", en: "Request cancellation of a running operation", zh: "请求取消运行中的操作", usage: "lo operation cancel --operation <id>", options: &[OPT_DB, OPT_REPO, OPT_OPERATION], children: &[] },
+    HelpNode { name: "resume", group_en: "resume", group_zh: "恢复", en: "Reconcile and resume an operation", zh: "核对并恢复操作", usage: "lo operation resume --operation <id> --observed <completed|failed|unknown> [--result <json>]", options: &[OPT_DB, OPT_REPO, OPT_OPERATION, OPT_OBSERVED, OPT_RESULT], children: &[] },
+];
+
+const SERVER_CONFIG_CHILDREN: &[HelpNode] = &[
+    HelpNode { name: "validate", group_en: "validate and inspect", group_zh: "校验与查看", en: "Validate the server configuration file", zh: "校验服务器配置文件", usage: "lo server config validate [--config <path>]", options: &[OPT_DATA_DIR, OPT_CONFIG_PATH], children: &[] },
+    HelpNode { name: "show", group_en: "validate and inspect", group_zh: "校验与查看", en: "Show the server configuration file", zh: "显示服务器配置文件", usage: "lo server config show [--config <path>]", options: &[OPT_DATA_DIR, OPT_CONFIG_PATH], children: &[] },
+];
+
+const SERVER_CHILDREN: &[HelpNode] = &[
+    HelpNode { name: "init", group_en: "setup", group_zh: "初始化", en: "Initialize server data directory and config", zh: "初始化服务器数据目录和配置", usage: "lo server init", options: &[OPT_DATA_DIR, OPT_CONFIG_PATH, OPT_LISTEN], children: &[] },
+    HelpNode { name: "config", group_en: "setup", group_zh: "初始化", en: "Validate or show server configuration", zh: "校验或显示服务器配置", usage: "lo server config <validate|show> [--config <path>]", options: &[OPT_DATA_DIR, OPT_CONFIG_PATH], children: SERVER_CONFIG_CHILDREN },
+    HelpNode { name: "start", group_en: "lifecycle", group_zh: "生命周期", en: "Start the local Lo Server in the background", zh: "在后台启动本地 Lo Server", usage: "lo server start", options: &[OPT_DATA_DIR, OPT_CONFIG_PATH, OPT_LISTEN], children: &[] },
+    HelpNode { name: "status", group_en: "lifecycle", group_zh: "生命周期", en: "Show server process and reachability status", zh: "显示服务器进程与可达状态", usage: "lo server status", options: &[OPT_DATA_DIR, OPT_CONFIG_PATH, OPT_LISTEN], children: &[] },
+    HelpNode { name: "stop", group_en: "lifecycle", group_zh: "生命周期", en: "Stop the local Lo Server", zh: "停止本地 Lo Server", usage: "lo server stop", options: &[OPT_DATA_DIR, OPT_CONFIG_PATH, OPT_LISTEN], children: &[] },
+    HelpNode { name: "logs", group_en: "lifecycle", group_zh: "生命周期", en: "Show server logs (optionally follow)", zh: "显示服务器日志（可跟踪）", usage: "lo server logs [--follow]", options: &[OPT_DATA_DIR, OPT_CONFIG_PATH, OPT_LISTEN, OPT_FOLLOW], children: &[] },
+    HelpNode { name: "doctor", group_en: "lifecycle", group_zh: "生命周期", en: "Check server binary, config, and data directory", zh: "检查服务器二进制、配置与数据目录", usage: "lo server doctor", options: &[OPT_DATA_DIR, OPT_CONFIG_PATH, OPT_LISTEN], children: &[] },
+    HelpNode { name: "run", group_en: "run", group_zh: "运行", en: "Run the Lo Server in the foreground", zh: "在前台运行 Lo Server", usage: "lo server run --foreground", options: &[OPT_DATA_DIR, OPT_CONFIG_PATH, OPT_LISTEN, OPT_FOREGROUND], children: &[] },
+];
+
+const BUNDLE_CHILDREN: &[HelpNode] = &[
+    HelpNode { name: "export", group_en: "create and pack", group_zh: "生成与打包", en: "Export objects into a Bundle file", zh: "将对象导出为 Bundle 文件", usage: "lo bundle export --output <file> --object <id=path> [--bundle-id <id>]", options: &[OPT_OUTPUT, OPT_OBJECT, OPT_BUNDLE_ID, OPT_NEW_HEAD], children: &[] },
+    HelpNode { name: "pack", group_en: "create and pack", group_zh: "生成与打包", en: "Alias for export", zh: "export 的别名", usage: "lo bundle pack --output <file> --object <id=path> [--bundle-id <id>]", options: &[OPT_OUTPUT, OPT_OBJECT, OPT_BUNDLE_ID, OPT_NEW_HEAD], children: &[] },
+    HelpNode { name: "inspect", group_en: "inspect and import", group_zh: "检查与导入", en: "Inspect Bundle metadata", zh: "查看 Bundle 元数据", usage: "lo bundle inspect --input <file>", options: &[OPT_INPUT], children: &[] },
+    HelpNode { name: "verify", group_en: "inspect and import", group_zh: "检查与导入", en: "Verify Bundle integrity", zh: "校验 Bundle 完整性", usage: "lo bundle verify --input <file>", options: &[OPT_INPUT], children: &[] },
+    HelpNode { name: "import", group_en: "inspect and import", group_zh: "检查与导入", en: "Import a Bundle into the local repository", zh: "将 Bundle 导入本地仓库", usage: "lo bundle import --input <file> --new-head <revision> [--branch <ref>] [--expected-head <rev>]", options: &[OPT_INPUT, OPT_NEW_HEAD, OPT_BRANCH, OPT_EXPECTED_HEAD, OPT_REPO], children: &[] },
+    HelpNode { name: "clone", group_en: "inspect and import", group_zh: "检查与导入", en: "Clone from a Bundle (deferred)", zh: "从 Bundle 克隆（暂缓）", usage: "lo bundle clone", options: &[], children: &[] },
+];
+
+fn top_children(name: &str) -> &'static [HelpNode] {
+    match name {
+        "branch" => BRANCH_CHILDREN,
+        "fragment" => FRAGMENT_CHILDREN,
+        "recovery" => RECOVERY_CHILDREN,
+        "operation" => OPERATION_CHILDREN,
+        "server" => SERVER_CHILDREN,
+        "bundle" => BUNDLE_CHILDREN,
+        _ => &[],
+    }
+}
+
+fn top_option_sets(name: &str) -> &'static [&'static [HelpOpt]] {
+    match name {
+        "init" => &[OPT_DESCRIPTION, OPT_REPO, OPT_OFFLINE],
+        "open" | "add" | "stage" | "diff" | "log" | "show" | "branch" | "merge" | "rebase" | "cherry-pick" | "revert" | "push" | "sync" | "verify" | "fragment" => &[OPT_REPO],
+        "clone" => &[OPT_BRANCH],
+        "status" => &[OPT_REPO, OPT_SCAN],
+        "scan" => &[OPT_REPO, OPT_FULL],
+        "commit" => &[OPT_REPO, OPT_DB, OPT_GUARDED, OPT_OPERATION],
+        "operation" => &[OPT_DB, OPT_REPO, OPT_OPERATION],
+        "recovery" => &[OPT_DB, OPT_REPO],
+        "server" => &[OPT_DATA_DIR, OPT_CONFIG_PATH, OPT_LISTEN],
+        "bundle" => &[OPT_REPO],
+        _ => &[],
+    }
+}
+
+fn global_help_options(lang: Lang) -> [HelpOpt; 4] {
+    if lang.zh() {
+        [
+            HelpOpt { flag: "--json, --jsonl", en: "", zh: "输出 JSON 或 JSONL" },
+            HelpOpt { flag: "--non-interactive", en: "", zh: "不进行交互；需要确认时直接失败" },
+            HelpOpt { flag: "--lang <auto|en|zh>", en: "", zh: "选择帮助语言" },
+            HelpOpt { flag: "-h, --help", en: "", zh: "显示此帮助" },
+        ]
+    } else {
+        [
+            HelpOpt { flag: "--json, --jsonl", en: "Emit JSON or JSONL output", zh: "" },
+            HelpOpt { flag: "--non-interactive", en: "Never prompt; fail if confirmation is required", zh: "" },
+            HelpOpt { flag: "--lang <auto|en|zh>", en: "Select help language", zh: "" },
+            HelpOpt { flag: "-h, --help", en: "Show this help", zh: "" },
+        ]
+    }
+}
+
+fn render_children(out: &mut String, children: &[HelpNode], lang: Lang) {
+    out.push('\n');
+    out.push_str(if lang.zh() { "子命令如下：\n" } else { "Subcommands are:\n" });
+    let mut current = "";
+    for child in children {
+        let group = if lang.zh() { child.group_zh } else { child.group_en };
+        if group != current {
+            out.push('\n');
+            out.push_str("  ");
+            out.push_str(group);
+            out.push('\n');
+            current = group;
+        }
+        out.push_str(&format!(
+            "    {:<14} {}\n",
+            child.name,
+            if lang.zh() { child.zh } else { child.en }
+        ));
+    }
+}
+
+fn render_options(out: &mut String, sets: &[&[HelpOpt]], lang: Lang) {
+    out.push('\n');
+    out.push_str(if lang.zh() { "选项:\n" } else { "options:\n" });
+    for set in sets {
+        for opt in *set {
+            out.push_str(&format!(
+                "  {:<26} {}\n",
+                opt.flag,
+                if lang.zh() { opt.zh } else { opt.en }
+            ));
+        }
+    }
+    for opt in global_help_options(lang) {
+        out.push_str(&format!(
+            "  {:<26} {}\n",
+            opt.flag,
+            if lang.zh() { opt.zh } else { opt.en }
+        ));
+    }
+}
+
+fn render_hint(out: &mut String, path: &str, lang: Lang) {
+    out.push('\n');
+    if lang.zh() {
+        out.push_str(&format!(
+            "运行 'lo {path} <命令> --help' 或 'lo help {path} <命令>' 查看子命令详情。\n"
+        ));
+    } else {
+        out.push_str(&format!(
+            "Run 'lo {path} <command> --help' or 'lo help {path} <command>' for details on a subcommand.\n"
+        ));
+    }
+}
+
+fn render_top_help(cmd: &HelpCommand, lang: Lang) -> String {
+    let mut out = format!(
+        "{}{}\n\n{}\n",
+        usage_prefix(lang),
+        cmd.usage,
+        command_desc(cmd, lang)
+    );
+    let children = top_children(cmd.name);
+    if !children.is_empty() {
+        render_children(&mut out, children, lang);
+    }
+    render_options(&mut out, top_option_sets(cmd.name), lang);
+    if !children.is_empty() {
+        render_hint(&mut out, cmd.name, lang);
+    }
+    out
+}
+
+fn render_node_help(node: &HelpNode, path: &str, lang: Lang) -> String {
+    let mut out = format!(
+        "{}{}\n\n{}\n",
+        usage_prefix(lang),
+        node.usage,
+        if lang.zh() { node.zh } else { node.en }
+    );
+    if !node.children.is_empty() {
+        render_children(&mut out, node.children, lang);
+    }
+    render_options(&mut out, node.options, lang);
+    if !node.children.is_empty() {
+        render_hint(&mut out, path, lang);
+    }
+    out
 }
 
 fn usage_prefix(lang: Lang) -> &'static str {
@@ -356,50 +590,60 @@ fn usage(lang: Lang) -> String {
     }
     out.push('\n');
     out.push_str(if lang.zh() { "选项:\n" } else { "options:\n" });
-    for line in if lang.zh() {
-        [
-            "  --json, --jsonl      输出 JSON 或 JSONL",
-            "  --non-interactive    不进行交互；需要确认时直接失败",
-            "  --lang <auto|en|zh>  选择帮助语言",
-            "  -h, --help           显示此帮助",
-        ]
-    } else {
-        [
-            "  --json, --jsonl      Emit JSON or JSONL output",
-            "  --non-interactive    Never prompt; fail if confirmation is required",
-            "  --lang <auto|en|zh>  Select help language",
-            "  -h, --help           Show this help",
-        ]
-    } {
-        out.push_str(line);
-        out.push('\n');
+    for opt in global_help_options(lang) {
+        out.push_str(&format!(
+            "  {:<26} {}\n",
+            opt.flag,
+            if lang.zh() { opt.zh } else { opt.en }
+        ));
     }
     out.push('\n');
     out.push_str(if lang.zh() {
-        "运行 'lo help <命令>' 或 'lo <命令> --help' 查看命令详情。\n"
+        "运行 'lo help <命令> [<子命令>]' 或 'lo <命令> [<子命令>] --help' 查看命令详情。\n"
     } else {
-        "Run 'lo help <command>' or 'lo <command> --help' for details on a command.\n"
+        "Run 'lo help <command> [<subcommand>]' or 'lo <command> [<subcommand>] --help' for details on a command.\n"
     });
     out
 }
 
 fn help_text(topic: Option<&str>, lang: Lang) -> Result<String, String> {
-    match topic.filter(|t| !t.is_empty()) {
-        None => Ok(usage(lang)),
-        Some(topic) => match HELP_COMMANDS.iter().find(|c| c.name == topic) {
-            Some(cmd) => Ok(format!(
-                "{}{}\n\n{}\n",
-                usage_prefix(lang),
-                cmd.usage,
-                command_desc(cmd, lang)
-            )),
-            None => Err(if lang.zh() {
+    let topic = topic.unwrap_or("").trim();
+    if topic.is_empty() {
+        return Ok(usage(lang));
+    }
+    let mut parts = topic.split_whitespace();
+    let name = parts.next().unwrap_or("");
+    let Some(top) = HELP_COMMANDS.iter().find(|c| c.name == name) else {
+        return Err(if lang.zh() {
+            format!("未知命令: {topic}")
+        } else {
+            format!("unknown command: {topic}")
+        });
+    };
+    let rest: Vec<&str> = parts.collect();
+    if rest.is_empty() {
+        return Ok(render_top_help(top, lang));
+    }
+    let mut children = top_children(top.name);
+    let mut path = top.name.to_string();
+    let mut node: Option<&HelpNode> = None;
+    for (i, part) in rest.iter().enumerate() {
+        let Some(found) = children.iter().find(|n| n.name == *part) else {
+            return Err(if lang.zh() {
                 format!("未知命令: {topic}")
             } else {
                 format!("unknown command: {topic}")
-            }),
-        },
+            });
+        };
+        path.push(' ');
+        path.push_str(part);
+        node = Some(found);
+        children = found.children;
+        if i + 1 == rest.len() {
+            break;
+        }
     }
+    Ok(render_node_help(node.unwrap(), &path, lang))
 }
 
 fn json_str(s: &str) -> String {
@@ -1713,7 +1957,11 @@ fn main() -> ExitCode {
     };
 
     if parsed.command == "help" {
-        return emit_help(parsed.args.first().map(|s| s.as_str()), parsed.json);
+        let topic = parsed.args.join(" ");
+        return emit_help(
+            if topic.is_empty() { None } else { Some(topic.as_str()) },
+            parsed.json,
+        );
     }
 
     let result = run_with_operation(&parsed);
