@@ -742,11 +742,15 @@ impl LorePort for CliLoreAdapter {
         progress: ProgressCallback<'_>,
     ) -> Result<CommandOutput, AdapterError> {
         self.capabilities().require(Capability::Init)?;
-        if url.trim().is_empty() {
-            return Err(AdapterError::InvalidInput("url is required".into()));
-        }
         fs::create_dir_all(path)
             .map_err(|e| AdapterError::InvalidInput(format!("cannot create path: {e}")))?;
+        if url.trim().is_empty() {
+            return self.run(
+                path,
+                &["repository", "create", "--offline", "--description", description],
+                progress,
+            );
+        }
         self.run(
             path,
             &["repository", "create", url, "--description", description],

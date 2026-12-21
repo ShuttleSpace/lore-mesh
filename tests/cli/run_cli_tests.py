@@ -213,9 +213,9 @@ def main():
     check("usage: lo" in p.stdout and "start a working area" in p.stdout and "work on the current change" in p.stdout,
           "help is git-style grouped with English descriptions")
     check(p.stdout.count("\n") > 20, "help is multi-line grouped output, not a one-line command list")
-    check("init" in p.stdout and "Create an empty Lo repository" in p.stdout, "help includes command descriptions")
+    check("init" in p.stdout and "Create a local Lo repository" in p.stdout, "help includes command descriptions")
     p = run(["--lang", "zh", "--help"], 0, env={"LO_LANG": "en"})
-    check("用法: lo" in p.stdout and "开始工作区" in p.stdout and "创建一个空的 Lo 仓库" in p.stdout,
+    check("用法: lo" in p.stdout and "开始工作区" in p.stdout and "创建一个本地 Lo 仓库" in p.stdout,
           "--lang zh renders grouped Chinese help")
     p = run(["--help"], 0, env={"LO_LANG": "zh_CN.UTF-8"})
     check("开始工作区" in p.stdout and "处理当前更改" in p.stdout, "LO_LANG locale selects Chinese help")

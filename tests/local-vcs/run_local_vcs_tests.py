@@ -42,6 +42,13 @@ def main():
     env = dict(os.environ, HOME=str(home), TMPDIR=str(tmp),
                LORE__SERVER__GRPC__PORT=str(port), LORE__SERVER__QUIC__PORT=str(port),
                LORE__SERVER__HTTP__PORT=str(http_port), RUST_LOG="warn")
+    local_dir = root / "local-init"; local_dir.mkdir()
+    run([LO, "init", "."], cwd=local_dir, env=env, expect=0)
+    check((local_dir / ".lore").is_dir(), "lo init . creates a local Lore repository in the current directory")
+    local_dir2 = root / "local-init-flag"; local_dir2.mkdir()
+    run([LO, "init", ".", "--offline"], cwd=local_dir2, env=env, expect=0)
+    check((local_dir2 / ".lore").is_dir(), "lo init . --offline is accepted")
+
     log = open(root / "server.log", "wb")
     srv = subprocess.Popen([str(SERVER)], cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT)
     try:

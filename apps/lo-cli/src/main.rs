@@ -170,6 +170,7 @@ fn parse_args() -> Result<Parsed, String> {
             "--full" => p.full = true,
             "--guarded" => p.guarded = true,
             "--force" => p.force = true,
+            "--offline" => {}
             "--repo" => p.repo = Some(iter.next().ok_or("--repo requires a path")?),
             "--db" => p.db = Some(iter.next().ok_or("--db requires a path")?),
             "--operation" => p.operation = Some(iter.next().ok_or("--operation requires an id")?),
@@ -272,7 +273,7 @@ struct HelpCommand {
 }
 
 const HELP_COMMANDS: &[HelpCommand] = &[
-    HelpCommand { name: "init", group: HelpGroup::Start, en: "Create an empty Lo repository or reinitialize an existing one", zh: "创建一个空的 Lo 仓库，或重新初始化现有仓库", usage: "lo init <url> [path] [--description <text>]" },
+    HelpCommand { name: "init", group: HelpGroup::Start, en: "Create a local Lo repository (or initialize from a remote URL)", zh: "创建一个本地 Lo 仓库（或从远端 URL 初始化）", usage: "lo init [path] [--description <text>]" },
     HelpCommand { name: "open", group: HelpGroup::Start, en: "Open an existing repository", zh: "打开现有仓库", usage: "lo open [path]" },
     HelpCommand { name: "clone", group: HelpGroup::Start, en: "Clone a repository into a new directory", zh: "将仓库克隆到新目录", usage: "lo clone <url> <path> [--branch <name>]" },
     HelpCommand { name: "status", group: HelpGroup::Change, en: "Show working tree and repository status", zh: "显示工作区与仓库状态", usage: "lo status [path] [--scan]" },
@@ -547,20 +548,20 @@ fn execute(p: &Parsed) -> Result<String, ApiError> {
         },
         "capabilities" => Ok(vcs.capabilities().to_json()),
         "init" => {
-            let url = p.args.first().ok_or_else(|| {
-                ApiError::new(
-                    "USAGE_ERROR",
-                    ErrorCategory::Validation,
-                    "init requires <url> [path]",
-                )
-            })?;
-            let path = p
-                .args
-                .get(1)
-                .map(|s| path_from_arg(s))
-                .unwrap_or_else(|| default_repo(p));
+            let (url, path) = match p.args.first().map(String::as_str) {
+                Some(first) if first.contains("://") => {
+                    let path = p
+                        .args
+                        .get(1)
+                        .map(|s| path_from_arg(s))
+                        .unwrap_or_else(|| default_repo(p));
+                    (first.to_string(), path)
+                }
+                Some(path_arg) => (String::new(), path_from_arg(path_arg)),
+                None => (String::new(), default_repo(p)),
+            };
             let desc = p.description.clone().unwrap_or_default();
-            let out = vcs.init(url, &path, &desc)?;
+            let out = vcs.init(&url, &path, &desc)?;
             Ok(vcs_data(&out.stdout, &out.stderr, out.exit_code))
         }
         "open" => {
