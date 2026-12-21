@@ -3,7 +3,7 @@
   "id": "P4-04-RC-RELEASE",
   "title": "RC 冻结、全链路验收与 V0.1 发布",
   "phase": "Phase 4",
-  "status": "NOT_STARTED",
+  "status": "NEEDS_USER_INPUT",
   "priority": "P0",
   "risk_level": "CRITICAL",
   "owner_role": "Release Owner / Independent Verifier",

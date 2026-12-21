@@ -1,0 +1,6 @@
+Built: docker build -f apps/lo-server/Dockerfile -t loremesh/lo-server:0.1.0 .
+Image: sha256:5562efbe38c6246f7f60949f0f56b6587b241ad44f0ed9cc837f5e060e3dc4b7
+User: lo (uid 10001)
+Run: docker run -d --name lo-smoke -p 18787:8787 loremesh/lo-server:0.1.0
+Health: {"status":"ok","contract_version":"1.0.0"}
+Note: TLS termination is external reverse proxy; container default trusted-proxy is 127.0.0.1/32 and must be overridden to actual proxy CIDR in production.

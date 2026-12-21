@@ -1,0 +1,7 @@
+{
+  "status": "NOT_CONFIGURED",
+  "reason": "No Apple Developer ID / Windows Authenticode / release signing credential provided in this environment; artifacts are reproducible checksum-only, not release-signed.",
+  "evidence": [
+    "tools/release/build_desktop_release.py writes sha256 + RELEASE_MANIFEST only"
+  ]
+}

@@ -42,3 +42,8 @@ jobs:
       - name: Security integration tests
         if: runner.os != 'Windows'
         run: python tests/security/run_security_tests.py
+      - name: E2E, fault and performance regression gates
+        if: runner.os == 'Linux'
+        run: |
+          python tests/e2e/run_e2e.py
+          python tools/benchmarks/run_benchmarks.py

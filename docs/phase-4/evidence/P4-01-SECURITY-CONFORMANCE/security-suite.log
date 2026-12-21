@@ -1,0 +1,29 @@
+PASS unauthenticated request denied (401)
+PASS OIDC issuer+subject identity authentication
+PASS RBAC scope denial (repo:read cannot create repo)
+PASS branch protection requires CAS head and distinct approvals (403 APPROVAL_REQUIRED)
+PASS revocation immediately denies old token (403 ACCOUNT_REVOKED)
+PASS audit ledger verify valid=true
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+test health_openapi_and_secure_config ... ok
+test persistence_restart_revocation_and_audit_tamper_detection ... ok
+test sse_replay_live_and_last_event_id ... ok
+test authz_identity_device_revocation_and_audit ... ok
+test transfer_capability_window_dedupe_hash_limits_and_confirmation ... ok
+test policy_approval_bound_publish_cas_and_revocation_recheck ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.36s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+PASS Rust authz/ACL/revoke-race/audit-tamper/persistence conformance tests

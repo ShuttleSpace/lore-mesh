@@ -1199,51 +1199,60 @@ impl BundleReader {
         let mut verified = 0u64;
         let mut seen = BTreeSet::new();
         let mut frame_cursor = (HEADER_LEN + manifest_cbor(&self.manifest).len()) as u64;
-        // walk frames physically in order, ensuring no gaps/overlap
-        for (oid, entries) in &self.index.entries {
+        let mut totals: BTreeMap<&str, u64> = BTreeMap::new();
+        // Index entries are keyed by object id (lexicographic), not physical order.
+        let mut physical: Vec<(&str, &IndexEntry)> = self
+            .index
+            .entries
+            .iter()
+            .flat_map(|(oid, entries)| entries.iter().map(move |e| (oid.as_str(), e)))
+            .collect();
+        physical.sort_by_key(|(_, e)| e.frame_offset);
+        for (oid, e) in physical {
             let meta = self
                 .manifest
                 .objects
                 .iter()
-                .find(|o| &o.object_id == oid)
+                .find(|o| o.object_id == oid)
                 .ok_or_else(|| {
                     BundleError::InvalidContainer("index object absent from manifest".into())
                 })?;
-            let mut total = 0u64;
-            for e in entries {
-                if e.content_hash != meta.content_hash {
-                    return Err(BundleError::BadHash {
-                        object: oid.clone(),
-                        expected: meta.content_hash.clone(),
-                        actual: e.content_hash.clone(),
-                    });
-                }
-                if e.frame_offset != frame_cursor {
-                    return Err(BundleError::InvalidContainer(
-                        "non-contiguous frame order".into(),
-                    ));
-                }
-                let (f_oid, data) = self.frame_at(e.frame_offset)?;
-                if &f_oid != oid {
-                    return Err(BundleError::InvalidContainer(
-                        "frame object id mismatch".into(),
-                    ));
-                }
-                total += data.len() as u64;
-                if total > self.limits.max_object_bytes as u64 {
-                    return Err(BundleError::ResourceLimit("object too large".into()));
-                }
-                seen.insert(oid.clone());
-                frame_cursor = e.frame_offset + 4 + e.frame_len as u64;
+            if e.content_hash != meta.content_hash {
+                return Err(BundleError::BadHash {
+                    object: oid.to_string(),
+                    expected: meta.content_hash.clone(),
+                    actual: e.content_hash.clone(),
+                });
             }
+            if e.frame_offset != frame_cursor {
+                return Err(BundleError::InvalidContainer(
+                    "non-contiguous frame order".into(),
+                ));
+            }
+            let (f_oid, data) = self.frame_at(e.frame_offset)?;
+            if f_oid != oid {
+                return Err(BundleError::InvalidContainer(
+                    "frame object id mismatch".into(),
+                ));
+            }
+            let total = totals.entry(oid).or_insert(0);
+            *total += data.len() as u64;
+            if *total > self.limits.max_object_bytes as u64 {
+                return Err(BundleError::ResourceLimit("object too large".into()));
+            }
+            seen.insert(oid.to_string());
+            frame_cursor = e.frame_offset + 4 + e.frame_len as u64;
+        }
+        for meta in &self.manifest.objects {
+            let total = totals.get(meta.object_id.as_str()).copied().unwrap_or(0);
             if total != meta.size {
                 return Err(BundleError::InvalidContainer(
                     "object assembled size mismatch".into(),
                 ));
             }
-            if sha256_hex(&self.read_object(oid)?.1) != meta.content_hash {
+            if sha256_hex(&self.read_object(&meta.object_id)?.1) != meta.content_hash {
                 return Err(BundleError::BadHash {
-                    object: oid.clone(),
+                    object: meta.object_id.clone(),
                     expected: meta.content_hash.clone(),
                     actual: "mismatch".into(),
                 });
@@ -1597,6 +1606,47 @@ mod tests {
         assert!(decode_cbor_canonical(&noncanon, 8).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn verify_all_accepts_many_objects_in_non_lexicographic_manifest_order() {
+        let dir = std::env::temp_dir().join(format!("lo-bundle-many-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("many.lo");
+        let mut objects = Vec::new();
+        let mut metadatas = Vec::new();
+        for i in 0..25 {
+            let oid = format!("obj/{}", i);
+            let bytes = format!("payload-{}", i).into_bytes();
+            metadatas.push(ManifestObject {
+                object_id: oid.clone(),
+                content_hash: sha256_hex(&bytes),
+                size: bytes.len() as u64,
+                compression: "none".into(),
+            });
+            objects.push(BundleObject {
+                object_id: oid,
+                bytes,
+            });
+        }
+        let m = BundleManifest {
+            bundle_id: "bundle-many".into(),
+            format_version: 1,
+            created_by: "test".into(),
+            objects: metadatas,
+            links: vec![],
+            revisions: vec![],
+            requires_clone_semantics: false,
+        };
+        BundleWriter::write(&path, &m, &objects, &BundleLimits::default()).unwrap();
+        let r = BundleReader::open(&path, BundleLimits::default()).unwrap();
+        let total: u64 = objects.iter().map(|o| o.bytes.len() as u64).sum();
+        assert_eq!(r.verify_all().unwrap(), total);
+        for o in &objects {
+            assert_eq!(r.read_object(&o.object_id).unwrap().1, o.bytes);
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn rejects_bad_hash_truncation_path_traversal_bomb_and_limits() {
         let dir = std::env::temp_dir().join(format!("lo-bundle-neg-{}", std::process::id()));

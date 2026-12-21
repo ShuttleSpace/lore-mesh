@@ -1,17 +1,363 @@
-use lo_server_core::ServerConfig;
-use std::path::PathBuf;
+use lo_server_core::{Json, Server, ServerConfig};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 fn usage() -> ! {
-    eprintln!("usage: lo-server serve --state-dir DIR [--bind HOST:PORT] [--allow-public] [--trusted-proxy IP|CIDR]... [--tls-cert FILE --tls-key FILE]");
+    eprintln!("usage: lo-server serve --state-dir DIR [--bind HOST:PORT] [--allow-public] [--trusted-proxy IP|CIDR]... [--tls-cert FILE --tls-key FILE]\n       lo-server verify --state-dir DIR
+       lo-server doctor --state-dir DIR
+       lo-server snapshot --state-dir DIR --out DIR
+       lo-server backup --state-dir DIR --out DIR
+       lo-server restore --snapshot DIR --target DIR
+       lo-server maintenance --state-dir DIR");
     std::process::exit(2);
+}
+
+fn arg_value(args: &[String], i: &mut usize) -> String {
+    *i += 1;
+    args.get(*i).cloned().unwrap_or_else(|| usage())
+}
+
+fn sha256_hex(path: &Path) -> Result<(String, u64), String> {
+    let data = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let mut h = Sha256::new();
+    h.update(&data);
+    Ok((format!("{:x}", h.finalize()), data.len() as u64))
+}
+
+fn validate_state_dir(dir: &Path) -> Result<(), String> {
+    for name in ["state.json", "audit.jsonl", "admin.token"] {
+        if !dir.join(name).is_file() {
+            return Err(format!("missing {name} in {}", dir.display()));
+        }
+    }
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.to_path_buf());
+    Server::new(cfg)
+        .map(|_| ())
+        .map_err(|e| format!("state/audit verification failed: {e}"))
+}
+
+fn copy_file(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::copy(src, dst)
+        .map(|_| ())
+        .map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn file_entries(dir: &Path) -> Result<Vec<Json>, String> {
+    let mut entries = Vec::new();
+    for name in ["state.json", "audit.jsonl", "admin.token"] {
+        let (sha, bytes) = sha256_hex(&dir.join(name))?;
+        entries.push(Json::obj(vec![
+            ("path", Json::s(name)),
+            ("sha256", Json::s(sha)),
+            ("bytes", Json::Num(bytes as i64)),
+        ]));
+    }
+    Ok(entries)
+}
+
+fn write_manifest(
+    out: &Path,
+    source: &Path,
+    consistency: &str,
+    reason: Option<&str>,
+) -> Result<(), String> {
+    let files = if consistency == "COMPLETE" {
+        file_entries(out)?
+    } else {
+        let mut entries = Vec::new();
+        for name in ["state.json", "audit.jsonl", "admin.token"] {
+            let p = out.join(name);
+            if p.is_file() {
+                let (sha, bytes) = sha256_hex(&p)?;
+                entries.push(Json::obj(vec![
+                    ("path", Json::s(name)),
+                    ("sha256", Json::s(sha)),
+                    ("bytes", Json::Num(bytes as i64)),
+                ]));
+            }
+        }
+        entries
+    };
+    let mut pairs = vec![
+        ("schema_version", Json::s("1.0")),
+        (
+            "snapshot_id",
+            Json::s(format!("snap-{}-{}", now_secs(), std::process::id())),
+        ),
+        ("created_at", Json::Num(now_secs() as i64)),
+        ("source_state_dir", Json::s(source.display().to_string())),
+        ("service", Json::s("lo-server")),
+        (
+            "contract_version",
+            Json::s(lo_server_core::CONTRACT_VERSION),
+        ),
+        ("files", Json::Arr(files)),
+        ("consistency", Json::s(consistency)),
+    ];
+    if let Some(r) = reason {
+        pairs.push(("reason", Json::s(r)));
+    }
+    let manifest = Json::obj(pairs);
+    let p = out.join("backup-manifest.json");
+    let tmp = out.join("backup-manifest.json.tmp");
+    fs::write(&tmp, manifest.dump()).map_err(|e| format!("write manifest: {e}"))?;
+    fs::rename(&tmp, &p).map_err(|e| format!("commit manifest: {e}"))?;
+    Ok(())
+}
+
+fn read_manifest(snapshot: &Path) -> Result<Json, String> {
+    let raw = fs::read_to_string(snapshot.join("backup-manifest.json"))
+        .map_err(|e| format!("read backup manifest: {e}"))?;
+    lo_server_core::json::parse(&raw).map_err(|e| format!("parse backup manifest: {e}"))
+}
+
+fn verify_backup(snapshot: &Path) -> Result<Json, String> {
+    let manifest = read_manifest(snapshot)?;
+    let consistency = manifest
+        .get_str("consistency")
+        .ok_or("manifest missing consistency")?;
+    if consistency != "COMPLETE" {
+        return Err(format!("snapshot marked {consistency}"));
+    }
+    let files = manifest.get_arr("files").ok_or("manifest missing files")?;
+    if files.len() != 3 {
+        return Err("manifest files incomplete".into());
+    }
+    for name in ["state.json", "audit.jsonl", "admin.token"] {
+        let entry = files
+            .iter()
+            .find(|f| f.get_str("path") == Some(name))
+            .ok_or_else(|| format!("manifest missing {name}"))?;
+        let expected_sha = entry
+            .get_str("sha256")
+            .ok_or("manifest entry missing sha256")?;
+        let expected_bytes = entry
+            .get_i64("bytes")
+            .ok_or("manifest entry missing bytes")?;
+        let (actual_sha, actual_bytes) = sha256_hex(&snapshot.join(name))?;
+        if actual_sha != expected_sha || actual_bytes as i64 != expected_bytes {
+            return Err(format!("checksum/size mismatch for {name}"));
+        }
+    }
+    validate_state_dir(snapshot)?;
+    Ok(manifest)
+}
+
+fn cmd_verify(state_dir: &Path) -> Result<String, String> {
+    validate_state_dir(state_dir)?;
+    Ok(Json::obj(vec![
+        ("ok", Json::Bool(true)),
+        ("state_dir", Json::s(state_dir.display().to_string())),
+        ("audit_chain", Json::s("valid")),
+    ])
+    .dump())
+}
+
+fn cmd_snapshot(state_dir: &Path, out: &Path) -> Result<String, String> {
+    if out.exists()
+        && fs::read_dir(out)
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(false)
+    {
+        return Err(format!(
+            "snapshot output already exists and is not empty: {}",
+            out.display()
+        ));
+    }
+    fs::create_dir_all(out).map_err(|e| format!("create snapshot dir: {e}"))?;
+    for name in ["state.json", "audit.jsonl", "admin.token"] {
+        copy_file(&state_dir.join(name), &out.join(name))?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(out.join("admin.token"), fs::Permissions::from_mode(0o600));
+        let _ = fs::set_permissions(out, fs::Permissions::from_mode(0o700));
+    }
+    match validate_state_dir(out) {
+        Ok(()) => {
+            write_manifest(out, state_dir, "COMPLETE", None)?;
+            let manifest = read_manifest(out)?;
+            Ok(Json::obj(vec![
+                ("snapshot", Json::s(out.display().to_string())),
+                (
+                    "manifest",
+                    Json::s(out.join("backup-manifest.json").display().to_string()),
+                ),
+                ("consistency", Json::s("COMPLETE")),
+                (
+                    "snapshot_id",
+                    Json::s(manifest.get_str("snapshot_id").unwrap_or("")),
+                ),
+            ])
+            .dump())
+        }
+        Err(reason) => {
+            write_manifest(out, state_dir, "INCOMPLETE", Some(&reason))?;
+            Err(format!("snapshot marked INCOMPLETE: {reason}"))
+        }
+    }
+}
+
+fn cmd_restore(snapshot: &Path, target: &Path) -> Result<String, String> {
+    let manifest = verify_backup(snapshot)?;
+    if target.exists() {
+        return Err(format!(
+            "restore target already exists: {}",
+            target.display()
+        ));
+    }
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| format!("create target parent: {e}"))?;
+    let tmp = parent.join(format!(
+        ".{}.restore-{}",
+        target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("restore"),
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).map_err(|e| format!("create restore staging dir: {e}"))?;
+    for name in [
+        "state.json",
+        "audit.jsonl",
+        "admin.token",
+        "backup-manifest.json",
+    ] {
+        copy_file(&snapshot.join(name), &tmp.join(name))?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(tmp.join("admin.token"), fs::Permissions::from_mode(0o600));
+    }
+    validate_state_dir(&tmp).map_err(|e| {
+        let _ = fs::remove_dir_all(&tmp);
+        e
+    })?;
+    fs::rename(&tmp, target).map_err(|e| {
+        let _ = fs::remove_dir_all(&tmp);
+        format!("atomic switch to target failed: {e}")
+    })?;
+    Ok(Json::obj(vec![
+        ("restored", Json::Bool(true)),
+        ("target", Json::s(target.display().to_string())),
+        (
+            "snapshot_id",
+            Json::s(manifest.get_str("snapshot_id").unwrap_or("")),
+        ),
+        ("verified", Json::Bool(true)),
+    ])
+    .dump())
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() || args[0] != "serve" {
+    if args.is_empty() {
         usage();
     }
+    match args[0].as_str() {
+        "serve" => serve(&args),
+        "verify" | "doctor" => {
+            let mut state_dir = None;
+            let mut i = 1;
+            while i < args.len() {
+                if args[i] == "--state-dir" {
+                    state_dir = Some(PathBuf::from(arg_value(&args, &mut i)));
+                } else {
+                    usage();
+                }
+                i += 1;
+            }
+            let dir = state_dir.unwrap_or_else(|| usage());
+            match cmd_verify(&dir) {
+                Ok(out) => println!("{out}"),
+                Err(e) => {
+                    eprintln!("lo-server verify: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        "snapshot" | "backup" => {
+            let mut state_dir = None;
+            let mut out = None;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--state-dir" => state_dir = Some(PathBuf::from(arg_value(&args, &mut i))),
+                    "--out" => out = Some(PathBuf::from(arg_value(&args, &mut i))),
+                    _ => usage(),
+                }
+                i += 1;
+            }
+            let dir = state_dir.unwrap_or_else(|| usage());
+            let out = out.unwrap_or_else(|| usage());
+            match cmd_snapshot(&dir, &out) {
+                Ok(s) => println!("{s}"),
+                Err(e) => {
+                    eprintln!("lo-server snapshot: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        "maintenance" => {
+            let mut state_dir = None;
+            let mut i = 1;
+            while i < args.len() {
+                if args[i] == "--state-dir" {
+                    state_dir = Some(PathBuf::from(arg_value(&args, &mut i)));
+                } else {
+                    usage();
+                }
+                i += 1;
+            }
+            let dir = state_dir.unwrap_or_else(|| usage());
+            match cmd_verify(&dir) {
+                Ok(_) => println!("{}", Json::obj(vec![("ok", Json::Bool(true)), ("state_dir", Json::s(dir.display().to_string())), ("mode", Json::s("offline-consistency-check")), ("mutated", Json::Bool(false)), ("note", Json::s("quiesce writes before snapshot; V0.1 performs no online compaction"))]).dump()),
+                Err(e) => { eprintln!("lo-server maintenance: {e}"); std::process::exit(1); }
+            }
+        }
+        "restore" => {
+            let mut snapshot = None;
+            let mut target = None;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--snapshot" => snapshot = Some(PathBuf::from(arg_value(&args, &mut i))),
+                    "--target" => target = Some(PathBuf::from(arg_value(&args, &mut i))),
+                    _ => usage(),
+                }
+                i += 1;
+            }
+            let snapshot = snapshot.unwrap_or_else(|| usage());
+            let target = target.unwrap_or_else(|| usage());
+            match cmd_restore(&snapshot, &target) {
+                Ok(s) => println!("{s}"),
+                Err(e) => {
+                    eprintln!("lo-server restore: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        _ => usage(),
+    }
+}
+
+fn serve(args: &[String]) {
     let mut bind = "127.0.0.1:8787".to_string();
     let mut state_dir: Option<PathBuf> = None;
     let mut allow_public = false;

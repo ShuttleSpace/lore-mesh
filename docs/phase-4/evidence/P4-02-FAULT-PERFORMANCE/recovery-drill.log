@@ -1,0 +1,10 @@
+SIGKILL server after ack; restart served repo and blind retry was rejected CAS_CONFLICT (409) without duplicating ref; branches={"items": [{"branch_id": "repo-4:main", "name": "main", "state": "ACTIVE", "head": "rev-crash-1"}]}
+restored snapshot from crashed state; branch still present: {"items": [{"branch_id": "repo-4:main", "name": "main", "state": "ACTIVE", "head": "rev-crash-1"}]}
+concurrent publish CAS results=[200, 409, 409, 409]; one winner; branches={"items": [{"branch_id": "repo-4:main", "name": "main", "state": "ACTIVE", "head": "rev-race-0"}]}
+disk-full test repeat 1: PASS
+disk-full test repeat 2: PASS
+disk-full test repeat 3: PASS
+unknown-commit test repeat 1: PASS
+unknown-commit test repeat 2: PASS
+unknown-commit test repeat 3: PASS
+revoked token request status=403; audit verify={"valid": true, "count": 5, "head": "2b3dcf85851aa2b9c7b1cf2852c9feb1c0916676ab1895f10ffbdb4d4be5f1d0"}

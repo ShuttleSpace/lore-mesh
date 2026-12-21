@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P4-02-FAULT-PERFORMANCE",
+  "generated_at": "2026-12-21",
+  "host": "darwin-arm64",
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "python": "3.14.7"
+  },
+  "dataset": {
+    "objects": 100,
+    "object_bytes_each": 65536,
+    "bundle_bytes": 3296227
+  },
+  "metrics": {
+    "bundle_export": {
+      "samples_ms": [
+        1154.21,
+        269.93,
+        269.42
+      ],
+      "median_ms": 269.93,
+      "absolute_cap_ms": 5000,
+      "within_absolute_cap": true
+    },
+    "bundle_verify": {
+      "samples_ms": [
+        608.26,
+        610.84,
+        607.59
+      ],
+      "median_ms": 608.26,
+      "absolute_cap_ms": 3000,
+      "within_absolute_cap": true
+    },
+    "bundle_import": {
+      "samples_ms": [
+        618.17,
+        618.01,
+        618.08
+      ],
+      "median_ms": 618.08,
+      "absolute_cap_ms": 5000,
+      "within_absolute_cap": true
+    }
+  },
+  "historical_baseline": {
+    "bundle_export": {
+      "previous_median_ms": 268.16,
+      "regression_limit_ms": 720.4,
+      "within_historical_limit": true
+    },
+    "bundle_verify": {
+      "previous_median_ms": 609.5,
+      "regression_limit_ms": 1573.75,
+      "within_historical_limit": true
+    },
+    "bundle_import": {
+      "previous_median_ms": 618.81,
+      "regression_limit_ms": 1597.02,
+      "within_historical_limit": true
+    }
+  },
+  "absolute_caps_pass": true,
+  "historical_regression_pass": true,
+  "regressions": [],
+  "platform_matrix": {
+    "macos-arm64": "MEASURED on this host (desktop)",
+    "android-arm64": "BLOCKED: no Android performance harness/benchmark APK for local VCS/sync/bundle loop",
+    "ios-arm64": "BLOCKED: no physical iOS device/signing and no iOS benchmark harness",
+    "windows-x64": "BLOCKED: no runner",
+    "linux-x64": "BLOCKED: no runner (CI ubuntu runner exists but no approved standard device baseline)"
+  },
+  "limits": [
+    "Debug-ish local build? binary is cargo build debug; captured as baseline for this host.",
+    "No network/battery/CPU/memory measurements in this baseline."
+  ]
+}

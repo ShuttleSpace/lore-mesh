@@ -1,0 +1,93 @@
+{
+  "schema_version": "1.0",
+  "host": "darwin-arm64",
+  "generated_at": "2026-12-21",
+  "host_results": [
+    {
+      "step": "deterministic_checks",
+      "command": "python3 tools/lo-dev check",
+      "exit_code": 0,
+      "status": "PASS",
+      "seconds": 0.22
+    },
+    {
+      "step": "conflict_session",
+      "command": "python3 tests/conflict/run_conflict_tests.py",
+      "exit_code": 0,
+      "status": "PASS",
+      "seconds": 0.44
+    },
+    {
+      "step": "sync_engine",
+      "command": "python3 tests/sync/run_sync_tests.py",
+      "exit_code": 0,
+      "status": "PASS",
+      "seconds": 0.14
+    },
+    {
+      "step": "bundle_v1",
+      "command": "python3 tests/bundle/run_bundle_tests.py",
+      "exit_code": 0,
+      "status": "PASS",
+      "seconds": 0.88
+    },
+    {
+      "step": "backup_restore",
+      "command": "python3 tests/operations/test_backup_restore.py",
+      "exit_code": 0,
+      "status": "PASS",
+      "seconds": 0.4
+    },
+    {
+      "step": "fault_injection",
+      "command": "python3 tests/fault-injection/run_fault_tests.py",
+      "exit_code": 0,
+      "status": "PASS",
+      "seconds": 0.75
+    }
+  ],
+  "platforms": {
+    "macos-arm64": {
+      "status": "PASS_HOST_E2E",
+      "evidence": [
+        "docs/phase-4/evidence/P4-04-RC-RELEASE/e2e-host.log"
+      ]
+    },
+    "windows-x64": {
+      "status": "CI_TEST_ONLY",
+      "evidence": [
+        "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50729393081"
+      ],
+      "note": "GitHub Actions CI test matrix PASS; no packaged install/E2E/perf on Windows host."
+    },
+    "linux-x64": {
+      "status": "CI_TEST_ONLY",
+      "evidence": [
+        "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50729393081"
+      ],
+      "note": "GitHub Actions CI test matrix PASS; no packaged install/E2E/perf on Linux host."
+    },
+    "android-arm64": {
+      "status": "PARTIAL_REAL_DEVICE",
+      "evidence": [
+        "docs/phase-3/evidence/P3-04-ANDROID/android-device-matrix.json"
+      ],
+      "note": "Real device JNI/SAF PASS from Phase 3; local VCS/sync/bundle loop NOT_IMPLEMENTED/BLOCKED."
+    },
+    "ios-simulator": {
+      "status": "PARTIAL_SIMULATOR",
+      "evidence": [
+        "docs/phase-3/evidence/P3-03-IOS/ios-sdk-conformance.log"
+      ],
+      "note": "Simulator SDK lifecycle/cancel PASS; full app E2E not present."
+    },
+    "ios-device": {
+      "status": "BLOCKED",
+      "evidence": [
+        "docs/phase-3/evidence/P3-03-IOS/ios-device-probe.log"
+      ],
+      "note": "No physical iOS device/signing/provisioning."
+    }
+  },
+  "host_e2e_ok": true
+}

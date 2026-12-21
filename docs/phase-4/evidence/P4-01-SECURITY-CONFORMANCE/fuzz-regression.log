@@ -1,0 +1,3 @@
+PASS 34 malformed/truncated/mutated bundles rejected without panic or partial import
+PASS 5 malformed HTTP/frame requests handled without server death
+PASS fuzz corpus regression complete

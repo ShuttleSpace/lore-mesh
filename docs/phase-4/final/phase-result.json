@@ -1,0 +1,219 @@
+{
+  "schema_version": "1.0",
+  "phase_id": "PHASE_4",
+  "terminal_state": "needs_user_input",
+  "commit": null,
+  "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+  "toolchain_manifest": "docs/phase-0/evidence/P0-01/toolchain-manifest.json",
+  "tasks": [
+    {
+      "task_id": "P4-01-SECURITY-CONFORMANCE",
+      "status": "BLOCKED",
+      "acceptance": [
+        {
+          "criterion": "所有关键威胁场景有证据。",
+          "status": "PASS",
+          "note": "security-suite tests authz/audit/redaction; fuzz-regression covers 34 deterministic bundle corpus + 5 malformed HTTP/frame cases; no third-party penetration test (documented residual risk)."
+        },
+        {
+          "criterion": "关键审计/权限链无静默失效。",
+          "status": "PASS",
+          "note": "security suite verifies audit hash chain, revocation and redaction; fault test verifies revoke returns ACCOUNT_REVOKED and audit stays valid."
+        },
+        {
+          "criterion": "SBOM/许可证/签名/构建来源完整。",
+          "status": "BLOCKED",
+          "note": "SBOM 57 packages, license 0 unknown/restricted, OSV 0 findings, local build manifests present; artifact signing is NOT_CONFIGURED/SIGNED absent. Full criterion not met."
+        },
+        {
+          "criterion": "高危未关闭问题阻止 RC。",
+          "status": "PASS",
+          "note": "No known high/critical dependency finding after rusqlite 0.44.0 upgrade; unsigned-artifact and release blockers prevent RC via verify_release/checklist."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tools/security/security_gate.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-4/evidence/P4-01-SECURITY-CONFORMANCE/security-suite.log"
+        },
+        {
+          "command": "python3 tests/security/run_security_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-4/evidence/P4-01-SECURITY-CONFORMANCE/fuzz-regression.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-4/evidence/P4-01-SECURITY-CONFORMANCE/security-gate-report.md",
+        "docs/phase-4/evidence/P4-01-SECURITY-CONFORMANCE/sbom.json",
+        "docs/phase-4/evidence/P4-01-SECURITY-CONFORMANCE/license-report.md",
+        "docs/phase-4/evidence/P4-01-SECURITY-CONFORMANCE/fuzz-regression.log",
+        "docs/phase-4/evidence/P4-01-SECURITY-CONFORMANCE/security-suite.log",
+        "docs/phase-4/evidence/P4-01-SECURITY-CONFORMANCE/vulnerability-scan.json",
+        "docs/phase-4/evidence/P4-01-SECURITY-CONFORMANCE/artifact-signature-status.json"
+      ]
+    },
+    {
+      "task_id": "P4-02-FAULT-PERFORMANCE",
+      "status": "BLOCKED",
+      "acceptance": [
+        {
+          "criterion": "Desktop/Android/iOS 各自有标准设备和数据集。",
+          "status": "BLOCKED",
+          "note": "Only macOS arm64 host measured; Android/iOS standard devices/datasets not available; Windows/Linux baselines absent."
+        },
+        {
+          "criterion": "每个门槛有历史基线和可测绝对上限。",
+          "status": "BLOCKED",
+          "note": "macOS bundle export/verify/import have absolute caps and historical limits (2x median measured); other platform baselines missing."
+        },
+        {
+          "criterion": "关键恢复场景重复运行通过。",
+          "status": "PASS",
+          "note": "6 PASS scenarios repeated: crash persistence/retry dedupe, snapshot restore, concurrent CAS, disk full, unknown commit, auth revoke; 2 PARTIAL/BLOCKED recorded (network partition, real power loss/fs crash)."
+        },
+        {
+          "criterion": "回归超限会阻止合并/发布。",
+          "status": "PASS",
+          "note": "benchmark/fault scripts exit nonzero on regression and are wired into Linux mainline and release CI gates."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tools/benchmarks/run_benchmarks.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-4/evidence/P4-02-FAULT-PERFORMANCE/performance-baseline.json"
+        },
+        {
+          "command": "python3 tests/fault-injection/run_fault_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-4/evidence/P4-02-FAULT-PERFORMANCE/recovery-drill.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-4/evidence/P4-02-FAULT-PERFORMANCE/performance-baseline.json",
+        "docs/phase-4/evidence/P4-02-FAULT-PERFORMANCE/fault-injection-summary.csv",
+        "docs/phase-4/evidence/P4-02-FAULT-PERFORMANCE/recovery-drill.log",
+        "docs/phase-4/evidence/P4-02-FAULT-PERFORMANCE/fault-injection-matrix.csv",
+        "docs/phase-4/evidence/P4-02-FAULT-PERFORMANCE/fault-injection-summary.md"
+      ]
+    },
+    {
+      "task_id": "P4-03-BACKUP-DR",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "完整恢复演练成功，且验证 Repo/Ref/权限/客户端可用。",
+          "status": "PASS",
+          "note": "Restored control-plane snapshot in isolated target; token auth, repository, main ref and audit verify usable. Scope limit: V0.1 server stores control-plane state only; no Lore blob store snapshot API."
+        },
+        {
+          "criterion": "不一致快照被标记为不完整。",
+          "status": "PASS",
+          "note": "Corrupted audit produces consistency=INCOMPLETE with reason; restore refuses it; tampered COMPLETE snapshot refused on checksum/size mismatch."
+        },
+        {
+          "criterion": "RPO/RTO 是实测结果。",
+          "status": "PASS",
+          "note": "Local single-host measured RPO/RTO recorded in rpo-rto-measurement.json; no zero-data-loss claim."
+        },
+        {
+          "criterion": "升级失败/回退边界明确。",
+          "status": "PASS",
+          "note": "docs/operations/server-runbook.md and docs/release/rollback-migration.md define pre-write rollback vs post-write forward-only boundary."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/operations/test_backup_restore.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-4/evidence/P4-03-BACKUP-DR/restore-drill-report.md"
+        },
+        {
+          "command": "docker build -f apps/lo-server/Dockerfile -t loremesh/lo-server:0.1.0 . && docker run health smoke",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-4/evidence/P4-03-BACKUP-DR/oci-image-smoke.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-4/evidence/P4-03-BACKUP-DR/backup-manifest-schema.json",
+        "docs/phase-4/evidence/P4-03-BACKUP-DR/restore-drill-report.md",
+        "docs/phase-4/evidence/P4-03-BACKUP-DR/rpo-rto-measurement.json",
+        "docs/phase-4/evidence/P4-03-BACKUP-DR/oci-image-inspect.json",
+        "docs/phase-4/evidence/P4-03-BACKUP-DR/oci-image-smoke.log",
+        "docs/operations/server-runbook.md"
+      ]
+    },
+    {
+      "task_id": "P4-04-RC-RELEASE",
+      "status": "BLOCKED",
+      "acceptance": [
+        {
+          "criterion": "所有必需 Gate PASS 或有用户批准且不损害安全/数据完整性的范围调整。",
+          "status": "BLOCKED",
+          "note": "P4-01 signing blocked, P4-02 platform baselines blocked, Phase 3 physical iOS and Android full-loop blockers remain; no user-approved scope adjustment."
+        },
+        {
+          "criterion": "三平台发布级别分别记录。",
+          "status": "PASS",
+          "note": "platform-promotion-matrix.json: macOS arm64 Stable; Windows/Linux Experimental CI-tested; Android/iOS/Harmony/web Experimental/BLOCKED as recorded."
+        },
+        {
+          "criterion": "产物/源码/工具链/Lore SHA 可追溯。",
+          "status": "PASS",
+          "note": "Artifact sha256/manifests, SBOM, toolchain manifest, pinned Lore SHA 8359fdf7 and source-traceability.json record provenance; release signature itself is missing (tracked under P4-01)."
+        },
+        {
+          "criterion": "回滚、迁移、支持和安全响应文档齐全。",
+          "status": "PASS",
+          "note": "docs/release/rollback-migration.md, support-security-response.md, v0.1-release-checklist.md and independent-review.md present."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/e2e/run_e2e.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-4/evidence/P4-04-RC-RELEASE/e2e-host.log"
+        },
+        {
+          "command": "python3 tools/release/verify_release.py",
+          "exit_code": 1,
+          "status": "BLOCKED",
+          "log": "docs/phase-4/evidence/P4-04-RC-RELEASE/release-verification.json"
+        }
+      ],
+      "evidence": [
+        "docs/release/v0.1-release-checklist.md",
+        "docs/release/platform-promotion-matrix.json",
+        "docs/release/artifact-signature-report.md",
+        "docs/release/independent-release-review.md",
+        "docs/release/rollback-migration.md",
+        "docs/release/support-security-response.md",
+        "docs/phase-4/final/independent-review.md",
+        "docs/phase-4/evidence/P4-04-RC-RELEASE/e2e-host.log",
+        "docs/phase-4/evidence/P4-04-RC-RELEASE/cross-platform-e2e-matrix.json",
+        "docs/phase-4/evidence/P4-04-RC-RELEASE/release-verification.json",
+        "docs/phase-4/evidence/P4-04-RC-RELEASE/source-traceability.json"
+      ]
+    }
+  ],
+  "gate_decision": "NEEDS_USER_INPUT",
+  "approved_scope_adjustments": [],
+  "evidence_root": "docs/phase-4/evidence",
+  "independent_review": "docs/phase-4/final/independent-review.md",
+  "notes": [
+    "Phase 4 completed all safe independent local work; production V0.1 release remains BLOCKED and gate is NEEDS_USER_INPUT.",
+    "P4-01: security suite, SBOM (57 packages), license report, OSV scan (0), fuzz corpus PASS after upgrading rusqlite to 0.44.0 removing RUSTSEC-2026-0459. Artifact signing is not configured; no signed artifact and no third-party penetration test.",
+    "P4-02: macOS arm64 bundle benchmark has absolute caps and historical regression limits; fault matrix 6 PASS, 2 PARTIAL/BLOCKED (network partition, real power loss). Missing Android/iOS/Windows/Linux standard-device baselines.",
+    "P4-03: control-plane backup/restore drill, INCOMPLETE and tamper rejection, RPO/RTO measurement, upgrade/rollback boundaries, OCI image build + non-root health smoke PASS. Limit: no Lore blob store snapshot API in V0.1 server; control-plane state only.",
+    "P4-04: host E2E all 6 steps PASS; GitHub CI matrix previously PASS at run 50729393081; platform matrix records Stable only macOS arm64, others Experimental/blocked. verify_release.py fails only on unsigned artifacts. Physical iOS/signing, Android full local VCS/sync/bundle loop, Windows/Linux packaged install baselines remain blocked.",
+    "Git commit recorded after publication in source-traceability.json; do not claim a signed or production V0.1 release."
+  ]
+}

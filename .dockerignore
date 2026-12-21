@@ -1,0 +1,7 @@
+target
+.git
+bindings/typescript/node_modules
+docs
+lo-engineering-design
+platforms/android/.gradle
+platforms/ios/build

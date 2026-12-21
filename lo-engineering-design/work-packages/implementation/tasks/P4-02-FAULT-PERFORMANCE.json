@@ -3,7 +3,7 @@
   "id": "P4-02-FAULT-PERFORMANCE",
   "title": "故障注入、耐久性和性能门槛",
   "phase": "Phase 4",
-  "status": "NOT_STARTED",
+  "status": "NEEDS_USER_INPUT",
   "priority": "P0",
   "risk_level": "CRITICAL",
   "owner_role": "Reliability/Performance Lead",

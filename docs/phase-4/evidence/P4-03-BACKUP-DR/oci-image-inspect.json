@@ -1,0 +1,66 @@
+[
+    {
+        "Id": "sha256:5562efbe38c6246f7f60949f0f56b6587b241ad44f0ed9cc837f5e060e3dc4b7",
+        "RepoTags": [
+            "loremesh/lo-server:0.1.0"
+        ],
+        "RepoDigests": [
+            "loremesh/lo-server@sha256:5562efbe38c6246f7f60949f0f56b6587b241ad44f0ed9cc837f5e060e3dc4b7"
+        ],
+        "Comment": "buildkit.dockerfile.v0",
+        "Created": "2026-12-21T13:32:35.437345696+08:00",
+        "Config": {
+            "User": "lo",
+            "ExposedPorts": {
+                "8787/tcp": {}
+            },
+            "Env": [
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ],
+            "Entrypoint": [
+                "/usr/local/bin/lo-server"
+            ],
+            "Cmd": [
+                "serve",
+                "--state-dir",
+                "/var/lib/lo-server",
+                "--bind",
+                "0.0.0.0:8787",
+                "--allow-public",
+                "--trusted-proxy",
+                "127.0.0.1/32"
+            ],
+            "Volumes": {
+                "/var/lib/lo-server": {}
+            },
+            "ArgsEscaped": true
+        },
+        "Architecture": "arm64",
+        "Os": "linux",
+        "Size": 137750282,
+        "RootFS": {
+            "Type": "layers",
+            "Layers": [
+                "sha256:e190899ff2103984cdf33e14b1584bff1cd30442db39125a0dd16780cd59f0bf",
+                "sha256:97855c76da3e0f641275ccb725f99ae0358b6844e593ebc2d5b89fcdfb506eee",
+                "sha256:99e673b79aac6b452fc9a5e7bafd0f8ec074cb77072600af4aa784c94256d9bd"
+            ]
+        },
+        "Metadata": {
+            "LastTagTime": "2026-12-21T05:33:11.659560298Z"
+        },
+        "Descriptor": {
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "digest": "sha256:5562efbe38c6246f7f60949f0f56b6587b241ad44f0ed9cc837f5e060e3dc4b7",
+            "size": 855
+        },
+        "Identity": {
+            "Build": [
+                {
+                    "Ref": "tv68i4dmttwxs8i4pwdayd77a",
+                    "CreatedAt": "2026-12-21T13:33:11.668474906+08:00"
+                }
+            ]
+        }
+    }
+]

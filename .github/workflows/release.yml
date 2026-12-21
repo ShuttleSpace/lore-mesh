@@ -14,4 +14,7 @@ jobs:
           python-version: '3.12'
       - run: python tools/lo-dev check
       - run: python tools/lo-dev test
+      - run: python tests/e2e/run_e2e.py
+      - run: python tests/fault-injection/run_fault_tests.py
+      - run: python tools/benchmarks/run_benchmarks.py
       - run: python tools/agent/ci_dry_run.py

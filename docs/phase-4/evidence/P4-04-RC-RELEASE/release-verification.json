@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "checks": [
+    {
+      "check": "sbom",
+      "ok": true,
+      "packages": 57
+    },
+    {
+      "check": "signature_status",
+      "value": "NOT_CONFIGURED",
+      "blocks_release": true
+    },
+    {
+      "check": "platform_matrix",
+      "stable": [
+        "macos-arm64"
+      ]
+    },
+    {
+      "check": "desktop_artifact_checksum",
+      "artifact": "dist/desktop/lore-mesh-0.1.0-darwin-arm64.tar.gz",
+      "ok": true
+    }
+  ],
+  "errors": [
+    "artifact signing not configured"
+  ],
+  "release_allowed": false
+}

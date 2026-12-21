@@ -3,7 +3,7 @@
   "id": "P4-03-BACKUP-DR",
   "title": "Lo Server 备份、恢复、升级和运维",
   "phase": "Phase 4",
-  "status": "NOT_STARTED",
+  "status": "PASSED",
   "priority": "P0",
   "risk_level": "CRITICAL",
   "owner_role": "Server Operations Lead",

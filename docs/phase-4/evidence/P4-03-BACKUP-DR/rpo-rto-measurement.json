@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0",
+  "measured_on": {
+    "os": "Darwin",
+    "arch": "arm64",
+    "python": "3.14.7"
+  },
+  "method": "quiesced lo-server snapshot/restore/verify + server health start; no private store copying",
+  "cycles": [
+    {
+      "iteration": 1,
+      "backup_seconds": 0.0054,
+      "restore_seconds": 0.0062,
+      "verify_seconds": 0.0035,
+      "server_start_health_seconds": 0.022,
+      "rto_seconds": 0.0317,
+      "snapshot_bytes": 14330
+    },
+    {
+      "iteration": 2,
+      "backup_seconds": 0.0051,
+      "restore_seconds": 0.0056,
+      "verify_seconds": 0.0037,
+      "server_start_health_seconds": 0.0224,
+      "rto_seconds": 0.0317,
+      "snapshot_bytes": 14330
+    },
+    {
+      "iteration": 3,
+      "backup_seconds": 0.0048,
+      "restore_seconds": 0.0056,
+      "verify_seconds": 0.0037,
+      "server_start_health_seconds": 0.0269,
+      "rto_seconds": 0.0362,
+      "snapshot_bytes": 14330
+    }
+  ],
+  "rpo": {
+    "model": "offline/quiesced snapshot; writes after last successful snapshot are not captured",
+    "observed_lost_write_window_seconds": 0.543,
+    "observed_after_snapshot_write_absent_in_restore": true,
+    "note": "RPO is the operator snapshot interval, not zero; this drill measures the observed exposure of one post-snapshot write."
+  },
+  "rto": {
+    "max_measured_seconds": 0.0362,
+    "median_measured_seconds": 0.0317,
+    "scope": "restore local state + manifest verification + isolated server health; excludes DNS/LB/operator approval"
+  },
+  "limits": [
+    "Local single-host measurement only; not a cross-platform guarantee.",
+    "State includes control-plane JSON/audit; no large binary/blob repository data was present in this drill."
+  ]
+}

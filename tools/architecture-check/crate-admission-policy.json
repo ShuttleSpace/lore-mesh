@@ -181,7 +181,8 @@
     ],
     "lo-server": [
       "lo-server-core",
-      "lo-domain"
+      "lo-domain",
+      "sha2"
     ],
     "lo-sync-engine": [
       "lo-domain",
