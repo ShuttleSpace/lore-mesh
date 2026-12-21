@@ -47,3 +47,41 @@ jobs:
         run: |
           python tests/e2e/run_e2e.py
           python tools/benchmarks/run_benchmarks.py
+  desktop:
+    name: desktop release (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux-x64
+          - os: ubuntu-24.04-arm
+            label: linux-arm64
+          - os: macos-latest
+            label: darwin-arm64
+          - os: windows-latest
+            label: windows-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Desktop build/install/upgrade/rollback/recovery
+        shell: bash
+        run: |
+          set -o pipefail
+          python tests/platform/desktop/test_desktop_install.py 2>&1 | tee docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test-${{ matrix.label }}.log
+      - name: Upload desktop artifact and evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.label }}
+          path: |
+            dist/desktop/lore-mesh-*.tar.gz
+            dist/desktop/lore-mesh-*.tar.gz.sha256
+            docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test-${{ matrix.label }}.log
+            docs/phase-3/evidence/P3-02-DESKTOP/desktop-result-${{ matrix.label }}.json

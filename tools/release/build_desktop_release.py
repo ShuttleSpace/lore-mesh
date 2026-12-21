@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a traceable desktop release artifact (V0.1: macOS arm64 host)."""
+"""Build a traceable desktop release artifact on the current host."""
 import hashlib, json, os, platform, shutil, subprocess, sys, tarfile, tempfile
 from pathlib import Path
 
@@ -19,7 +19,8 @@ def main():
     out = Path(sys.argv[1] if len(sys.argv)>1 else ROOT/'dist/desktop').resolve()
     out.mkdir(parents=True, exist_ok=True)
     run(['cargo','build','--release','--bin','lo'])
-    binary = ROOT/'target/release/lo'
+    exe = 'lo.exe' if platform.system() == 'Windows' else 'lo'
+    binary = ROOT/'target/release'/exe
     assert binary.exists(), binary
     lo_version = json.loads(run([str(binary),'version'], capture=True).stdout)['version']
     rustc = run(['rustc','--version'], capture=True).stdout.strip()
@@ -30,20 +31,23 @@ def main():
         txt=cargo_lock.read_text()
         for m in re.finditer(r'name = "([^"]+)"\nversion = "([^"]+)"', txt):
             lock_pkgs.append({'name':m.group(1),'version':m.group(2)})
-    plat = f"{platform.system().lower()}-{platform.machine().lower()}"
+    os_name = {'Darwin':'darwin','Linux':'linux','Windows':'windows'}.get(platform.system(), platform.system().lower())
+    machine = platform.machine().lower()
+    arch = 'x64' if machine in ('x86_64','amd64') else ('arm64' if machine in ('arm64','aarch64') else machine)
+    plat = f"{os_name}-{arch}"
     stage = out/f'lore-mesh-{lo_version}-{plat}'
     if stage.exists(): shutil.rmtree(stage)
     (stage/'bin').mkdir(parents=True)
-    shutil.copy2(binary, stage/'bin/lo')
+    shutil.copy2(binary, stage/'bin'/exe)
     manifest = {
       'schema_version':'1.0','artifact_type':'desktop-release','version':lo_version,
       'target':{'os':platform.system(),'arch':platform.machine(),'triple':plat},
       'source':{'git_commit':git_ref(),'lore':'lo-mesh workspace'},
       'toolchain':{'rustc':rustc,'cargo':'cargo','python':platform.python_version()},
       'sbom':{'format':'spdx-lite-cargo-lock','packages':len(lock_pkgs),'components':lock_pkgs},
-      'files':{'bin/lo':{'sha256':sha(binary),'bytes':binary.stat().st_size}},
-      'install_strategy':'install binary to <prefix>/bin/lo; keep previous release under <prefix>/.lo/releases/<version>; upgrade atomically via symlink swap; rollback restores previous symlink target',
-      'upgrade_rollback':'release manager stores current/previous symlink targets and metadata; rollback switches active symlink to previous target; recovery reinstall from preserved artifact',
+      'files':{f'bin/{exe}':{'sha256':sha(binary),'bytes':binary.stat().st_size}},
+      'install_strategy':f'install binary to <prefix>/bin/{exe}; keep previous release under <prefix>/.lo/releases/<version>; upgrade atomically via file replace; rollback restores previous release binary',
+      'upgrade_rollback':'release manager stores current/previous release directories and metadata; rollback atomically replaces active binary from previous release; recovery reinstall from preserved verified artifact',
     }
     (stage/'RELEASE_MANIFEST.json').write_text(json.dumps(manifest,indent=2)+'\n')
     tar_path = out/f'lore-mesh-{lo_version}-{plat}.tar.gz'
