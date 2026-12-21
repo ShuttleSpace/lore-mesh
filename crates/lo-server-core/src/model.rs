@@ -279,6 +279,44 @@ impl Capability {
 }
 
 #[derive(Clone, Debug)]
+pub struct FrameRecord {
+    pub frame_id: String,
+    pub sequence_no: u64,
+    pub object_id: String,
+    pub expected_hash: String,
+    pub content_hash: String,
+    pub length: u64,
+    pub ack_received_bytes: u64,
+    pub ack_state: String,
+}
+impl FrameRecord {
+    pub fn to_json(&self) -> Json {
+        Json::obj(vec![
+            ("frame_id", s(&self.frame_id)),
+            ("sequence_no", Json::Num(self.sequence_no as i64)),
+            ("object_id", s(&self.object_id)),
+            ("expected_hash", s(&self.expected_hash)),
+            ("content_hash", s(&self.content_hash)),
+            ("length", Json::Num(self.length as i64)),
+            ("ack_received_bytes", Json::Num(self.ack_received_bytes as i64)),
+            ("ack_state", s(&self.ack_state)),
+        ])
+    }
+    pub fn from_json(frame_id: &str, v: &Json) -> Self {
+        Self {
+            frame_id: v.get_str("frame_id").unwrap_or(frame_id).to_string(),
+            sequence_no: v.get_i64("sequence_no").unwrap_or(0) as u64,
+            object_id: get_str(v, "object_id"),
+            expected_hash: get_str(v, "expected_hash"),
+            content_hash: get_str(v, "content_hash"),
+            length: v.get_i64("length").unwrap_or(0) as u64,
+            ack_received_bytes: v.get_i64("ack_received_bytes").unwrap_or(0) as u64,
+            ack_state: get_str(v, "ack_state"),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct TransferSession {
     pub session_id: String,
     pub cap_id: String,
@@ -289,6 +327,7 @@ pub struct TransferSession {
     pub total_bytes: u64,
     pub received_bytes: u64,
     pub frame_ids: BTreeMap<String, u64>,
+    pub frames: BTreeMap<String, FrameRecord>,
     pub objects_verified: BTreeMap<String, String>,
 }
 impl TransferSession {
@@ -312,6 +351,15 @@ impl TransferSession {
                 ),
             ),
             (
+                "frames",
+                Json::Obj(
+                    self.frames
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.to_json()))
+                        .collect(),
+                ),
+            ),
+            (
                 "objects_verified",
                 Json::Obj(
                     self.objects_verified
@@ -327,6 +375,13 @@ impl TransferSession {
             Some(Json::Obj(o)) => o
                 .iter()
                 .filter_map(|(k, x)| x.as_i64().map(|n| (k.clone(), n as u64)))
+                .collect(),
+            _ => BTreeMap::new(),
+        };
+        let frames = match v.get("frames") {
+            Some(Json::Obj(o)) => o
+                .iter()
+                .map(|(k, x)| (k.clone(), FrameRecord::from_json(k, x)))
                 .collect(),
             _ => BTreeMap::new(),
         };
@@ -347,6 +402,7 @@ impl TransferSession {
             total_bytes: v.get_i64("total_bytes").unwrap_or(0) as u64,
             received_bytes: v.get_i64("received_bytes").unwrap_or(0) as u64,
             frame_ids,
+            frames,
             objects_verified,
         }
     }

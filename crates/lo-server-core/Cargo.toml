@@ -6,3 +6,4 @@ edition.workspace = true
 [dependencies]
 lo-domain = { path = "../lo-domain" }
 sha2 = "0.10.9"
+getrandom = "0.2"

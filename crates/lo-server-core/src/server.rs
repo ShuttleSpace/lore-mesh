@@ -1,6 +1,5 @@
 use crate::json::{self, Json};
 use crate::model::*;
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -223,13 +222,12 @@ pub struct WebState {
     pub sessions: BTreeMap<String, TransferSession>,
     pub events: Vec<EventRec>,
     pub audit: Vec<AuditRecord>,
-    pub secret: Vec<u8>,
     pub next_id: u64,
     pub next_event_seq: u64,
     pub next_audit_seq: u64,
 }
 impl WebState {
-    fn new(secret: Vec<u8>) -> Self {
+    fn new() -> Self {
         Self {
             identities: BTreeMap::new(),
             tokens: BTreeMap::new(),
@@ -245,7 +243,6 @@ impl WebState {
             sessions: BTreeMap::new(),
             events: Vec::new(),
             audit: Vec::new(),
-            secret,
             next_id: 1,
             next_event_seq: 1,
             next_audit_seq: 1,
@@ -314,14 +311,13 @@ impl WebState {
                 "events",
                 Json::Arr(self.events.iter().map(|x| x.to_json()).collect()),
             ),
-            ("secret", s(hex(&self.secret))),
             ("next_id", Json::Num(self.next_id as i64)),
             ("next_event_seq", Json::Num(self.next_event_seq as i64)),
             ("next_audit_seq", Json::Num(self.next_audit_seq as i64)),
         ])
     }
     fn from_json(v: &Json) -> Result<Self, String> {
-        let mut st = WebState::new(vec![]);
+        let mut st = WebState::new();
         if let Some(arr) = v.get_arr("identities") {
             for x in arr {
                 let i = Identity::from_json(x);
@@ -403,8 +399,6 @@ impl WebState {
                 st.events.push(EventRec::from_json(x));
             }
         }
-        st.secret =
-            unhex(v.get_str("secret").unwrap_or("")).ok_or_else(|| "bad secret".to_string())?;
         st.next_id = v.get_i64("next_id").unwrap_or(1).max(1) as u64;
         st.next_event_seq = v.get_i64("next_event_seq").unwrap_or(1).max(1) as u64;
         st.next_audit_seq = v.get_i64("next_audit_seq").unwrap_or(1).max(1) as u64;
@@ -448,32 +442,17 @@ impl Server {
         let audit_path = config.state_dir.join("audit.jsonl");
         let admin_path = config.state_dir.join("admin.token");
         let state_exists = state_path.exists();
+        private_dir(&config.state_dir)?;
         let (mut st, fresh) = if state_exists {
             let raw = fs::read_to_string(&state_path).map_err(|e| format!("read state: {e}"))?;
             let v = json::parse(&raw)?;
             (WebState::from_json(&v)?, false)
         } else {
-            let mut secret = [0u8; 32];
-            let seed = format!(
-                "{}-{}-{}",
-                now_secs(),
-                std::process::id(),
-                state_path.display()
-            );
-            secret.copy_from_slice(&Sha256::digest(seed.as_bytes()));
             let token = std::env::var("LO_ADMIN_TOKEN")
                 .ok()
                 .filter(|t| !t.is_empty())
-                .unwrap_or_else(|| {
-                    let mut h = Sha256::new();
-                    h.update(&secret);
-                    h.update(b"admin");
-                    {
-                        let hx = hex(&h.finalize());
-                        format!("lo_admin_{}", &hx[..32])
-                    }
-                });
-            let mut ws = WebState::new(secret.to_vec());
+                .unwrap_or_else(|| random_token("admin"));
+            let mut ws = WebState::new();
             let admin = Identity {
                 identity_id: ws.id("id"),
                 issuer: "local".into(),
@@ -488,15 +467,28 @@ impl Server {
                 .insert(sha256_hex(token.as_bytes()), admin.identity_id.clone());
             ws.identities.insert(admin.identity_id.clone(), admin);
             ws.next_audit_seq = 1;
-            fs::write(&admin_path, &token).map_err(|e| format!("write admin token: {e}"))?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = fs::set_permissions(&admin_path, fs::Permissions::from_mode(0o600));
-            }
+            let mut f = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&admin_path)
+                .map_err(|e| format!("write admin token: {e}"))?;
+            f.write_all(token.as_bytes())
+                .map_err(|e| format!("write admin token: {e}"))?;
+            f.sync_all()
+                .map_err(|e| format!("sync admin token: {e}"))?;
+            private_file(&admin_path)?;
             (ws, true)
         };
         let _ = fresh;
+        if state_path.exists() {
+            private_file(&state_path)?;
+        }
+        if audit_path.exists() {
+            private_file(&audit_path)?;
+        }
+        if admin_path.exists() {
+            private_file(&admin_path)?;
+        }
         let admin_token = if state_exists {
             fs::read_to_string(&admin_path)
                 .map_err(|e| format!("read admin token: {e}"))?
@@ -546,12 +538,17 @@ impl Server {
         let path = self.config.state_dir.join("state.json");
         let tmp = self.config.state_dir.join("state.json.tmp");
         let bytes = st.to_json().dump();
-        let mut f = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
+        let mut opts = OpenOptions::new();
+        opts.create(true).truncate(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts
             .open(&tmp)
             .map_err(|e| format!("write state: {e}"))?;
+        private_file(&tmp)?;
         f.write_all(bytes.as_bytes())
             .map_err(|e| format!("write state: {e}"))?;
         f.sync_all().map_err(|e| format!("sync state: {e}"))?;
@@ -594,15 +591,21 @@ impl Server {
         rec.hash = hash_audit(&rec);
         let path = self.config.state_dir.join("audit.jsonl");
         let line = rec.to_json().dump() + "\n";
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
+        let mut opts = OpenOptions::new();
+        opts.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts
             .open(&path)
             .map_err(|e| format!("audit unavailable: {e}"))?;
         f.write_all(line.as_bytes())
             .map_err(|e| format!("audit unavailable: {e}"))?;
         f.flush().map_err(|e| format!("audit unavailable: {e}"))?;
-        let _ = f.sync_data();
+        f.sync_data()
+            .map_err(|e| format!("audit unavailable: {e}"))?;
         st.next_audit_seq += 1;
         st.audit.push(rec.clone());
         Ok(rec)
@@ -733,14 +736,38 @@ fn now() -> i64 {
 fn ref_key(repo: &str, branch: &str) -> String {
     format!("{repo}\n{branch}")
 }
+fn random_token(prefix: &str) -> String {
+    let mut bytes = [0u8; 24];
+    if getrandom::getrandom(&mut bytes).is_err() {
+        // getrandom failure is fatal for security-relevant credentials; fail closed.
+        std::process::exit(1);
+    }
+    format!("lo_{prefix}_{}", &hex(&bytes)[..32])
+}
+
 fn new_token(st: &mut WebState, prefix: &str) -> String {
-    let n = st.id("tok");
-    let mut h = Sha256::new();
-    h.update(&st.secret);
-    h.update(n.as_bytes());
-    h.update(now().to_string().as_bytes());
-    let digest = hex(&h.finalize());
-    format!("lo_{prefix}_{}", &digest[..32])
+    let _ = st.id("tok");
+    random_token(prefix)
+}
+
+fn private_file(path: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("chmod {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn private_dir(path: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("chmod {}: {e}", path.display()))?;
+    }
+    Ok(())
 }
 
 impl Server {
@@ -1869,6 +1896,7 @@ impl Server {
             total_bytes: cap.max_bytes,
             received_bytes: 0,
             frame_ids: BTreeMap::new(),
+            frames: BTreeMap::new(),
             objects_verified: BTreeMap::new(),
         };
         self.append_audit(
@@ -1995,15 +2023,55 @@ impl Server {
                 "x-sequence-no must be >= 1",
             ));
         }
-        if let Some(existing_seq) = session.frame_ids.get(&frame_id) {
+        let actual_hash = sha256_hex(&req.body);
+        if actual_hash != expected_hash {
+            return Err(ApiError::new(
+                400,
+                "HASH_MISMATCH",
+                "frame content hash does not match",
+            ));
+        }
+        if let Some(existing) = session.frames.get(&frame_id) {
+            let same = existing.sequence_no == seq
+                && existing.object_id == object_id
+                && existing.expected_hash == expected_hash
+                && existing.content_hash == actual_hash
+                && existing.length == req.body.len() as u64;
+            if !same {
+                return Err(ApiError::new(
+                    409,
+                    "IDEMPOTENCY_CONFLICT",
+                    "frame id was already committed with different content or metadata",
+                ));
+            }
             return Ok(HttpResponse::json(
                 200,
                 Json::obj(vec![
                     ("accepted", Json::Bool(true)),
                     ("duplicate", Json::Bool(true)),
-                    ("sequence_no", Json::Num(*existing_seq as i64)),
+                    ("sequence_no", Json::Num(existing.sequence_no as i64)),
                     ("frame_id", s(&frame_id)),
+                    ("object_id", s(&existing.object_id)),
+                    ("hash", s(&existing.content_hash)),
+                    ("received_bytes", Json::Num(existing.ack_received_bytes as i64)),
+                    ("state", s(&existing.ack_state)),
                 ]),
+            ));
+        }
+        if let Some(existing_seq) = session.frame_ids.get(&frame_id) {
+            // Legacy persisted session without frame metadata: reject conflicting
+            // metadata rather than silently accepting a replay.
+            if *existing_seq != seq {
+                return Err(ApiError::new(
+                    409,
+                    "IDEMPOTENCY_CONFLICT",
+                    "frame id already committed with a different sequence",
+                ));
+            }
+            return Err(ApiError::new(
+                409,
+                "IDEMPOTENCY_CONFLICT",
+                "legacy frame record lacks metadata; cannot verify idempotent replay",
             ));
         }
         let highest = session.frame_ids.values().copied().max().unwrap_or(0);
@@ -2025,17 +2093,24 @@ impl Server {
                 "transfer exceeds capability max_bytes",
             ));
         }
-        let actual_hash = sha256_hex(&req.body);
-        if actual_hash != expected_hash {
-            return Err(ApiError::new(
-                400,
-                "HASH_MISMATCH",
-                "frame content hash does not match",
-            ));
-        }
+        let before = st.sessions.get(id).unwrap().clone();
         let sess = st.sessions.get_mut(id).unwrap();
-        sess.frame_ids.insert(frame_id.clone(), seq);
         sess.received_bytes += req.body.len() as u64;
+        let ack_bytes = sess.received_bytes;
+        sess.frame_ids.insert(frame_id.clone(), seq);
+        sess.frames.insert(
+            frame_id.clone(),
+            FrameRecord {
+                frame_id: frame_id.clone(),
+                sequence_no: seq,
+                object_id: object_id.clone(),
+                expected_hash: expected_hash.clone(),
+                content_hash: actual_hash.clone(),
+                length: req.body.len() as u64,
+                ack_received_bytes: ack_bytes,
+                ack_state: "HASH_VERIFIED".into(),
+            },
+        );
         sess.objects_verified
             .insert(object_id.clone(), actual_hash.clone());
         sess.state = "HASH_VERIFIED".into();
@@ -2046,11 +2121,13 @@ impl Server {
             ("frame_id", s(&frame_id)),
             ("object_id", s(&object_id)),
             ("hash", s(&actual_hash)),
-            ("received_bytes", Json::Num(sess.received_bytes as i64)),
-            ("state", s(&sess.state)),
+            ("received_bytes", Json::Num(ack_bytes as i64)),
+            ("state", s("HASH_VERIFIED")),
         ]);
-        self.persist(&st)
-            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        if let Err(e) = self.persist(&st) {
+            st.sessions.insert(id.to_string(), before);
+            return Err(ApiError::new(500, "PERSIST_FAILED", e));
+        }
         Ok(HttpResponse::json(200, out))
     }
 

@@ -127,7 +127,7 @@ impl TransferFrame {
                     ));
                 }
             }
-            "zstd" | "zstd-raw" => {
+            "zstd-raw" => {
                 if self.declared_uncompressed_len > MAX_OBJECT_BYTES as u64
                     || (self.declared_uncompressed_len
                         > MAX_FRAME_PAYLOAD as u64 * MAX_COMPRESSION_RATIO)

@@ -4,7 +4,8 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -97,12 +98,17 @@ impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.pragma_update(None, "busy_timeout", 5000)?;
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        let _: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
         Ok(Self { conn })
     }
 
     pub fn open_in_memory() -> Result<Self, StoreError> {
         let conn = Connection::open_in_memory()?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.pragma_update(None, "busy_timeout", 5000)?;
+        conn.pragma_update(None, "synchronous", "FULL")?;
         Ok(Self { conn })
     }
 
@@ -241,11 +247,9 @@ impl Store {
                 "only file-backed stores can be restored".into(),
             ));
         }
-        let tmp = format!("{live}.restore.tmp");
-        fs::copy(backup_path, &tmp)?;
         let old = std::mem::replace(&mut self.conn, Connection::open_in_memory()?);
         drop(old);
-        replace_file(Path::new(&tmp), Path::new(&live))?;
+        atomic_copy_replace(backup_path, Path::new(&live))?;
         let conn = Connection::open(&live)?;
         self.conn = conn;
         Ok(())
@@ -344,11 +348,21 @@ impl Store {
     }
 
     pub fn events_after(&self, sequence: i64) -> Result<Vec<EventRecord>, StoreError> {
+        self.events_after_limit(sequence, 1000)
+    }
+
+    /// Bounded replay page; callers paginate using the last returned sequence.
+    pub fn events_after_limit(
+        &self,
+        sequence: i64,
+        limit: i64,
+    ) -> Result<Vec<EventRecord>, StoreError> {
+        let limit = limit.clamp(1, 10_000);
         let mut stmt = self.conn.prepare(
-            "SELECT sequence, event_id, kind, operation_id, payload FROM events WHERE sequence > ?1 ORDER BY sequence",
+            "SELECT sequence, event_id, kind, operation_id, payload FROM events WHERE sequence > ?1 ORDER BY sequence LIMIT ?2",
         )?;
         let rows = stmt
-            .query_map(params![sequence], |row| {
+            .query_map(params![sequence, limit], |row| {
                 Ok(EventRecord {
                     sequence: row.get(0)?,
                     event_id: row.get(1)?,
@@ -399,10 +413,14 @@ impl Store {
     }
 
     pub fn verify_backup_manifest(&self, files_json: &str) -> Result<&'static str, StoreError> {
-        let paths = parse_json_string_array(files_json)?;
-        for p in paths {
-            match fs::metadata(&p) {
-                Ok(meta) if meta.len() > 0 => {}
+        let entries = parse_backup_manifest(files_json)?;
+        for entry in entries {
+            match fs::metadata(&entry.path) {
+                Ok(meta) if meta.len() == entry.size => {}
+                _ => return Ok("Inconsistent"),
+            }
+            match fs::read(&entry.path) {
+                Ok(bytes) if sha256_hex(&bytes) == entry.sha256 => {}
                 _ => return Ok("Inconsistent"),
             }
         }
@@ -579,9 +597,49 @@ pub fn restore_database_from_backup(
         ));
     }
     drop(backup);
-    let tmp = live_path.with_extension("restore.tmp");
-    fs::copy(backup_path, &tmp)?;
-    replace_file(&tmp, live_path)?;
+    Ok(atomic_copy_replace(backup_path, live_path)?)
+}
+
+fn unique_restore_tmp(dst: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let name = dst
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("state");
+    dst.with_file_name(format!(
+        ".{name}.{}.{}.restore.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
+fn atomic_copy_replace(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let tmp = unique_restore_tmp(dst);
+    let result = (|| {
+        let mut input = fs::File::open(src)?;
+        let mut output = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        std::io::copy(&mut input, &mut output)?;
+        output.sync_all()?;
+        drop(output);
+        replace_file(&tmp, dst)?;
+        sync_parent(dst)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+fn sync_parent(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        let dir = fs::File::open(parent)?;
+        dir.sync_all()?;
+    }
     Ok(())
 }
 
@@ -593,22 +651,65 @@ fn replace_file(tmp: &Path, dst: &Path) -> std::io::Result<()> {
     fs::rename(tmp, dst)
 }
 
-fn parse_json_string_array(text: &str) -> Result<Vec<String>, StoreError> {
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("{:x}", hasher.finalize())
+}
+
+struct BackupFile {
+    path: String,
+    size: u64,
+    sha256: String,
+}
+
+fn parse_backup_manifest(text: &str) -> Result<Vec<BackupFile>, StoreError> {
+    // Array of {"path","size","sha256"} objects; path-only manifests lack integrity data.
     let trimmed = text.trim();
     if !trimmed.starts_with('[') || !trimmed.ends_with(']') {
-        return Err(StoreError::Json("expected JSON string array".into()));
+        return Err(StoreError::Json("expected backup manifest array".into()));
     }
     let inner = trimmed[1..trimmed.len() - 1].trim();
     if inner.is_empty() {
         return Ok(vec![]);
     }
     let mut out = Vec::new();
-    for part in inner.split(',') {
-        let item = part.trim();
-        if item.len() < 2 || !item.starts_with('"') || !item.ends_with('"') {
-            return Err(StoreError::Json("expected JSON string item".into()));
+    for part in inner.split('}') {
+        let part = part.trim().trim_start_matches(',').trim();
+        if part.is_empty() {
+            continue;
         }
-        out.push(item[1..item.len() - 1].replace("\\\"", "\""));
+        let obj = part
+            .strip_prefix('{')
+            .ok_or_else(|| StoreError::Json("expected backup manifest object".into()))?;
+        let mut path = None;
+        let mut size = None;
+        let mut sha = None;
+        for field in obj.split(',') {
+            let (k, v) = field
+                .split_once(':')
+                .ok_or_else(|| StoreError::Json("bad manifest field".into()))?;
+            let k = k.trim().trim_matches('"');
+            let v = v.trim();
+            match k {
+                "path" => path = Some(v.trim_matches('"').to_string()),
+                "size" => {
+                    size = Some(
+                        v.parse::<u64>()
+                            .map_err(|_| StoreError::Json("bad size".into()))?,
+                    )
+                }
+                "sha256" => sha = Some(v.trim_matches('"').to_string()),
+                _ => {}
+            }
+        }
+        let path = path.ok_or_else(|| StoreError::Json("manifest missing path".into()))?;
+        let size = size.ok_or_else(|| StoreError::Json("manifest missing size".into()))?;
+        let sha256 = sha.ok_or_else(|| StoreError::Json("manifest missing sha256".into()))?;
+        if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(StoreError::Json("manifest bad sha256".into()));
+        }
+        out.push(BackupFile { path, size, sha256 });
     }
     Ok(out)
 }
@@ -739,15 +840,23 @@ mod tests {
         let root = dir.parent().unwrap();
         let f = root.join("repo.sqlite");
         fs::write(&f, b"content").unwrap();
-        let files = format!("[\"{}\"]", f.display().to_string().replace('\\', "\\\\"));
+        let path = f.display().to_string().replace('\\', "\\\\");
+        let files = format!(
+            "[{{\"path\":\"{}\",\"size\":7,\"sha256\":\"{}\"}}]",
+            path,
+            sha256_hex(b"content")
+        );
         store.record_backup_manifest("m1", &files).unwrap();
         assert_eq!(
             store.backup_manifest_state("m1").unwrap().as_deref(),
             Some("Consistent")
         );
-        fs::remove_file(&f).unwrap();
+        fs::write(&f, b"tampered").unwrap();
         let state = store.verify_backup_manifest(&files).unwrap();
         assert_eq!(state, "Inconsistent");
-        assert!(parse_json_string_array("not json").is_err());
+        let legacy = format!("[\"{}\"]", path);
+        assert!(store.verify_backup_manifest(&legacy).is_err());
+        assert!(parse_backup_manifest("not json").is_err());
+
     }
 }

@@ -182,7 +182,8 @@
     ],
     "lo-server-core": [
       "lo-domain",
-      "sha2"
+      "sha2",
+      "getrandom"
     ],
     "lo-server": [
       "lo-server-core",

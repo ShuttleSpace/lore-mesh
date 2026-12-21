@@ -514,6 +514,17 @@ pub trait LorePort: Send + Sync {
         file: &str,
         progress: ProgressCallback<'_>,
     ) -> Result<String, AdapterError>;
+    /// Binary-safe variant used by application surfaces that must not lossy-decode.
+    fn show_bytes(
+        &self,
+        path: &Path,
+        revision: &str,
+        file: &str,
+        progress: ProgressCallback<'_>,
+    ) -> Result<Vec<u8>, AdapterError> {
+        self.show(path, revision, file, progress)
+            .map(String::into_bytes)
+    }
     fn branch_list(
         &self,
         path: &Path,
@@ -612,9 +623,6 @@ pub fn default_lore_binary() -> String {
             return v;
         }
     }
-    if Path::new(LORE_DEFAULT_BINARY).exists() {
-        return LORE_DEFAULT_BINARY.to_string();
-    }
     "lore".to_string()
 }
 
@@ -658,15 +666,36 @@ impl CliLoreAdapter {
         let mut child = cmd
             .spawn()
             .map_err(|e| AdapterError::Unavailable(format!("failed to start lore: {e}")))?;
+        // Drain both pipes concurrently so a verbose command cannot deadlock on a full pipe.
+        let mut out_pipe = child.stdout.take();
+        let mut err_pipe = child.stderr.take();
+        let out_reader = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(p) = out_pipe.as_mut() {
+                use std::io::Read;
+                let _ = p.read_to_end(&mut buf);
+            }
+            buf
+        });
+        let err_reader = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(p) = err_pipe.as_mut() {
+                use std::io::Read;
+                let _ = p.read_to_end(&mut buf);
+            }
+            buf
+        });
         let start = Instant::now();
-        loop {
+        let status = loop {
             match child.try_wait() {
-                Ok(Some(_)) => break,
+                Ok(Some(status)) => break status,
                 Ok(None) => {
                     if let Some(c) = cancel {
                         if c.is_cancelled() {
                             let _ = child.kill();
                             let _ = child.wait();
+                            let _ = out_reader.join();
+                            let _ = err_reader.join();
                             return Err(AdapterError::Cancelled {
                                 outcome_unknown: true,
                             });
@@ -675,20 +704,21 @@ impl CliLoreAdapter {
                     if start.elapsed() > Duration::from_secs(300) {
                         let _ = child.kill();
                         let _ = child.wait();
+                        let _ = out_reader.join();
+                        let _ = err_reader.join();
                         return Err(AdapterError::Unavailable("lore command timed out".into()));
                     }
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 Err(e) => return Err(AdapterError::Unavailable(format!("lore wait failed: {e}"))),
             }
-        }
-        let out = child
-            .wait_with_output()
-            .map_err(|e| AdapterError::Unavailable(format!("lore output failed: {e}")))?;
+        };
+        let stdout = out_reader.join().unwrap_or_default();
+        let stderr = err_reader.join().unwrap_or_default();
         let result = CommandOutput {
-            stdout: String::from_utf8_lossy(&out.stdout).to_string(),
-            stderr: String::from_utf8_lossy(&out.stderr).to_string(),
-            exit_code: out.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&stdout).to_string(),
+            stderr: String::from_utf8_lossy(&stderr).to_string(),
+            exit_code: status.code().unwrap_or(-1),
             argv: args.to_vec(),
         };
         if result.exit_code != 0 {
@@ -886,6 +916,17 @@ impl LorePort for CliLoreAdapter {
         file: &str,
         progress: ProgressCallback<'_>,
     ) -> Result<String, AdapterError> {
+        self.show_bytes(path, revision, file, progress)
+            .map(|b| String::from_utf8_lossy(&b).to_string())
+    }
+
+    fn show_bytes(
+        &self,
+        path: &Path,
+        revision: &str,
+        file: &str,
+        progress: ProgressCallback<'_>,
+    ) -> Result<Vec<u8>, AdapterError> {
         self.capabilities().require(Capability::Show)?;
         let tmp = std::env::temp_dir().join(format!(
             "lo-show-{}-{}.bin",
@@ -911,7 +952,6 @@ impl LorePort for CliLoreAdapter {
         );
         let result = match out {
             Ok(_) => fs::read(&tmp)
-                .map(|b| String::from_utf8_lossy(&b).to_string())
                 .map_err(|e| AdapterError::Unavailable(format!("read show output failed: {e}"))),
             Err(e) => Err(e),
         };

@@ -768,6 +768,22 @@ fn path_from_arg(s: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
+fn base64_encode(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(T[((n >> 18) & 63) as usize] as char);
+        out.push(T[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { T[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { T[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
 fn execute(p: &Parsed) -> Result<String, ApiError> {
     let vcs = make_vcs();
     match p.command.as_str() {
@@ -955,7 +971,16 @@ fn execute(p: &Parsed) -> Result<String, ApiError> {
                 )
             })?;
             let out = vcs.show(&default_repo(p), rev, file)?;
-            Ok(format!("{{\"content\":\"{}\"}}", escape(&out.stdout)))
+            let bytes = out
+                .stdout_bytes
+                .unwrap_or_else(|| out.stdout.clone().into_bytes());
+            match String::from_utf8(bytes) {
+                Ok(text) => Ok(format!("{{\"content\":\"{}\"}}", escape(&text))),
+                Err(e) => Ok(format!(
+                    "{{\"encoding\":\"base64\",\"content\":\"{}\"}}",
+                    base64_encode(&e.into_bytes())
+                )),
+            }
         }
         "branch" => {
             let sub = p.args.first().ok_or_else(|| {

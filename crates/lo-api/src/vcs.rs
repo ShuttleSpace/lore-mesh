@@ -13,6 +13,8 @@ use crate::{ApiError, ErrorCategory};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VcsResult {
     pub stdout: String,
+    /// Exact stdout bytes when the operation is binary-sensitive (`show`).
+    pub stdout_bytes: Option<Vec<u8>>,
     pub stderr: String,
     pub exit_code: i32,
     pub events: Vec<ProgressEvent>,
@@ -22,6 +24,7 @@ impl From<CommandOutput> for VcsResult {
     fn from(out: CommandOutput) -> Self {
         Self {
             stdout: out.stdout,
+            stdout_bytes: None,
             stderr: out.stderr,
             exit_code: out.exit_code,
             events: Vec::new(),
@@ -71,6 +74,7 @@ impl LocalVcs {
         match f(&mut cb) {
             Ok(out) => Ok(VcsResult {
                 stdout: out.stdout,
+                stdout_bytes: None,
                 stderr: out.stderr,
                 exit_code: out.exit_code,
                 events,
@@ -110,6 +114,7 @@ impl LocalVcs {
         match self.port.commit(path, message, cancel, &mut cb) {
             Ok(out) => Ok(VcsResult {
                 stdout: out.stdout,
+                stdout_bytes: None,
                 stderr: out.stderr,
                 exit_code: out.exit_code,
                 events,
@@ -127,9 +132,10 @@ impl LocalVcs {
         let mut events = Vec::new();
         let mut cb = |e: ProgressEvent| events.push(e);
         self.port
-            .show(path, revision, file, &mut cb)
-            .map(|stdout| VcsResult {
-                stdout,
+            .show_bytes(path, revision, file, &mut cb)
+            .map(|bytes| VcsResult {
+                stdout: String::from_utf8_lossy(&bytes).to_string(),
+                stdout_bytes: Some(bytes),
                 stderr: String::new(),
                 exit_code: 0,
                 events,

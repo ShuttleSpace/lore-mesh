@@ -685,6 +685,20 @@ fn transfer_capability_window_dedupe_hash_limits_and_confirmation() {
     let (st, out) = send("f1", 1, "obj-1", b"hello", &h1);
     assert_eq!(st, 200);
     assert_eq!(out.get_bool("duplicate"), Some(true));
+    // same frame id with different content must conflict, not silently replay
+    let (st, out) = send("f1", 1, "obj-1", b"tampered", &sha_hex(b"tampered"));
+    assert_eq!(st, 409, "{}", out.dump());
+    assert_eq!(
+        out.get_obj("error").unwrap().get_str("code"),
+        Some("IDEMPOTENCY_CONFLICT")
+    );
+    // same frame id with different sequence must also conflict
+    let (st, out) = send("f1", 2, "obj-1", b"hello", &h1);
+    assert_eq!(st, 409, "{}", out.dump());
+    assert_eq!(
+        out.get_obj("error").unwrap().get_str("code"),
+        Some("IDEMPOTENCY_CONFLICT")
+    );
     let (st, sess2) = call(
         t.addr,
         "GET",
@@ -864,6 +878,16 @@ fn persistence_restart_revocation_and_audit_tamper_detection() {
     };
     let (_id, tok) = create_identity(&t1, "idp", "persist-user", vec!["repo:create"]);
     let repo = create_repo(&t1, &tok, "persisted");
+    let state_raw = std::fs::read_to_string(dir.join("state.json")).unwrap();
+    assert!(!state_raw.contains("\"secret\""));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&dir.join("state.json")), 0o600);
+        assert_eq!(mode(&dir.join("admin.token")), 0o600);
+    }
     let (st, audit1) = call(addr, "GET", "/v1/audit/verify", Some(&admin), &Json::Null);
     assert_eq!(st, 200);
     assert_eq!(audit1.get_bool("valid"), Some(true));

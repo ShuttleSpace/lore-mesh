@@ -674,7 +674,7 @@ fn cbor_to_manifest(v: &Cbor, limits: &BundleLimits) -> Result<BundleManifest, B
             ));
         }
         let compression = as_str(must_get(om, "compression")?)?;
-        if !matches!(compression.as_str(), "none" | "zstd" | "zstd-raw") {
+        if !matches!(compression.as_str(), "none" | "zstd-raw") {
             return Err(BundleError::UnsupportedCompression(compression));
         }
         out_objects.push(ManifestObject {
@@ -804,7 +804,7 @@ impl BundleWriter {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| BundleError::Io(e.to_string()))?;
         }
-        let tmp = path.with_extension("tmp");
+        let tmp = temp_path(path);
         let mut f = File::create(&tmp).map_err(|e| BundleError::Io(e.to_string()))?;
         let mut hasher = Sha256::new();
         let mut write_all =
@@ -855,7 +855,7 @@ impl BundleWriter {
             }
             let payload = match obj_meta.compression.as_str() {
                 "none" => obj.bytes.clone(),
-                "zstd" | "zstd-raw" => zstd_raw_encode(&obj.bytes)?,
+                "zstd-raw" => zstd_raw_encode(&obj.bytes)?,
                 _ => {
                     return Err(BundleError::UnsupportedCompression(
                         obj_meta.compression.clone(),
@@ -916,11 +916,40 @@ impl BundleWriter {
         footer.extend_from_slice(&bundle_hash);
         f.write_all(&footer)
             .map_err(|e| BundleError::Io(e.to_string()))?;
-        f.sync_all().ok();
-        replace_file(&tmp, path).map_err(|e| BundleError::Io(e.to_string()))?;
+        f.sync_all()
+            .map_err(|e| BundleError::Io(e.to_string()))?;
+        drop(f);
+        if let Err(e) = replace_file(&tmp, path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(BundleError::Io(e.to_string()));
+        }
+        sync_parent(path).map_err(|e| BundleError::Io(e.to_string()))?;
         Ok(index)
     }
 }
+static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn temp_path(path: &Path) -> std::path::PathBuf {
+    let n = TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::path::PathBuf::from(format!(
+        "{}.tmp-{}-{}",
+        path.display(),
+        std::process::id(),
+        n
+    ))
+}
+
+fn sync_parent(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        File::open(parent)?.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
 fn replace_file(tmp: &Path, dst: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     if dst.exists() {
@@ -1173,7 +1202,7 @@ impl BundleReader {
                 }
                 payload
             }
-            "zstd" | "zstd-raw" => zstd_raw_decode(
+            "zstd-raw" => zstd_raw_decode(
                 &payload,
                 declared,
                 self.limits.max_object_bytes,
@@ -1727,7 +1756,7 @@ mod tests {
         let bpath = dir.join("b.lo");
         let m = manifest();
         let mut mz = m.clone();
-        mz.objects[0].compression = "zstd".into();
+        mz.objects[0].compression = "zstd-raw".into();
         BundleWriter::write(
             &bpath,
             &mz,

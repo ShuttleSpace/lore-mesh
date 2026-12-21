@@ -132,7 +132,7 @@ mod tests {
         ));
         // compression bomb ratio
         let mut bomb = self::frame(1, 0, &[0u8; 10], 1000000, "0".repeat(64));
-        bomb.compression = "zstd".into();
+        bomb.compression = "zstd-raw".into();
         bomb.declared_uncompressed_len = 1_000_000;
         assert_eq!(bomb.validate(), Err(TransferError::CompressionBomb));
     }

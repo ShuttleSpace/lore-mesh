@@ -281,7 +281,9 @@ impl ResourceBudget {
         *self.in_use.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn try_acquire(&self) -> Result<(), ApiError> {
+    /// Acquires one unit. The returned permit releases the unit on drop, so
+    /// cancellation and error paths cannot leak budget.
+    pub fn try_acquire(&self) -> Result<ResourcePermit<'_>, ApiError> {
         let mut used = self.in_use.lock().unwrap_or_else(|e| e.into_inner());
         if *used >= self.limit {
             return Err(ApiError::new(
@@ -291,11 +293,22 @@ impl ResourceBudget {
             ));
         }
         *used += 1;
-        Ok(())
+        Ok(ResourcePermit { budget: self })
     }
+}
 
-    pub fn release(&self) {
-        let mut used = self.in_use.lock().unwrap_or_else(|e| e.into_inner());
+/// RAII permit for one unit of a `ResourceBudget`.
+pub struct ResourcePermit<'a> {
+    budget: &'a ResourceBudget,
+}
+
+impl Drop for ResourcePermit<'_> {
+    fn drop(&mut self) {
+        let mut used = self
+            .budget
+            .in_use
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         *used = used.saturating_sub(1);
     }
 }
@@ -752,13 +765,15 @@ mod tests {
         assert_eq!(a.config().get("profile").as_deref(), Some("test"));
         assert_eq!(a.credentials().get("token").unwrap(), "secret");
         assert!(a.host().capabilities().supports(Capability::Storage));
-        a.budget().try_acquire().unwrap();
+        let permit_a = a.budget().try_acquire().unwrap();
         assert!(a.budget().try_acquire().is_err());
-        assert!(b.budget().try_acquire().is_ok());
+        let permit_b = b.budget().try_acquire().unwrap();
         assert_eq!(a.budget().in_use(), 1);
         assert_eq!(b.budget().in_use(), 1);
-        a.budget().release();
+        drop(permit_a);
         assert_eq!(a.budget().in_use(), 0);
+        drop(permit_b);
+        assert_eq!(b.budget().in_use(), 0);
     }
 
     #[test]
