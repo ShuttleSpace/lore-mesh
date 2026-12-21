@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "phase": "3",
+  "task_id": "P3-02-DESKTOP",
+  "platform": "linux-arm64",
+  "os": "Linux",
+  "arch": "arm64",
+  "status": "STABLE",
+  "generated_at": "2026-12-21T08:28:09.453256+00:00",
+  "artifact": {
+    "name": "lore-mesh-0.1.0-linux-arm64.tar.gz",
+    "sha256": "98fd21dbbd879c294d0b83b0e56c2d2a2c80a143094f500d82fea9e843d23de2",
+    "source_commit": "e2019ffa9da4e3f528fd1e9b8b4f48a5ba85a55c",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "sbom_packages": 55
+  },
+  "checks": [
+    "release_build",
+    "sha256_verify",
+    "install",
+    "upgrade",
+    "rollback",
+    "recovery",
+    "version_smoke"
+  ],
+  "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test-linux-arm64.log"
+}

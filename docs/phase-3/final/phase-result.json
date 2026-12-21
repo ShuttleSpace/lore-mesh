@@ -46,35 +46,42 @@
     },
     {
       "task_id": "P3-02-DESKTOP",
-      "status": "BLOCKED",
+      "status": "PASS",
       "acceptance": [
         {
           "criterion": "每个标记 Stable 的 OS/Arch 均有真实测试证据。",
           "status": "PASS",
-          "note": "Only macOS arm64 is marked STABLE and has real host test evidence; Windows x64, Linux x64 and Linux arm64 are BLOCKED and not marked Stable."
+          "note": "All four marked STABLE OS/Arch targets have real GitHub-hosted runner evidence: macOS arm64, Windows x64, Linux x64 and Linux arm64. Artifacts remain unsigned internal RC per SA-4-01."
         },
         {
           "criterion": "安装升级和回滚/恢复策略可用。",
           "status": "PASS",
-          "note": "Verified on real macOS arm64 host: release artifact build, sha256 verification, atomic symlink install, upgrade, rollback and recovery reinstall PASS. Windows/Linux remain unverified/NEEDS_USER_INPUT."
+          "note": "Verified on real macOS/Windows/Linux CI hosts: release artifact build, sha256 verification, atomic file-replace install, upgrade, rollback and recovery reinstall PASS."
         },
         {
           "criterion": "Desktop Release artifact 可追溯 Source/Lore/Toolchain/SBOM。",
           "status": "PASS",
-          "note": "RELEASE_MANIFEST and artifact-provenance.json record source (uncommitted-workspace; no .git metadata), pinned Lore version/sha256, rustc/cargo/python toolchain, artifact sha256 and 64-package Cargo.lock SBOM."
+          "note": "RELEASE_MANIFEST records source commit e2019ff, pinned Lore commit, rustc/cargo/python toolchain, artifact sha256 and Cargo.lock SBOM for each platform; per-platform results in desktop-result-*.json."
         }
       ],
       "tests": [
         {
-          "command": "python3 tests/platform/desktop/test_desktop_install.py",
+          "command": "GitHub Actions CI run 50760161397: python tests/platform/desktop/test_desktop_install.py (darwin-arm64, windows-x64, linux-x64, linux-arm64)",
           "exit_code": 0,
           "status": "PASS",
-          "log": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test.log"
+          "log": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test-linux-x64.log"
         }
       ],
       "evidence": [
         "docs/phase-3/evidence/P3-02-DESKTOP/desktop-matrix.json",
-        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test.log",
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test-darwin-arm64.log",
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test-windows-x64.log",
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test-linux-x64.log",
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test-linux-arm64.log",
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-result-darwin-arm64.json",
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-result-windows-x64.json",
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-result-linux-x64.json",
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-result-linux-arm64.json",
         "docs/phase-3/evidence/P3-02-DESKTOP/artifact-provenance.json",
         "docs/phase-3/evidence/P3-02-DESKTOP/desktop-install-upgrade-rollback.log"
       ]
@@ -286,7 +293,7 @@
     "Phase 3 completed all safe independent work locally; gate remains NEEDS_USER_INPUT because P3-02/P3-03 have unresolved platform access blockers. P3-04 Android real-device full VCS/sync/bundle loop was closed by follow-up device E2E (see docs/phase-5/evidence/P5-01-MOBILE-ANDROID/).",
     "P3-03: iOS simulator build/link/lifecycle smoke and XCFramework device+simulator slices PASS; real iOS device E2E and file authorization revoke/termination recovery require physical device + Apple signing/provisioning (user input).",
     "P3-04: PASS — real ARM64 Redmi device JNI lifecycle/thread/cancel/exception + SAF grant/persistence/revoke + AAR load PASS, plus full local VCS/sync/bundle loop inside app sandbox using bundled Android Lore/Lo CLIs PASS. Evidence under docs/phase-5/evidence/P5-01-MOBILE-ANDROID/.",
-    "P3-02: macOS arm64 Stable verified end-to-end with artifact traceability and SBOM; Windows x64 / Linux x64 / Linux arm64 have no available runners and are BLOCKED/not Stable.",
+    "P3-02: PASS — macOS arm64, Windows x64, Linux x64 and Linux arm64 packaged release artifact build/install/upgrade/rollback/recovery verified on real GitHub-hosted runners (CI run 50760161397). Artifacts unsigned internal RC per SA-4-01.",
     "P3-05 spike deliverables are complete and non-blocking for V0.1: HarmonyOS cross-compile VERIFIED_BUILD_ONLY, device E2E NEEDS_USER_INPUT (hdc empty); Chromium smoke PASS, Safari NEEDS_USER_INPUT (Allow Remote Automation), Firefox BLOCKED (not installed), cross-origin SSE DEFERRED, WASM local VCS/OPFS/IndexedDB DEFERRED.",
     "P3-06 @loremesh/sdk 0.1.0 drift 0, 16 real-server conformance checks PASS, Chromium browser smoke PASS, release manifest/runtime matrix present. Documented gap: server emits legacy SSE event shape; canonical EventEnvelope requires explicit adapter/wireFormat opt-in.",
     "Git repository metadata is absent, so commit is null; source traceability records workspace state. No physical iOS device, no Harmony device, and no Windows/Linux runners were available for this gate."

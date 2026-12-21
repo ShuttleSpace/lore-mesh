@@ -1,21 +1,12 @@
 {
   "schema_version": "1.0",
   "task_id": "P3-02-DESKTOP",
-  "status": "NEEDS_USER_INPUT",
-  "missing_input": [
-    "Windows x64 host/runner with Rust/MSVC toolchain and signing credential",
-    "Linux x64 and Linux arm64 hosts/runners with Rust toolchain"
-  ],
-  "missing_evidence": [
-    "Windows/Linux desktop matrix execution logs",
-    "package install/upgrade tests on Windows/Linux",
-    "signed/notarized artifacts for declared Stable platforms if required"
-  ],
-  "owner": "Desktop Platform Lead / user",
-  "next_action": "Provide Windows/Linux runners or approve keeping only macOS arm64 Stable and deferring other targets.",
-  "blocked_tasks": [
-    "P4-02-FAULT-PERFORMANCE",
-    "P4-04-RC-RELEASE"
-  ],
-  "side_effects_started": false
+  "status": "PASSED",
+  "missing_input": [],
+  "missing_evidence": [],
+  "owner": "Desktop Platform Lead",
+  "next_action": "None; all four declared desktop targets verified through GitHub Actions run 50760161397. Release signing remains deferred under SA-4-01.",
+  "blocked_tasks": [],
+  "side_effects_started": false,
+  "notes": "Windows x64, Linux x64, Linux arm64 and macOS arm64 all PASS packaged build/install/upgrade/rollback/recovery on real GitHub-hosted runners; unsigned internal RC per SA-4-01."
 }

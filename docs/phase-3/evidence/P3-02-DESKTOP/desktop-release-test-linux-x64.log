@@ -1,0 +1,149 @@
++ /opt/hostedtoolcache/Python/3.12.16/x64/bin/python /home/runner/work/lore-mesh/lore-mesh/tools/release/build_desktop_release.py /home/runner/work/lore-mesh/lore-mesh/dist/desktop
++ cargo build --release --bin lo
+[1m[33mwarning[0m[1m: unused field `license` in `workspace.package`[0m
+  [1m[94m--> [0mCargo.toml:33:1
+   [1m[94m|[0m
+[1m[94m33[0m [1m[94m|[0m license = "Apache-2.0"
+   [1m[94m|[0m [1m[33m^^^^^^^[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `cargo::unused_workspace_package_fields` is set to `warn` by default
+[1m[96mhelp[0m: consider removing the field `workspace.package.license`
+[1m[33mwarning[0m: workspace (manifest) generated 1 warning
+[1m[92m    Updating[0m crates.io index
+[1m[92m Downloading[0m crates ...
+[1m[92m  Downloaded[0m cpufeatures v0.2.17
+[1m[92m  Downloaded[0m cfg-if v1.0.5
+[1m[92m  Downloaded[0m block-buffer v0.10.4
+[1m[92m  Downloaded[0m bitflags v2.13.2
+[1m[92m  Downloaded[0m version_check v0.9.5
+[1m[92m  Downloaded[0m crypto-common v0.1.7
+[1m[92m  Downloaded[0m fallible-streaming-iterator v0.1.9
+[1m[92m  Downloaded[0m foldhash v0.2.0
+[1m[92m  Downloaded[0m generic-array v0.14.7
+[1m[92m  Downloaded[0m shlex v2.0.1
+[1m[92m  Downloaded[0m pkg-config v0.3.34
+[1m[92m  Downloaded[0m sha2 v0.10.9
+[1m[92m  Downloaded[0m digest v0.10.7
+[1m[92m  Downloaded[0m fallible-iterator v0.3.0
+[1m[92m  Downloaded[0m hashlink v0.12.3
+[1m[92m  Downloaded[0m smallvec v1.16.7
+[1m[92m  Downloaded[0m find-msvc-tools v0.1.18
+[1m[92m  Downloaded[0m cc v1.15.0
+[1m[92m  Downloaded[0m typenum v1.20.1
+[1m[92m  Downloaded[0m rusqlite v0.44.0
+[1m[92m  Downloaded[0m hashbrown v0.17.2
+[1m[92m  Downloaded[0m vcpkg v0.2.15
+[1m[92m  Downloaded[0m libsqlite3-sys v0.41.0
+[1m[92m   Compiling[0m version_check v0.9.5
+[1m[92m   Compiling[0m typenum v1.20.1
+[1m[92m   Compiling[0m find-msvc-tools v0.1.18
+[1m[92m   Compiling[0m shlex v2.0.1
+[1m[92m   Compiling[0m cc v1.15.0
+[1m[92m   Compiling[0m pkg-config v0.3.34
+[1m[92m   Compiling[0m generic-array v0.14.7
+[1m[92m   Compiling[0m vcpkg v0.2.15
+[1m[92m   Compiling[0m foldhash v0.2.0
+[1m[92m   Compiling[0m hashbrown v0.17.2
+[1m[92m   Compiling[0m cfg-if v1.0.5
+[1m[92m   Compiling[0m cpufeatures v0.2.17
+[1m[92m   Compiling[0m lo-domain v0.1.0 (/home/runner/work/lore-mesh/lore-mesh/crates/lo-domain)
+[1m[92m   Compiling[0m fallible-iterator v0.3.0
+[1m[92m   Compiling[0m block-buffer v0.10.4
+[1m[92m   Compiling[0m crypto-common v0.1.7
+[1m[92m   Compiling[0m digest v0.10.7
+[1m[92m   Compiling[0m hashlink v0.12.3
+[1m[92m   Compiling[0m fallible-streaming-iterator v0.1.9
+[1m[92m   Compiling[0m sha2 v0.10.9
+[1m[92m   Compiling[0m bitflags v2.13.2
+[1m[92m   Compiling[0m libsqlite3-sys v0.41.0
+[1m[92m   Compiling[0m smallvec v1.16.7
+[1m[92m   Compiling[0m lo-host v0.1.0 (/home/runner/work/lore-mesh/lore-mesh/crates/lo-host)
+[1m[92m   Compiling[0m lo-lore-adapter v0.1.0 (/home/runner/work/lore-mesh/lore-mesh/crates/lo-lore-adapter)
+[1m[92m   Compiling[0m lo-bundle v0.1.0 (/home/runner/work/lore-mesh/lore-mesh/crates/lo-bundle)
+[1m[33mwarning[0m[1m: unused import: `OpenOptions`[0m
+ [1m[94m--> [0mcrates/lo-bundle/src/lib.rs:6:27
+  [1m[94m|[0m
+[1m[94m6[0m [1m[94m|[0m use std::fs::{self, File, OpenOptions};
+  [1m[94m|[0m                           [1m[33m^^^^^^^^^^^[0m
+  [1m[94m|[0m
+  [1m[94m= [0m[1mnote[0m: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: variable does not need to be mutable[0m
+   [1m[94m--> [0mcrates/lo-bundle/src/lib.rs:810:13
+    [1m[94m|[0m
+[1m[94m810[0m [1m[94m|[0m         let mut write_all =
+    [1m[94m|[0m             [1m[94m----[0m[1m[33m^^^^^^^^^[0m
+    [1m[94m|[0m             [1m[94m|[0m
+    [1m[94m|[0m             [1m[94mhelp: remove this `mut`[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m: `lo-bundle` (lib) generated 2 warnings (run `cargo fix --lib -p lo-bundle` to apply 2 suggestions)
+[1m[92m   Compiling[0m rusqlite v0.44.0
+[1m[92m   Compiling[0m lo-state-store v0.1.0 (/home/runner/work/lore-mesh/lore-mesh/crates/lo-state-store)
+[1m[92m   Compiling[0m lo-api v0.1.0 (/home/runner/work/lore-mesh/lore-mesh/crates/lo-api)
+[1m[92m   Compiling[0m lo-cli v0.1.0 (/home/runner/work/lore-mesh/lore-mesh/apps/lo-cli)
+[1m[33mwarning[0m[1m: unused import: `std::collections::BTreeMap`[0m
+ [1m[94m--> [0mapps/lo-cli/src/main.rs:1:5
+  [1m[94m|[0m
+[1m[94m1[0m [1m[94m|[0m use std::collections::BTreeMap;
+  [1m[94m|[0m     [1m[33m^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+  [1m[94m|[0m
+  [1m[94m= [0m[1mnote[0m: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: unused import: `PathIssueKind`[0m
+  [1m[94m--> [0mapps/lo-cli/src/main.rs:12:25
+   [1m[94m|[0m
+[1m[94m12[0m [1m[94m|[0m use lo_api::workspace::{PathIssueKind, ScanReport, WorkspaceIndex};
+   [1m[94m|[0m                         [1m[33m^^^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: unused import: `LorePort`[0m
+  [1m[94m--> [0mapps/lo-cli/src/main.rs:19:73
+   [1m[94m|[0m
+[1m[94m19[0m [1m[94m|[0m use lo_lore_adapter::{default_lore_binary, CancelToken, CliLoreAdapter, LorePort, ProgressEvent};
+   [1m[94m|[0m                                                                         [1m[33m^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: variable does not need to be mutable[0m
+    [1m[94m--> [0mapps/lo-cli/src/main.rs:1225:13
+     [1m[94m|[0m
+[1m[94m1225[0m [1m[94m|[0m         let mut check = Store::open(backup).map_err(map_store_error)?;
+     [1m[94m|[0m             [1m[94m----[0m[1m[33m^^^^^[0m
+     [1m[94m|[0m             [1m[94m|[0m
+     [1m[94m|[0m             [1m[94mhelp: remove this `mut`[0m
+     [1m[94m|[0m
+     [1m[94m= [0m[1mnote[0m: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: variable does not need to be mutable[0m
+    [1m[94m--> [0mapps/lo-cli/src/main.rs:1278:9
+     [1m[94m|[0m
+[1m[94m1278[0m [1m[94m|[0m     let mut store = open_store(p)?;
+     [1m[94m|[0m         [1m[94m----[0m[1m[33m^^^^^[0m
+     [1m[94m|[0m         [1m[94m|[0m
+     [1m[94m|[0m         [1m[94mhelp: remove this `mut`[0m
+
+[1m[33mwarning[0m[1m: function `optional_str` is never used[0m
+   [1m[94m--> [0mapps/lo-cli/src/main.rs:187:4
+    [1m[94m|[0m
+[1m[94m187[0m [1m[94m|[0m fn optional_str(s: &Option<String>) -> String {
+    [1m[94m|[0m    [1m[33m^^^^^^^^^^^^[0m
+    [1m[94m|[0m
+    [1m[94m= [0m[1mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: function `map_path` is never used[0m
+   [1m[94m--> [0mapps/lo-cli/src/main.rs:297:4
+    [1m[94m|[0m
+[1m[94m297[0m [1m[94m|[0m fn map_path(err: impl std::fmt::Display) -> ApiError {
+    [1m[94m|[0m    [1m[33m^^^^^^^^[0m
+
+[1m[33mwarning[0m: `lo-cli` (bin "lo") generated 7 warnings (run `cargo fix --bin "lo" -p lo-cli` to apply 4 suggestions)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 39.78s
++ /home/runner/work/lore-mesh/lore-mesh/target/release/lo version
++ rustc --version
+{"artifact": "/home/runner/work/lore-mesh/lore-mesh/dist/desktop/lore-mesh-0.1.0-linux-x64.tar.gz", "sha256": "2d3b50fe77139694b602f8230249d60506ad7f68312ca8f7f6a73eeb11052c2d", "platform": "linux-x64", "version": "0.1.0"}
+/home/runner/work/lore-mesh/lore-mesh/tests/platform/desktop/test_desktop_install.py:18: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+  tf.extractall(out)
++ /tmp/lo-prefix-7qis12iv/bin/lo version
++ /tmp/lo-prefix-7qis12iv/bin/lo version
+DESKTOP_INSTALL PASS install upgrade rollback recovery sha256 verified
+STABLE_PLATFORMS linux-x64
+DESKTOP_EVIDENCE /home/runner/work/lore-mesh/lore-mesh/docs/phase-3/evidence/P3-02-DESKTOP/desktop-result-linux-x64.json

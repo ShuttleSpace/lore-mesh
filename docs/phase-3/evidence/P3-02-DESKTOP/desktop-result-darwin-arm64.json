@@ -6,11 +6,11 @@
   "os": "Darwin",
   "arch": "arm64",
   "status": "STABLE",
-  "generated_at": "2026-12-21T08:21:57.911291+00:00",
+  "generated_at": "2026-12-21T08:28:24.542923+00:00",
   "artifact": {
     "name": "lore-mesh-0.1.0-darwin-arm64.tar.gz",
-    "sha256": "7e6bac9da4570dfb14c8ea4dea08fa80e8b7e83862cc8e398b2f67821152eded",
-    "source_commit": "75d0f93ea02112b7c2561f677350fb6a4cb8cd4e",
+    "sha256": "ab294816a53409e8c3f1ae6b4ecdf3de0afc4512504ca4931fa62fad69a24454",
+    "source_commit": "e2019ffa9da4e3f528fd1e9b8b4f48a5ba85a55c",
     "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
     "sbom_packages": 55
   },

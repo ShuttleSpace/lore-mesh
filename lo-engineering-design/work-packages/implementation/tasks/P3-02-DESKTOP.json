@@ -3,7 +3,7 @@
   "id": "P3-02-DESKTOP",
   "title": "Desktop CLI / Core / SDK 发布集成",
   "phase": "Phase 3",
-  "status": "NEEDS_USER_INPUT",
+  "status": "PASSED",
   "priority": "P0",
   "risk_level": "HIGH",
   "owner_role": "Desktop Platform Lead",

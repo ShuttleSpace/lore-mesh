@@ -3,42 +3,85 @@
   "phase": "3",
   "task_id": "P3-02-DESKTOP",
   "generated_at": "2026-12-21",
+  "ci_run": "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50760161397",
   "platforms": [
     {
       "os": "macOS",
       "arch": "arm64",
+      "platform": "darwin-arm64",
       "status": "STABLE",
-      "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test.log",
-      "notes": "Real macOS arm64 host: release build, tar.gz artifact, sha256 verification, install, upgrade, rollback and recovery test passed."
+      "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test-darwin-arm64.log",
+      "result": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-result-darwin-arm64.json",
+      "ci_run": "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50760161397",
+      "artifact": {
+        "name": "lore-mesh-0.1.0-darwin-arm64.tar.gz",
+        "sha256": "ab294816a53409e8c3f1ae6b4ecdf3de0afc4512504ca4931fa62fad69a24454",
+        "source_commit": "e2019ffa9da4e3f528fd1e9b8b4f48a5ba85a55c",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "sbom_packages": 55
+      },
+      "notes": "GitHub Actions darwin-arm64 runner: release build, tar.gz artifact, sha256 verification, atomic install, upgrade, rollback, recovery and version smoke PASS."
     },
     {
       "os": "Windows",
       "arch": "x64",
-      "status": "BLOCKED",
-      "missing_input": "Windows x64 host with Rust/MSVC toolchain, signing credential (if release signing required), and package install/upgrade test environment.",
-      "evidence": "none",
-      "notes": "Not marked Stable; no real Windows host test evidence, signing/notarization equivalent not executed."
+      "platform": "windows-x64",
+      "status": "STABLE",
+      "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test-windows-x64.log",
+      "result": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-result-windows-x64.json",
+      "ci_run": "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50760161397",
+      "artifact": {
+        "name": "lore-mesh-0.1.0-windows-x64.tar.gz",
+        "sha256": "fb6bc6883ac48757ec96dc553b50741676990c3d565c668624fd82ba0a328064",
+        "source_commit": "e2019ffa9da4e3f528fd1e9b8b4f48a5ba85a55c",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "sbom_packages": 55
+      },
+      "notes": "GitHub Actions windows-x64 runner: release build, tar.gz artifact, sha256 verification, atomic install, upgrade, rollback, recovery and version smoke PASS."
     },
     {
       "os": "Linux",
       "arch": "x64",
-      "status": "BLOCKED",
-      "missing_input": "Linux x64 host with Rust toolchain and package install/upgrade test environment.",
-      "evidence": "none",
-      "notes": "Not marked Stable; no real Linux host test evidence."
+      "platform": "linux-x64",
+      "status": "STABLE",
+      "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test-linux-x64.log",
+      "result": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-result-linux-x64.json",
+      "ci_run": "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50760161397",
+      "artifact": {
+        "name": "lore-mesh-0.1.0-linux-x64.tar.gz",
+        "sha256": "2d3b50fe77139694b602f8230249d60506ad7f68312ca8f7f6a73eeb11052c2d",
+        "source_commit": "e2019ffa9da4e3f528fd1e9b8b4f48a5ba85a55c",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "sbom_packages": 55
+      },
+      "notes": "GitHub Actions linux-x64 runner: release build, tar.gz artifact, sha256 verification, atomic install, upgrade, rollback, recovery and version smoke PASS."
     },
     {
       "os": "Linux",
       "arch": "arm64",
-      "status": "BLOCKED",
-      "missing_input": "Linux arm64 host/container with Rust toolchain and package install/upgrade test environment.",
-      "evidence": "none",
-      "notes": "Not marked Stable; no real Linux arm64 test evidence."
+      "platform": "linux-arm64",
+      "status": "STABLE",
+      "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test-linux-arm64.log",
+      "result": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-result-linux-arm64.json",
+      "ci_run": "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50760161397",
+      "artifact": {
+        "name": "lore-mesh-0.1.0-linux-arm64.tar.gz",
+        "sha256": "98fd21dbbd879c294d0b83b0e56c2d2a2c80a143094f500d82fea9e843d23de2",
+        "source_commit": "e2019ffa9da4e3f528fd1e9b8b4f48a5ba85a55c",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "sbom_packages": 55
+      },
+      "notes": "GitHub Actions linux-arm64 runner: release build, tar.gz artifact, sha256 verification, atomic install, upgrade, rollback, recovery and version smoke PASS."
     }
   ],
   "acceptance": {
     "stable_platforms_have_real_evidence": true,
-    "install_upgrade_rollback_recovery_available_macos_arm64": true,
-    "artifact_traceable_source_lore_toolchain_sbom": true
-  }
+    "install_upgrade_rollback_recovery_available": true,
+    "artifact_traceable_source_lore_toolchain_sbom": true,
+    "release_signing": "DEFERRED under SA-4-01; artifacts unsigned and checksum/manifest verified"
+  },
+  "notes": [
+    "All four target OS/arch combinations ran on real GitHub-hosted OS runners (including ubuntu-24.04-arm) via commit e2019ff; artifacts are unsigned internal RC per approved scope adjustment SA-4-01.",
+    "Packaged artifact install/upgrade/rollback/recovery is verified on each platform. Full lore-backed local VCS + sync E2E remains covered by the host/CI test jobs and earlier macOS evidence; no private Lore binary is embedded in desktop artifacts."
+  ]
 }
