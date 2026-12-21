@@ -56,16 +56,16 @@
     "windows-x64": {
       "status": "CI_TEST_ONLY",
       "evidence": [
-        "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50729393081"
+        "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50736615845"
       ],
-      "note": "GitHub Actions CI test matrix PASS; no packaged install/E2E/perf on Windows host."
+      "note": "GitHub Actions CI test matrix PASS on Phase 4 commit (ubuntu/macos/windows); no packaged install/E2E/perf baseline on Windows/Linux host."
     },
     "linux-x64": {
       "status": "CI_TEST_ONLY",
       "evidence": [
-        "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50729393081"
+        "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50736615845"
       ],
-      "note": "GitHub Actions CI test matrix PASS; no packaged install/E2E/perf on Linux host."
+      "note": "GitHub Actions CI test matrix PASS on Phase 4 commit (ubuntu/macos/windows); no packaged install/E2E/perf baseline on Windows/Linux host."
     },
     "android-arm64": {
       "status": "PARTIAL_REAL_DEVICE",
@@ -89,5 +89,6 @@
       "note": "No physical iOS device/signing/provisioning."
     }
   },
-  "host_e2e_ok": true
+  "host_e2e_ok": true,
+  "ci_run": "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50736615845"
 }

@@ -200,7 +200,8 @@
         "docs/phase-4/evidence/P4-04-RC-RELEASE/e2e-host.log",
         "docs/phase-4/evidence/P4-04-RC-RELEASE/cross-platform-e2e-matrix.json",
         "docs/phase-4/evidence/P4-04-RC-RELEASE/release-verification.json",
-        "docs/phase-4/evidence/P4-04-RC-RELEASE/source-traceability.json"
+        "docs/phase-4/evidence/P4-04-RC-RELEASE/source-traceability.json",
+        "docs/phase-4/evidence/P4-04-RC-RELEASE/github-ci-run.json"
       ]
     }
   ],
@@ -213,7 +214,7 @@
     "P4-01: security suite, SBOM (57 packages), license report, OSV scan (0), fuzz corpus PASS after upgrading rusqlite to 0.44.0 removing RUSTSEC-2026-0459. Artifact signing is not configured; no signed artifact and no third-party penetration test.",
     "P4-02: macOS arm64 bundle benchmark has absolute caps and historical regression limits; fault matrix 6 PASS, 2 PARTIAL/BLOCKED (network partition, real power loss). Missing Android/iOS/Windows/Linux standard-device baselines.",
     "P4-03: control-plane backup/restore drill, INCOMPLETE and tamper rejection, RPO/RTO measurement, upgrade/rollback boundaries, OCI image build + non-root health smoke PASS. Limit: no Lore blob store snapshot API in V0.1 server; control-plane state only.",
-    "P4-04: host E2E all 6 steps PASS; GitHub CI matrix previously PASS at run 50729393081; platform matrix records Stable only macOS arm64, others Experimental/blocked. verify_release.py fails only on unsigned artifacts. Physical iOS/signing, Android full local VCS/sync/bundle loop, Windows/Linux packaged install baselines remain blocked.",
+    "P4-04: host E2E all 6 steps PASS; GitHub CI matrix PASS at run 50736615845 (ubuntu/macos/windows, including Linux E2E/fault/benchmark gates); platform matrix records Stable only macOS arm64, others Experimental/blocked. verify_release.py fails only on unsigned artifacts. Physical iOS/signing, Android full local VCS/sync/bundle loop, Windows/Linux packaged install baselines remain blocked.",
     "Source commit c3ccd730ee9ce7340d84b2f14ce367c118b12dde recorded in source-traceability.json; do not claim a signed or production V0.1 release."
   ]
 }
