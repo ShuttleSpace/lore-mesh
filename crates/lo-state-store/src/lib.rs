@@ -669,6 +669,7 @@ mod tests {
         let failed = bad.apply_bad_migration_for_test("THIS IS NOT SQL;");
         assert!(failed.is_err());
         assert_eq!(bad.schema_version().unwrap(), 0);
+        drop(store);
         // Restore from a valid backup works.
         store2.restore_from_backup(&backup).unwrap();
         assert_eq!(before, 1);
