@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.0",
+  "product_version": "0.1.0",
+  "contract_version": "1.0.0",
+  "source_commit": "c3ccd730ee9ce7340d84b2f14ce367c118b12dde",
+  "repository": "https://github.com/ShuttleSpace/lore-mesh",
+  "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+  "lore_version": "0.16.2-nightly+local",
+  "toolchain_manifest": "docs/phase-0/evidence/P0-01/toolchain-manifest.json",
+  "toolchain": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "python": "3.14.7"
+  },
+  "artifacts": {
+    "desktop_macos_arm64": {
+      "path": "dist/desktop/lore-mesh-0.1.0-darwin-arm64.tar.gz",
+      "sha256_manifest": "dist/desktop/lore-mesh-0.1.0-darwin-arm64.tar.gz.sha256",
+      "signature": "NOT_SIGNED"
+    },
+    "oci_server_image": {
+      "tag": "loremesh/lo-server:0.1.0",
+      "image_id": "sha256:5562efbe38c6246f7f60949f0f56b6587b241ad44f0ed9cc837f5e060e3dc4b7",
+      "signature": "NOT_SIGNED"
+    },
+    "typescript_sdk": {
+      "package": "@loremesh/sdk@0.1.0",
+      "generated_drift": 0,
+      "signature": "NOT_SIGNED"
+    },
+    "android": {
+      "status": "PARTIAL_REAL_DEVICE",
+      "signature": "NOT_SIGNED"
+    },
+    "ios": {
+      "status": "SIMULATOR_PASS_DEVICE_BLOCKED",
+      "signature": "NOT_SIGNED"
+    }
+  },
+  "sbom": "docs/phase-4/evidence/P4-01-SECURITY-CONFORMANCE/sbom.json",
+  "release_verification": "docs/phase-4/evidence/P4-04-RC-RELEASE/release-verification.json",
+  "note": "Commit c3ccd730ee9ce7340d84b2f14ce367c118b12dde contains the Phase 4 implementation and evidence; this traceability record and final gate check were committed immediately after."
+}
