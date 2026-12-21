@@ -125,11 +125,26 @@ def main():
         lic_lines.append('- None')
     (OUT / 'license-report.md').write_text('\n'.join(lic_lines) + '\n')
 
-    signing = {
-        'status': 'NOT_CONFIGURED',
-        'reason': 'No Apple Developer ID / Windows Authenticode / release signing credential provided in this environment; artifacts are reproducible checksum-only, not release-signed.',
-        'evidence': ['tools/release/build_desktop_release.py writes sha256 + RELEASE_MANIFEST only']
-    }
+    phase_result = ROOT / 'docs/phase-4/final/phase-result.json'
+    signing_deferral = None
+    if phase_result.is_file():
+        data = json.loads(phase_result.read_text())
+        signing_deferral = next((a for a in data.get('approved_scope_adjustments', [])
+                                 if a.get('scope') == 'release-signing' and a.get('approved_by') == 'user'), None)
+    if signing_deferral:
+        signing = {
+            'status': 'DEFERRED_APPROVED_INTERNAL_RC',
+            'reason': 'Release artifact signing deferred to final unified production hardening by user-approved scope adjustment; checksum/manifest-only unsigned internal RC only, not a public production release.',
+            'approval_id': signing_deferral.get('id'),
+            'public_release_allowed': False,
+            'evidence': ['docs/phase-4/final/phase-result.json#approved_scope_adjustments', 'tools/release/build_desktop_release.py writes sha256 + RELEASE_MANIFEST only']
+        }
+    else:
+        signing = {
+            'status': 'NOT_CONFIGURED',
+            'reason': 'No Apple Developer ID / Windows Authenticode / release signing credential provided in this environment; artifacts are reproducible checksum-only, not release-signed.',
+            'evidence': ['tools/release/build_desktop_release.py writes sha256 + RELEASE_MANIFEST only']
+        }
     (OUT / 'artifact-signature-status.json').write_text(json.dumps(signing, indent=2) + '\n')
 
     security_ok = sec.returncode == 0 and fuzz.returncode == 0 and len(restricted) == 0 and len(unknown) == 0 and vuln_result['queried'] and len(vuln_result['vulnerabilities']) == 0
@@ -146,8 +161,8 @@ def main():
         '',
         '## Gate',
         f'- Independent automated checks overall: {"PASS" if security_ok else "BLOCKED / NEEDS_USER_INPUT"}',
-        '- Open blocker: release signing credential and signed artifact evidence are absent; do not claim a signed V0.1 RC.',
-        '- Threat coverage is limited to the implemented security suite + malformed corpus regression; no third-party penetration test was performed.'
+        f'- Release scope: {"unsigned checksum-only internal RC allowed by user approval; public production release still requires signing and deferred risk closure" if signing_deferral else "signed release required; blocker remains"}',
+        '- Threat coverage is limited to the implemented security suite + malformed corpus regression; third-party penetration test deferred by user-approved scope adjustment (SA-4-02).'
     ]
     (OUT / 'security-gate-report.md').write_text('\n'.join(report) + '\n')
     print(json.dumps({'security_suite': sec.returncode, 'fuzz': fuzz.returncode, 'unknown_licenses': len(unknown),

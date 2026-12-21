@@ -7,10 +7,10 @@
 - SBOM: generated (`sbom.json`), Cargo=55 Node=2
 - License report: PASS (no unknown/restricted) (`license-report.md`)
 - Vulnerability scan (OSV crates.io batch): PASS (0 findings) (`vulnerability-scan.json`)
-- Artifact signing: NOT_CONFIGURED (`artifact-signature-status.json`)
+- Artifact signing: DEFERRED_APPROVED_INTERNAL_RC (`artifact-signature-status.json`)
 - Build provenance: local `RELEASE_MANIFEST.json` + sha256 from desktop release; no hardware-backed signing/attestation service.
 
 ## Gate
 - Independent automated checks overall: PASS
-- Open blocker: release signing credential and signed artifact evidence are absent; do not claim a signed V0.1 RC.
-- Threat coverage is limited to the implemented security suite + malformed corpus regression; no third-party penetration test was performed.
+- Release scope: unsigned checksum-only internal RC allowed by user approval; public production release still requires signing and deferred risk closure
+- Threat coverage is limited to the implemented security suite + malformed corpus regression; third-party penetration test deferred by user-approved scope adjustment (SA-4-02).

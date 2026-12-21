@@ -29,3 +29,8 @@
 - `docs/phase-4/evidence/P4-03-BACKUP-DR/backup-manifest-schema.json`, `restore-drill-report.md`, `rpo-rto-measurement.json`, `oci-image-inspect.json`, `oci-image-smoke.log`
 - `docs/phase-4/evidence/P4-04-RC-RELEASE/e2e-host.log`, `cross-platform-e2e-matrix.json`, `release-verification.json`
 - `docs/release/platform-promotion-matrix.json`, `artifact-signature-report.md`, `rollback-migration.md`, `support-security-response.md`, `v0.1-release-checklist.md`
+
+
+## Addendum — user-approved scope adjustments (2026-12-21)
+
+Gate 4 is **PASS under user-approved scope adjustments SA-4-01/02/03**, recorded in `docs/phase-4/final/phase-result.json#approved_scope_adjustments`: release signing is deferred to final unified production hardening (unsigned checksum-only internal RC only, not a public production release); third-party penetration test and residual risk closure are deferred; mobile verification uses connected Android real device + iOS Simulator, other platforms use GitHub Actions CI, and physical iOS / Android full local VCS loop / Windows-Linux packaged baselines remain deferred scope. No artifact is claimed as signed or production-ready.

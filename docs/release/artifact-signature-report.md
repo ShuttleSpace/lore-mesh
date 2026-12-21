@@ -3,6 +3,7 @@
 - Generated: 2026-12-21
 - Product version: `0.1.0`
 - Artifact model: checksum + manifest traceability, **not cryptographically signed**.
+- Approval: user approved deferring release signing to final unified production hardening (SA-4-01, 2026-12-21); unsigned checksum-only internal RC is allowed, public production release is not.
 
 ## Current state
 
@@ -16,10 +17,10 @@
 
 ## Credentials/blockers
 
-No Apple Developer ID, Windows Authenticode certificate, Android release keystore, Sigstore/cosign key or GitHub artifact attestation permission was provided in this environment. Artifacts must not be presented as release-signed and are not published as a production V0.1 release.
+No Apple Developer ID, Windows Authenticode certificate, Android release keystore, Sigstore/cosign key or GitHub artifact attestation permission was provided in this environment. Artifacts must not be presented as release-signed and are not published as a production V0.1 release. Under SA-4-01 they may be used only as an unsigned internal RC.
 
-## Required to close
+## Required before public production release
 
-1. Provide release signing identity (platform-specific) or approve a checksum-only internal distribution policy.
+1. Provide release signing identity (platform-specific); the checksum-only internal RC policy is approved only for internal use.
 2. Build release artifacts in CI and attach provenance/SBOM/signature verification output.
 3. Re-run `tools/release/verify_release.py` against the signed artifacts and store results in `docs/release/`.

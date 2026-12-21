@@ -8,63 +8,86 @@
       "platform": "macos-arm64",
       "surface": "Desktop CLI/Core/SDK/Server",
       "support_level": "Stable",
-      "evidence": ["docs/phase-3/evidence/P3-02-DESKTOP/desktop-matrix.json", "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test.log", "docs/phase-4/evidence/P4-03-BACKUP-DR/restore-drill-report.md"],
-      "notes": "Real host release build/install/upgrade/rollback and server backup/restore verified locally."
+      "evidence": [
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-matrix.json",
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test.log",
+        "docs/phase-4/evidence/P4-03-BACKUP-DR/restore-drill-report.md"
+      ],
+      "notes": "Real host release build/install/upgrade/rollback and server backup/restore verified locally. V0.1 artifact is an unsigned internal RC under SA-4-01; not a signed public production release."
     },
     {
       "platform": "windows-x64",
       "surface": "Desktop CLI/Core/SDK/Server",
       "support_level": "Experimental",
-      "evidence": ["https://github.com/ShuttleSpace/lore-mesh/actions/runs/50729393081"],
+      "evidence": [
+        "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50729393081"
+      ],
       "notes": "GitHub Actions windows-latest CI test matrix PASS (tests/contract/arch/agent), no packaged release/install or device-level benchmark evidence; not promoted to Stable."
     },
     {
       "platform": "linux-x64",
       "surface": "Desktop CLI/Core/SDK/Server + OCI server",
       "support_level": "Experimental",
-      "evidence": ["https://github.com/ShuttleSpace/lore-mesh/actions/runs/50729393081", "docs/phase-4/evidence/P4-03-BACKUP-DR/oci-image-smoke.log"],
+      "evidence": [
+        "https://github.com/ShuttleSpace/lore-mesh/actions/runs/50729393081",
+        "docs/phase-4/evidence/P4-03-BACKUP-DR/oci-image-smoke.log"
+      ],
       "notes": "ubuntu-latest CI test matrix PASS; OCI image built and smoke-tested locally via Docker Desktop linux/arm64 container layer; no linux-x64 host install/upgrade or benchmark baseline."
     },
     {
       "platform": "linux-arm64",
       "surface": "Desktop CLI/Core/SDK/Server",
       "support_level": "Experimental",
-      "evidence": ["docs/release/v0.1-release-checklist.md"],
+      "evidence": [
+        "docs/release/v0.1-release-checklist.md"
+      ],
       "notes": "No Linux arm64 runner/device; not Stable."
     },
     {
       "platform": "android-arm64",
       "surface": "Android SDK/JNI/SAF",
       "support_level": "Experimental",
-      "evidence": ["docs/phase-3/evidence/P3-04-ANDROID/android-device-matrix.json", "docs/phase-3/evidence/P3-04-ANDROID/android-sdk-conformance.log"],
+      "evidence": [
+        "docs/phase-3/evidence/P3-04-ANDROID/android-device-matrix.json",
+        "docs/phase-3/evidence/P3-04-ANDROID/android-sdk-conformance.log"
+      ],
       "notes": "Real Redmi device PASS for JNI lifecycle/cancel/exception, SAF grant persistence/revoke and AAR/APK load. Local VCS/sync/bundle loop on Android remains NOT_IMPLEMENTED/BLOCKED; not Stable."
     },
     {
       "platform": "ios-arm64-simulator",
       "surface": "iOS SDK/XCFramework",
       "support_level": "Experimental",
-      "evidence": ["docs/phase-3/evidence/P3-03-IOS/ios-device-matrix.json", "docs/phase-3/evidence/P3-03-IOS/ios-sdk-conformance.log"],
+      "evidence": [
+        "docs/phase-3/evidence/P3-03-IOS/ios-device-matrix.json",
+        "docs/phase-3/evidence/P3-03-IOS/ios-sdk-conformance.log"
+      ],
       "notes": "Simulator lifecycle/cancel smoke PASS; device static slice builds, but physical iOS device E2E and file authorization lifecycle recovery are BLOCKED (no device/signing)."
     },
     {
       "platform": "ios-arm64-device",
       "surface": "iOS SDK/XCFramework",
       "support_level": "Experimental",
-      "evidence": ["docs/phase-3/evidence/P3-03-IOS/ios-device-probe.log"],
+      "evidence": [
+        "docs/phase-3/evidence/P3-03-IOS/ios-device-probe.log"
+      ],
       "notes": "No physical device/signing; real-device E2E NOT verified."
     },
     {
       "platform": "harmonyos-ohos-arm64",
       "surface": "Platform spike only",
       "support_level": "Experimental",
-      "evidence": ["docs/phase-3/evidence/P3-05-PLATFORM-SPIKES/harmony-capability-report.md"],
+      "evidence": [
+        "docs/phase-3/evidence/P3-05-PLATFORM-SPIKES/harmony-capability-report.md"
+      ],
       "notes": "Cross-compile/build-only verification; no HAP/real device E2E, not part of V0.1 release support."
     },
     {
       "platform": "web-chromium/safari/firefox/wasm",
       "surface": "TypeScript SDK browser",
       "support_level": "Experimental",
-      "evidence": ["docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/typescript-runtime-capability-matrix.json"],
+      "evidence": [
+        "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/typescript-runtime-capability-matrix.json"
+      ],
       "notes": "Chromium Node/browser smoke PASS; Safari/Firefox/WASM local VCS/OPFS/IndexedDB and cross-origin SSE not verified/deferred."
     }
   ]

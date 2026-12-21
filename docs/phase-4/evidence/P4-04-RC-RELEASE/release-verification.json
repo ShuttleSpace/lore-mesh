@@ -8,8 +8,10 @@
     },
     {
       "check": "signature_status",
-      "value": "NOT_CONFIGURED",
-      "blocks_release": true
+      "value": "DEFERRED_APPROVED_INTERNAL_RC",
+      "blocks_public_release": true,
+      "approved_internal_rc_deferral": true,
+      "approval_id": "SA-4-01"
     },
     {
       "check": "platform_matrix",
@@ -23,8 +25,8 @@
       "ok": true
     }
   ],
-  "errors": [
-    "artifact signing not configured"
-  ],
-  "release_allowed": false
+  "errors": [],
+  "release_scope": "unsigned-internal-rc",
+  "release_allowed": true,
+  "public_release_allowed": false
 }

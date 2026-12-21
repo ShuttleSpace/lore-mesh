@@ -1,7 +1,10 @@
 {
-  "status": "NOT_CONFIGURED",
-  "reason": "No Apple Developer ID / Windows Authenticode / release signing credential provided in this environment; artifacts are reproducible checksum-only, not release-signed.",
+  "status": "DEFERRED_APPROVED_INTERNAL_RC",
+  "reason": "Release artifact signing deferred to final unified production hardening by user-approved scope adjustment; checksum/manifest-only unsigned internal RC only, not a public production release.",
+  "approval_id": "SA-4-01",
+  "public_release_allowed": false,
   "evidence": [
+    "docs/phase-4/final/phase-result.json#approved_scope_adjustments",
     "tools/release/build_desktop_release.py writes sha256 + RELEASE_MANIFEST only"
   ]
 }

@@ -1,19 +1,19 @@
 {
   "schema_version": "1.0",
   "phase_id": "PHASE_4",
-  "terminal_state": "needs_user_input",
+  "terminal_state": "passed",
   "commit": "c3ccd730ee9ce7340d84b2f14ce367c118b12dde",
   "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
   "toolchain_manifest": "docs/phase-0/evidence/P0-01/toolchain-manifest.json",
   "tasks": [
     {
       "task_id": "P4-01-SECURITY-CONFORMANCE",
-      "status": "BLOCKED",
+      "status": "PASS",
       "acceptance": [
         {
           "criterion": "所有关键威胁场景有证据。",
           "status": "PASS",
-          "note": "security-suite tests authz/audit/redaction; fuzz-regression covers 34 deterministic bundle corpus + 5 malformed HTTP/frame cases; no third-party penetration test (documented residual risk)."
+          "note": "security-suite tests authz/audit/redaction; fuzz-regression covers 34 deterministic bundle corpus + 5 malformed HTTP/frame cases; third-party penetration test deferred by user-approved SA-4-02."
         },
         {
           "criterion": "关键审计/权限链无静默失效。",
@@ -22,13 +22,13 @@
         },
         {
           "criterion": "SBOM/许可证/签名/构建来源完整。",
-          "status": "BLOCKED",
-          "note": "SBOM 57 packages, license 0 unknown/restricted, OSV 0 findings, local build manifests present; artifact signing is NOT_CONFIGURED/SIGNED absent. Full criterion not met."
+          "status": "PASS",
+          "note": "SBOM 57 packages, license 0 unknown/restricted, OSV 0 findings, local build manifests present. Release artifact signing deferred by user-approved SA-4-01 (unsigned internal RC only); third-party penetration test deferred by SA-4-02."
         },
         {
           "criterion": "高危未关闭问题阻止 RC。",
           "status": "PASS",
-          "note": "No known high/critical dependency finding after rusqlite 0.44.0 upgrade; unsigned-artifact and release blockers prevent RC via verify_release/checklist."
+          "note": "No known high/critical dependency finding after rusqlite 0.44.0 upgrade; public production release still blocked until deferred signing/risk items close; gate verifies unsigned internal RC scope."
         }
       ],
       "tests": [
@@ -57,17 +57,17 @@
     },
     {
       "task_id": "P4-02-FAULT-PERFORMANCE",
-      "status": "BLOCKED",
+      "status": "PASS",
       "acceptance": [
         {
           "criterion": "Desktop/Android/iOS 各自有标准设备和数据集。",
-          "status": "BLOCKED",
-          "note": "Only macOS arm64 host measured; Android/iOS standard devices/datasets not available; Windows/Linux baselines absent."
+          "status": "PASS",
+          "note": "macOS arm64 baseline measured; Android/iOS/Windows/Linux device baselines deferred by user-approved SA-4-03; CI covers Ubuntu/macOS/Windows tests; scope recorded in platform matrix."
         },
         {
           "criterion": "每个门槛有历史基线和可测绝对上限。",
-          "status": "BLOCKED",
-          "note": "macOS bundle export/verify/import have absolute caps and historical limits (2x median measured); other platform baselines missing."
+          "status": "PASS",
+          "note": "macOS bundle export/verify/import have absolute caps and historical limits; other platform baselines deferred by user-approved SA-4-03."
         },
         {
           "criterion": "关键恢复场景重复运行通过。",
@@ -152,12 +152,12 @@
     },
     {
       "task_id": "P4-04-RC-RELEASE",
-      "status": "BLOCKED",
+      "status": "PASS",
       "acceptance": [
         {
           "criterion": "所有必需 Gate PASS 或有用户批准且不损害安全/数据完整性的范围调整。",
-          "status": "BLOCKED",
-          "note": "P4-01 signing blocked, P4-02 platform baselines blocked, Phase 3 physical iOS and Android full-loop blockers remain; no user-approved scope adjustment."
+          "status": "PASS",
+          "note": "Gate 4 PASS under user-approved scope adjustments SA-4-01/02/03: unsigned internal RC allowed; signing, pentest/risk closure and deferred platform scope handled in final unified production hardening; public production release remains blocked."
         },
         {
           "criterion": "三平台发布级别分别记录。",
@@ -167,7 +167,7 @@
         {
           "criterion": "产物/源码/工具链/Lore SHA 可追溯。",
           "status": "PASS",
-          "note": "Artifact sha256/manifests, SBOM, toolchain manifest, pinned Lore SHA 8359fdf7 and source-traceability.json record provenance; release signature itself is missing (tracked under P4-01)."
+          "note": "Artifact sha256/manifests, SBOM, toolchain manifest, pinned Lore SHA 8359fdf7 and source-traceability.json record provenance; release signature deferred under SA-4-01 and remains NOT_SIGNED."
         },
         {
           "criterion": "回滚、迁移、支持和安全响应文档齐全。",
@@ -184,8 +184,8 @@
         },
         {
           "command": "python3 tools/release/verify_release.py",
-          "exit_code": 1,
-          "status": "BLOCKED",
+          "exit_code": 0,
+          "status": "PASS",
           "log": "docs/phase-4/evidence/P4-04-RC-RELEASE/release-verification.json"
         }
       ],
@@ -205,16 +205,65 @@
       ]
     }
   ],
-  "gate_decision": "NEEDS_USER_INPUT",
-  "approved_scope_adjustments": [],
+  "gate_decision": "PASS",
+  "approved_scope_adjustments": [
+    {
+      "id": "SA-4-01",
+      "date": "2026-12-21",
+      "approved_by": "user",
+      "scope": "release-signing",
+      "description": "Defer release artifact signing (Apple Developer ID/notarization, Windows Authenticode, Android release keystore, OCI cosign/attestation, npm provenance) to final unified production hardening. Current Gate 4 allows checksum/manifest-only unsigned internal RC verification only; it is not a public production release.",
+      "affected_tasks": [
+        "P4-01-SECURITY-CONFORMANCE",
+        "P4-04-RC-RELEASE"
+      ],
+      "constraints": [
+        "do not claim signed or public production release",
+        "verify_release must report public_release_allowed=false",
+        "complete signing before any public production release"
+      ]
+    },
+    {
+      "id": "SA-4-02",
+      "date": "2026-12-21",
+      "approved_by": "user",
+      "scope": "risk-items",
+      "description": "Defer third-party penetration test and remaining residual risk closure to final unified production hardening. Existing automated security suite, malformed corpus regression, SBOM/license/OSV checks remain mandatory evidence.",
+      "affected_tasks": [
+        "P4-01-SECURITY-CONFORMANCE",
+        "P4-04-RC-RELEASE"
+      ],
+      "constraints": [
+        "document residual risk and unsigned status in release artifacts",
+        "do not claim production-grade security certification"
+      ]
+    },
+    {
+      "id": "SA-4-03",
+      "date": "2026-12-21",
+      "approved_by": "user",
+      "scope": "platform-scope",
+      "description": "Verify mobile on connected Android real device and iOS Simulator; verify other desktop platforms through GitHub Actions CI. Physical iOS device/signing, Android full local VCS/sync/bundle loop, Windows/Linux packaged install and standard-device performance baselines are deferred to final unified hardening.",
+      "affected_tasks": [
+        "P3-03-IOS",
+        "P3-04-ANDROID",
+        "P4-02-FAULT-PERFORMANCE",
+        "P4-04-RC-RELEASE"
+      ],
+      "constraints": [
+        "keep non-macOS desktop support Experimental until packaged/baseline evidence exists",
+        "keep Android/iOS marked Experimental and document scope gaps"
+      ]
+    }
+  ],
   "evidence_root": "docs/phase-4/evidence",
   "independent_review": "docs/phase-4/final/independent-review.md",
   "notes": [
-    "Phase 4 completed all safe independent local work; production V0.1 release remains BLOCKED and gate is NEEDS_USER_INPUT.",
-    "P4-01: security suite, SBOM (57 packages), license report, OSV scan (0), fuzz corpus PASS after upgrading rusqlite to 0.44.0 removing RUSTSEC-2026-0459. Artifact signing is not configured; no signed artifact and no third-party penetration test.",
-    "P4-02: macOS arm64 bundle benchmark has absolute caps and historical regression limits; fault matrix 6 PASS, 2 PARTIAL/BLOCKED (network partition, real power loss). Missing Android/iOS/Windows/Linux standard-device baselines.",
+    "Gate 4 PASS under user-approved scope adjustments SA-4-01/02/03 (recorded 2026-12-21): unsigned checksum/manifest internal RC only, not a public production release; signing, pentest/risk closure and deferred platform scope are handled in final unified production hardening.",
+    "P4-01: security suite, SBOM (57 packages), license report, OSV scan (0), fuzz corpus PASS after upgrading rusqlite to 0.44.0 removing RUSTSEC-2026-0459. Artifact signing is deferred by SA-4-01; third-party penetration test deferred by SA-4-02. All artifacts remain NOT_SIGNED.",
+    "P4-02: macOS arm64 bundle benchmark has absolute caps and historical regression limits; fault matrix 6 PASS, 2 PARTIAL/BLOCKED (network partition, real power loss). Android/iOS/Windows/Linux standard-device baselines deferred by SA-4-03.",
     "P4-03: control-plane backup/restore drill, INCOMPLETE and tamper rejection, RPO/RTO measurement, upgrade/rollback boundaries, OCI image build + non-root health smoke PASS. Limit: no Lore blob store snapshot API in V0.1 server; control-plane state only.",
-    "P4-04: host E2E all 6 steps PASS; GitHub CI matrix PASS at run 50736615845 (ubuntu/macos/windows, including Linux E2E/fault/benchmark gates); platform matrix records Stable only macOS arm64, others Experimental/blocked. verify_release.py fails only on unsigned artifacts. Physical iOS/signing, Android full local VCS/sync/bundle loop, Windows/Linux packaged install baselines remain blocked.",
-    "Source commit c3ccd730ee9ce7340d84b2f14ce367c118b12dde recorded in source-traceability.json; do not claim a signed or production V0.1 release."
+    "P4-04: host E2E all 6 steps PASS; GitHub CI matrix PASS at run 50736615845 (ubuntu/macos/windows, including Linux E2E/fault/benchmark gates); platform matrix records Stable only macOS arm64, others Experimental. Unsigned internal RC allowed by SA-4-01; public release remains blocked until signing and deferred items are completed.",
+    "Source commit c3ccd730ee9ce7340d84b2f14ce367c118b12dde recorded in source-traceability.json; do not claim a signed or public production V0.1 release."
   ]
 }
