@@ -3,7 +3,7 @@
 ## Scope
 
 Single-node control-plane server. No HA, no multi-node consensus, no zero-data-loss claim.
-The server state directory contains `state.json`, `audit.jsonl`, and `admin.token`.
+The server state directory contains `state.db` (SQLite control state; schema v3), `audit.jsonl`, and `admin.token`. Legacy `state.json` is imported once and removed; a directory containing both `state.json` and `state.db` fails startup closed.
 Repository blobs/objects are not stored by this V0.1 server build; include them in backup only when a repository storage backend exists.
 
 ## Doctor

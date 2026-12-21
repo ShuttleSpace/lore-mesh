@@ -50,7 +50,7 @@
         "properties": {
           "path": {
             "enum": [
-              "state.json",
+              "state.db",
               "audit.jsonl",
               "admin.token",
               "audit-signing.key",

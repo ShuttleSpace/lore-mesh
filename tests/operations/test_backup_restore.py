@@ -111,7 +111,7 @@ def main():
     assert not (tmp / 'should-not-exist').exists()
     # Tampering with a COMPLETE snapshot after the fact must fail checksum verification.
     tampered = tmp / 'tampered'; shutil.copytree(snap1, tampered)
-    with open(tampered / 'state.json', 'a') as f: f.write(' ')
+    with open(tampered / 'state.db', 'ab') as f: f.write(b' ')
     p = run([str(SERVER), 'restore', '--snapshot', str(tampered), '--target', str(tmp / 'tampered-target')], check=False)
     assert p.returncode != 0, p.stdout
     print('PASS inconsistent/tampered snapshots rejected; INCOMPLETE manifest recorded')

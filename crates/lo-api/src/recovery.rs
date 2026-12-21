@@ -25,6 +25,11 @@ pub fn map_store_error(err: StoreError) -> ApiError {
             ApiError::new("STATE_DATABASE", ErrorCategory::Unavailable, e.to_string())
         }
         StoreError::Json(m) => ApiError::new("STATE_JSON", ErrorCategory::Internal, m),
+        StoreError::RevisionConflict { expected, actual } => ApiError::new(
+            "STATE_REVISION_CONFLICT",
+            ErrorCategory::Conflict,
+            format!("expected revision {expected}, actual {actual}"),
+        ),
     }
 }
 

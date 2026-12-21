@@ -1,4 +1,4 @@
-//! SQLite control-state store: schema v2, migrations/backup, append-only
+//! SQLite control-state store: schema v3, migrations/backup, append-only
 //! events, durable task state and operation_id + request_hash idempotency.
 //! Lore owns VCS data.
 
@@ -10,12 +10,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 pub const SCHEMA_V1_SQL: &str = include_str!("../schema/v1.sql");
 pub const SCHEMA_V2_SQL: &str = include_str!("../schema/v2.sql");
+pub const SCHEMA_V3_SQL: &str = include_str!("../schema/v3.sql");
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -24,6 +25,7 @@ pub enum StoreError {
     Integrity(String),
     Json(String),
     LockBusy(String),
+    RevisionConflict { expected: u64, actual: u64 },
 }
 
 impl fmt::Display for StoreError {
@@ -34,6 +36,10 @@ impl fmt::Display for StoreError {
             StoreError::Integrity(m) => write!(f, "integrity: {m}"),
             StoreError::Json(m) => write!(f, "json: {m}"),
             StoreError::LockBusy(m) => write!(f, "lock busy: {m}"),
+            StoreError::RevisionConflict { expected, actual } => write!(
+                f,
+                "control-state revision conflict: expected {expected}, actual {actual}"
+            ),
         }
     }
 }
@@ -197,6 +203,9 @@ impl Store {
         if from_version < 2 {
             self.apply_v2_transaction()?;
         }
+        if from_version < 3 {
+            self.apply_v3_transaction()?;
+        }
         let integrity_ok = self.integrity_check()?;
         if !integrity_ok {
             return Err(StoreError::Integrity(
@@ -231,6 +240,18 @@ impl Store {
             params![now(), "durable tasks schema v2"],
         )?;
         tx.execute_batch("PRAGMA user_version = 2;")?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn apply_v3_transaction(&mut self) -> Result<(), StoreError> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(SCHEMA_V3_SQL)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO schema_migrations(version, applied_at, description) VALUES (3, ?1, ?2)",
+            params![now(), "server control-state schema v3"],
+        )?;
+        tx.execute_batch("PRAGMA user_version = 3;")?;
         tx.commit()?;
         Ok(())
     }
@@ -346,9 +367,9 @@ impl Store {
     }
 
     pub fn task_events(&self, task_id: &str) -> Result<Vec<String>, StoreError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT state FROM task_events WHERE task_id = ?1 ORDER BY sequence ASC",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT state FROM task_events WHERE task_id = ?1 ORDER BY sequence ASC")?;
         let rows = stmt
             .query_map(params![task_id], |row| row.get(0))?
             .collect::<Result<Vec<String>, _>>()?;
@@ -538,6 +559,85 @@ impl Store {
             .optional()?)
     }
 
+    /// Single authoritative server control state: row id=1, monotonic revision.
+    pub fn load_control_state(&self) -> Result<Option<(u64, String)>, StoreError> {
+        let row: Option<(i64, String)> = self
+            .conn
+            .query_row(
+                "SELECT revision, state_json FROM control_state WHERE id=1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(row.map(|(r, j)| (r.max(0) as u64, j)))
+    }
+
+    /// Compare-and-swap save: callers must present the last observed revision.
+    pub fn save_control_state(
+        &mut self,
+        expected_revision: u64,
+        state_json: &str,
+    ) -> Result<u64, StoreError> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current: Option<i64> = tx
+            .query_row("SELECT revision FROM control_state WHERE id=1", [], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        let next = match current {
+            None => {
+                if expected_revision != 0 {
+                    return Err(StoreError::RevisionConflict {
+                        expected: expected_revision,
+                        actual: 0,
+                    });
+                }
+                tx.execute(
+                    "INSERT INTO control_state(id, revision, state_json, updated_at) VALUES (1, 1, ?1, ?2)",
+                    params![state_json, now()],
+                )?;
+                1
+            }
+            Some(actual) => {
+                let actual = actual as u64;
+                if actual != expected_revision {
+                    return Err(StoreError::RevisionConflict {
+                        expected: expected_revision,
+                        actual,
+                    });
+                }
+                let changed = tx.execute(
+                    "UPDATE control_state SET revision=?1, state_json=?2, updated_at=?3 WHERE id=1 AND revision=?4",
+                    params![(actual + 1) as i64, state_json, now(), actual as i64],
+                )?;
+                if changed != 1 {
+                    return Err(StoreError::RevisionConflict {
+                        expected: expected_revision,
+                        actual,
+                    });
+                }
+                actual + 1
+            }
+        };
+        tx.commit()?;
+        Ok(next)
+    }
+
+    /// Consistent SQLite snapshot of the control database (WAL-safe).
+    pub fn backup_to(&self, dest: &Path) -> Result<(), StoreError> {
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if dest.exists() {
+            fs::remove_file(dest)?;
+        }
+        let dest_str = dest.to_string_lossy().to_string();
+        self.conn.execute("VACUUM INTO ?1", params![dest_str])?;
+        Ok(())
+    }
+
     pub fn mark_operation_completed(
         &mut self,
         operation_id: &str,
@@ -702,10 +802,7 @@ pub fn restore_database_from_backup(
 
 fn unique_restore_tmp(dst: &Path) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(1);
-    let name = dst
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("state");
+    let name = dst.file_name().and_then(|n| n.to_str()).unwrap_or("state");
     dst.with_file_name(format!(
         ".{name}.{}.{}.restore.tmp",
         std::process::id(),
@@ -836,18 +933,18 @@ mod tests {
         store.conn.execute_batch("CREATE TABLE legacy_data(id INTEGER PRIMARY KEY, v TEXT); INSERT INTO legacy_data(v) VALUES ('keep');").unwrap();
         let report = store.migrate_with_backup(Some(&backup)).unwrap();
         assert_eq!(report.from_version, 0);
-        assert_eq!(report.to_version, 2);
+        assert_eq!(report.to_version, 3);
         assert!(report.integrity_ok);
         assert!(backup.exists());
-        assert_eq!(store.schema_version().unwrap(), 2);
+        assert_eq!(store.schema_version().unwrap(), 3);
         let v: String = store
             .conn
             .query_row("SELECT v FROM legacy_data", [], |r| r.get(0))
             .unwrap();
         assert_eq!(v, "keep");
         let again = store.migrate_with_backup(Some(&backup)).unwrap();
-        assert_eq!(again.from_version, 2);
-        assert_eq!(again.to_version, 2);
+        assert_eq!(again.from_version, 3);
+        assert_eq!(again.to_version, 3);
     }
 
     #[test]
@@ -873,18 +970,15 @@ mod tests {
         drop(store);
         // Restore from a valid backup works.
         store2.restore_from_backup(&backup).unwrap();
-        assert_eq!(before, 2);
+        assert_eq!(before, 3);
         assert!(store2.integrity_check().unwrap());
     }
-
 
     #[test]
     fn tasks_persist_state_and_history() {
         let mut store = Store::open_in_memory().unwrap();
         store.migrate().unwrap();
-        store
-            .put_task("task-1", "CREATED", None, None)
-            .unwrap();
+        store.put_task("task-1", "CREATED", None, None).unwrap();
         store
             .put_task("task-1", "CREATED", Some("\"ok\""), Some("corr"))
             .unwrap();
@@ -893,7 +987,9 @@ mod tests {
         assert_eq!(rec.result_json.as_deref(), Some("\"ok\""));
         assert_eq!(rec.correlation_id.as_deref(), Some("corr"));
         assert_eq!(store.task_events("task-1").unwrap(), vec!["CREATED"]);
-        store.put_task("task-1", "RUNNING", None, Some("corr")).unwrap();
+        store
+            .put_task("task-1", "RUNNING", None, Some("corr"))
+            .unwrap();
         assert_eq!(
             store.task_events("task-1").unwrap(),
             vec!["CREATED", "RUNNING"]
@@ -901,7 +997,7 @@ mod tests {
     }
 
     #[test]
-    fn v1_database_migrates_to_v2_without_losing_data() {
+    fn v1_database_migrates_to_v3_without_losing_data() {
         let db = temp_path("v1-to-v2");
         {
             let conn = Connection::open(&db).unwrap();
@@ -916,9 +1012,12 @@ mod tests {
         let mut store = Store::open(&db).unwrap();
         let report = store.migrate().unwrap();
         assert_eq!(report.from_version, 1);
-        assert_eq!(report.to_version, 2);
-        assert_eq!(store.schema_version().unwrap(), 2);
-        assert_eq!(store.operation_status("op-v1").unwrap().unwrap().0, "COMPLETED");
+        assert_eq!(report.to_version, 3);
+        assert_eq!(store.schema_version().unwrap(), 3);
+        assert_eq!(
+            store.operation_status("op-v1").unwrap().unwrap().0,
+            "COMPLETED"
+        );
         store.put_task("task-new", "CREATED", None, None).unwrap();
         assert!(store.get_task("task-new").unwrap().is_some());
     }
@@ -1003,6 +1102,37 @@ mod tests {
         let legacy = format!("[\"{}\"]", path);
         assert!(store.verify_backup_manifest(&legacy).is_err());
         assert!(parse_backup_manifest("not json").is_err());
-
+    }
+    #[test]
+    fn control_state_roundtrip_revision_conflict_and_backup() {
+        let dir = std::env::temp_dir().join(format!("lo-store-control-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("state.db");
+        let mut store = Store::open(&db).unwrap();
+        store.migrate().unwrap();
+        assert!(store.load_control_state().unwrap().is_none());
+        assert_eq!(store.save_control_state(0, "{\"v\":1}").unwrap(), 1);
+        assert_eq!(
+            store.load_control_state().unwrap(),
+            Some((1, "{\"v\":1}".into()))
+        );
+        assert!(matches!(
+            store.save_control_state(0, "{\"v\":2}"),
+            Err(StoreError::RevisionConflict {
+                expected: 0,
+                actual: 1
+            })
+        ));
+        assert_eq!(store.save_control_state(1, "{\"v\":2}").unwrap(), 2);
+        let backup = dir.join("backup.db");
+        store.backup_to(&backup).unwrap();
+        let restored = Store::open(&backup).unwrap();
+        assert_eq!(
+            restored.load_control_state().unwrap(),
+            Some((2, "{\"v\":2}".into()))
+        );
+        assert!(restored.integrity_check().unwrap());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

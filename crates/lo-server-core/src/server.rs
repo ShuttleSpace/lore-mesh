@@ -6,12 +6,29 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 pub const CONTRACT_VERSION: &str = "1.0.0";
+pub const CONTROL_DB_FILE: &str = "state.db";
+
+/// Consistent, WAL-safe snapshot of the server control-state database.
+pub fn backup_control_db(state_dir: &Path, dest: &Path) -> Result<(), String> {
+    let db_path = state_dir.join(CONTROL_DB_FILE);
+    if !db_path.is_file() {
+        return Err(format!(
+            "missing {CONTROL_DB_FILE} in {}",
+            state_dir.display()
+        ));
+    }
+    let store = lo_state_store::Store::open(&db_path)
+        .map_err(|e| format!("open control db for backup: {e}"))?;
+    store
+        .backup_to(dest)
+        .map_err(|e| format!("backup control db: {e}"))
+}
 pub const MAX_FRAME_PAYLOAD: usize = 1024 * 1024;
 const SSE_MAX_SECONDS: u64 = 30;
 
@@ -651,6 +668,8 @@ fn verify_audit_anchor(
 pub struct Server {
     pub config: ServerConfig,
     state: Arc<Mutex<WebState>>,
+    store: Arc<Mutex<lo_state_store::Store>>,
+    state_revision: Arc<AtomicU64>,
     admin_token: String,
     audit_key: SigningKey,
     active_connections: Arc<AtomicUsize>,
@@ -671,14 +690,47 @@ impl Server {
         config.validate()?;
         fs::create_dir_all(&config.state_dir).map_err(|e| format!("create state dir: {e}"))?;
         let state_path = config.state_dir.join("state.json");
+        let db_path = config.state_dir.join(CONTROL_DB_FILE);
         let audit_path = config.state_dir.join("audit.jsonl");
         let admin_path = config.state_dir.join("admin.token");
-        let state_exists = state_path.exists();
         private_dir(&config.state_dir)?;
-        let (mut st, fresh) = if state_exists {
-            let raw = fs::read_to_string(&state_path).map_err(|e| format!("read state: {e}"))?;
-            let v = json::parse(&raw)?;
-            (WebState::from_json(&v)?, false)
+        let mut store =
+            lo_state_store::Store::open(&db_path).map_err(|e| format!("open control db: {e}"))?;
+        let migration = store
+            .migrate()
+            .map_err(|e| format!("migrate control db: {e}"))?;
+        if !migration.integrity_ok {
+            return Err("control db integrity check failed".into());
+        }
+        private_file(&db_path)?;
+        for side in ["state.db-wal", "state.db-shm"] {
+            let p = config.state_dir.join(side);
+            if p.exists() {
+                private_file(&p)?;
+            }
+        }
+        let stored_state = store
+            .load_control_state()
+            .map_err(|e| format!("load control state: {e}"))?;
+        if stored_state.is_some() && state_path.exists() {
+            return Err(
+                "ambiguous control state: both state.db and legacy state.json exist; remove legacy state.json"
+                    .into(),
+            );
+        }
+        let legacy_state = if stored_state.is_none() && state_path.exists() {
+            Some(fs::read_to_string(&state_path).map_err(|e| format!("read legacy state: {e}"))?)
+        } else {
+            None
+        };
+        let state_exists = stored_state.is_some() || legacy_state.is_some();
+        let initial_revision = stored_state.as_ref().map(|(r, _)| *r).unwrap_or(0);
+        let mut st = if let Some((_, raw)) = &stored_state {
+            WebState::from_json(
+                &json::parse(raw).map_err(|e| format!("parse state db json: {e}"))?,
+            )?
+        } else if let Some(raw) = &legacy_state {
+            WebState::from_json(&json::parse(raw).map_err(|e| format!("parse legacy state: {e}"))?)?
         } else {
             let token = std::env::var("LO_ADMIN_TOKEN")
                 .ok()
@@ -708,12 +760,8 @@ impl Server {
                 .map_err(|e| format!("write admin token: {e}"))?;
             f.sync_all().map_err(|e| format!("sync admin token: {e}"))?;
             private_file(&admin_path)?;
-            (ws, true)
+            ws
         };
-        let _ = fresh;
-        if state_path.exists() {
-            private_file(&state_path)?;
-        }
         if audit_path.exists() {
             private_file(&audit_path)?;
         }
@@ -781,9 +829,25 @@ impl Server {
                 append_audit_anchor(anchor, &cp)?;
             }
         }
+        let state_revision = if stored_state.is_none() {
+            let rev = store
+                .save_control_state(0, &st.to_json().dump())
+                .map_err(|e| format!("persist initial control state: {e}"))?;
+            if legacy_state.is_some() {
+                fs::remove_file(&state_path)
+                    .map_err(|e| format!("remove migrated legacy state.json: {e}"))?;
+                let _ = fs::remove_file(config.state_dir.join("state.json.tmp"));
+                sync_dir(&config.state_dir).map_err(|e| format!("sync state dir: {e}"))?;
+            }
+            rev
+        } else {
+            initial_revision
+        };
         Ok(Self {
             config,
             state: Arc::new(Mutex::new(st)),
+            store: Arc::new(Mutex::new(store)),
+            state_revision: Arc::new(AtomicU64::new(state_revision)),
             admin_token,
             audit_key,
             active_connections: Arc::new(AtomicUsize::new(0)),
@@ -794,28 +858,24 @@ impl Server {
     }
 
     fn persist(&self, st: &WebState) -> Result<(), String> {
-        let path = self.config.state_dir.join("state.json");
-        let tmp = self.config.state_dir.join("state.json.tmp");
-        let bytes = st.to_json().dump();
-        let mut opts = OpenOptions::new();
-        opts.create(true).truncate(true).write(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
+        let json = st.to_json().dump();
+        let expected = self.state_revision.load(Ordering::SeqCst);
+        let mut store = self
+            .store
+            .lock()
+            .map_err(|_| "control db lock poisoned".to_string())?;
+        let next = store
+            .save_control_state(expected, &json)
+            .map_err(|e| format!("persist control state: {e}"))?;
+        self.state_revision.store(next, Ordering::SeqCst);
+        drop(store);
+        private_file(&self.config.state_dir.join(CONTROL_DB_FILE))?;
+        for side in ["state.db-wal", "state.db-shm"] {
+            let p = self.config.state_dir.join(side);
+            if p.exists() {
+                private_file(&p)?;
+            }
         }
-        let mut f = opts.open(&tmp).map_err(|e| format!("write state: {e}"))?;
-        private_file(&tmp)?;
-        f.write_all(bytes.as_bytes())
-            .map_err(|e| format!("write state: {e}"))?;
-        f.sync_all().map_err(|e| format!("sync state: {e}"))?;
-        drop(f);
-        #[cfg(windows)]
-        if path.exists() {
-            let _ = fs::remove_file(&path);
-        }
-        fs::rename(&tmp, &path).map_err(|e| format!("commit state: {e}"))?;
-        sync_dir(&self.config.state_dir).map_err(|e| format!("sync state dir: {e}"))?;
         Ok(())
     }
     fn append_audit(

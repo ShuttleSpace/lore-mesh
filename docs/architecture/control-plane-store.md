@@ -1,0 +1,15 @@
+# Control-plane state store
+
+Lo Server keeps its mutable control-plane state in one SQLite database (`state.db`) managed by `lo-state-store` (schema v3). This is the single authority for identities, tokens, devices, organizations, teams, repositories, policies, approvals, branch head metadata, capabilities, transfer sessions, and server events.
+
+## Rules
+
+- Every control-plane mutation is persisted through `Store::save_control_state(expected_revision, json)` in a SQLite transaction with a compare-and-swap revision. A stale writer fails with `RevisionConflict` instead of overwriting newer state.
+- Legacy `state.json` is imported once into the SQLite control state, then removed. If both `state.db` and `state.json` exist, startup fails closed instead of choosing an authority.
+- `lo-server snapshot` uses SQLite `VACUUM INTO` through `backup_control_db` to create a consistent database copy; the audit ledger (`audit.jsonl`), `admin.token`, audit signing key and checkpoint are snapshotted alongside it with checksums.
+- The audit ledger and its signed checkpoints remain a separate append-only file ledger by design (see P1-07); it is not a second control-state model.
+- Lo does not copy Lore repository objects, fragments, or blobs into this database. `WebState.refs` holds only control-plane branch metadata for authorization/publish bookkeeping; Lore remains authoritative for repository content and VCS operations.
+
+## Lore operation boundary
+
+Lore mutations must remain outside the control-state transaction. A future Lore data-plane operation is recorded in the control state as an intent with an idempotency key, expected control revision, operation id, target repository/branch, and requested action; the Lore adapter performs the operation and records an observed result; recovery reconciles an `OUTCOME_UNKNOWN` intent by probing Lore state before retrying. This V0.1 server has not yet wired the Lore data plane (tracked as P0-01), so this document fixes the boundary and does not claim those operations are implemented.

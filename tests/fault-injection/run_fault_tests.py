@@ -287,14 +287,14 @@ def main():
             time.sleep(0.025)
             stop(ps, signal.SIGKILL)
             for t in ws: t.join(timeout=6)
-            (st_dir / 'state.json.tmp').write_text('{"partial":')
+            (st_dir / 'state.db.tmp').write_text('{"partial":')
             cp2 = free_port(); ps2 = start_server(st_dir, cp2)
             st_a, audit_a = http('GET', f'http://127.0.0.1:{cp2}/v1/audit/verify', cadmin)
             st_r, repos_a = http('GET', f'http://127.0.0.1:{cp2}/v1/repositories', cadmin)
             assert st_a == 200 and audit_a.get('valid') is True, (st_a, audit_a)
             assert st_r == 200, (st_r, repos_a)
             stop(ps2)
-        row('unclean-crash-active-writes', 'server accepting concurrent control-plane writes', 'SIGKILL during active writes, leave truncated state.json.tmp, restart same state dir',
+        row('unclean-crash-active-writes', 'server accepting concurrent control-plane writes', 'SIGKILL during active writes, leave truncated orphan state.db.tmp, restart same state dir',
             'state/audit remain parseable and valid; orphan temp file ignored; server serves repositories',
             '3/3 repeats restarted healthy, audit chain valid, repositories readable; fsync+atomic rename enabled', 'PASS', 3)
 

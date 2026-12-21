@@ -21,7 +21,7 @@ Reviewed `docs/phase-4/final/phase-result.json` against raw evidence directories
 
 ### P4-03 Backup, restore, upgrade and operations
 - PASS for documented control-plane scope: isolated restore drill verifies token, repository, ref and `/v1/audit/verify`; `INCOMPLETE` snapshot is refused; tampered checksum/size is refused; RPO/RTO measured locally; upgrade/rollback boundary documented; OCI image built and `/health` smoke PASS.
-- LIMIT: V0.1 server stores control-plane `state.json`/`audit.jsonl`/`admin.token`, not Lore repository blobs; no official Lore Store snapshot API is present. No zero-data-loss claim; full Lore + SQLite snapshot remains a documented gap.
+- LIMIT: V0.1 server stores control-plane `state.db`/`audit.jsonl`/`admin.token`, not Lore repository blobs; no official Lore Store snapshot API is present. No zero-data-loss claim; full Lore + SQLite snapshot remains a documented gap.
 
 ### P4-04 RC release
 - PASS: platform promotion matrix is conservative (only macOS arm64 Stable; Windows/Linux CI-tested Experimental; Android/iOS/Harmony/web experimental or blocked); rollback/migration/support/security-response docs exist; host E2E PASS; release checklist and independent release review exist; traceability records artifact/SBOM/toolchain/Lore SHA.
@@ -48,5 +48,5 @@ Gate 4 is **PASS under user-approved scope adjustments SA-4-01/02/03**, recorded
 ## Post-gate gap closure (2026-12-21)
 
 - P4-02 network partition is now executed: a TCP proxy cuts a transfer frame mid-body and resets both sockets; no partial object is visible, complete returns 409, retry is idempotent, final state REGISTERED, audit valid. Fault matrix is now 8 PASS, 1 PARTIAL.
-- P4-02 active-write crash simulation now runs SIGKILL while concurrent control-plane writes are in flight, leaves an orphan truncated `state.json.tmp`, restarts and verifies valid audit/state 3/3 times; server persistence now fsyncs state file + parent directory. Actual hardware power loss remains PARTIAL/unverified.
+- P4-02 active-write crash simulation now runs SIGKILL while concurrent control-plane writes are in flight, leaves an orphan truncated `state.db.tmp`, restarts and verifies valid audit/state 3/3 times; server persistence now fsyncs state file + parent directory. Actual hardware power loss remains PARTIAL/unverified.
 - P4-03 manifest now records scope components (`control-plane COMPLETE`, `repository-blobs NOT_INCLUDED` with reason) and isolated restore drill additionally verifies a post-restore publish. Lore blob-store snapshot remains a documented gap because no official snapshot API exists and private Store copying is forbidden.

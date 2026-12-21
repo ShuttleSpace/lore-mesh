@@ -861,6 +861,67 @@ fn sse_replay_live_and_last_event_id() {
 }
 
 #[test]
+fn legacy_state_json_migrates_to_sqlite_single_authority() {
+    let dir = tmpdir("legacy-source");
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let srv1 = Arc::new(Server::new(cfg.clone()).unwrap());
+    let admin = srv1.admin_token().to_string();
+    let listener = srv1.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv1);
+    thread::spawn(move || s.serve(listener));
+    let t = TestServer {
+        srv: Arc::clone(&srv1),
+        addr,
+        dir: dir.clone(),
+        admin: admin.clone(),
+    };
+    let (_id, tok) = create_identity(&t, "idp", "legacy-user", vec!["repo:create"]);
+    let repo = create_repo(&t, &tok, "legacy-repo");
+    let raw = {
+        let store = lo_state_store::Store::open(dir.join("state.db")).unwrap();
+        store.load_control_state().unwrap().unwrap().1
+    };
+    // Build a clean legacy deployment directory with only state.json + audit files.
+    let legacy_dir = tmpdir("legacy-only");
+    for name in [
+        "audit.jsonl",
+        "admin.token",
+        "audit-signing.key",
+        "audit-checkpoint.json",
+    ] {
+        if dir.join(name).is_file() {
+            std::fs::copy(dir.join(name), legacy_dir.join(name)).unwrap();
+        }
+    }
+    std::fs::write(legacy_dir.join("state.json"), raw).unwrap();
+    assert!(!legacy_dir.join("state.db").exists());
+    let cfg2 = ServerConfig::loopback("127.0.0.1:0", legacy_dir.clone());
+    let srv2 = Arc::new(Server::new(cfg2.clone()).unwrap());
+    assert_eq!(srv2.admin_token(), admin);
+    assert!(
+        !legacy_dir.join("state.json").exists(),
+        "legacy state.json must be removed after migration"
+    );
+    assert!(legacy_dir.join("state.db").exists());
+    let listener2 = srv2.bind().unwrap();
+    let addr2 = listener2.local_addr().unwrap();
+    let s2 = Arc::clone(&srv2);
+    thread::spawn(move || s2.serve(listener2));
+    let (st, repo_out) = call(
+        addr2,
+        "GET",
+        &format!("/v1/repositories/{repo}"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", repo_out.dump());
+    // Ambiguous dual authority must fail closed.
+    std::fs::write(legacy_dir.join("state.json"), "{}").unwrap();
+    assert!(Server::new(cfg2).is_err());
+}
+
+#[test]
 fn persistence_restart_revocation_and_audit_tamper_detection() {
     let dir = tmpdir("persist");
     let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
@@ -878,14 +939,14 @@ fn persistence_restart_revocation_and_audit_tamper_detection() {
     };
     let (_id, tok) = create_identity(&t1, "idp", "persist-user", vec!["repo:create"]);
     let repo = create_repo(&t1, &tok, "persisted");
-    let state_raw = std::fs::read_to_string(dir.join("state.json")).unwrap();
-    assert!(!state_raw.contains("\"secret\""));
+    let state_raw = std::fs::read(dir.join("state.db")).unwrap();
+    assert!(!state_raw.windows(10).any(|w| w == b"\"secret\":\""));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&dir), 0o700);
-        assert_eq!(mode(&dir.join("state.json")), 0o600);
+        assert_eq!(mode(&dir.join("state.db")), 0o600);
         assert_eq!(mode(&dir.join("admin.token")), 0o600);
     }
     let (st, audit1) = call(addr, "GET", "/v1/audit/verify", Some(&admin), &Json::Null);

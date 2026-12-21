@@ -9,7 +9,7 @@
 
 1. Created server state with admin token, identity `alice`, repository `dr-repo`, and ref `main -> rev-dr-1` through the public control-plane API.
 2. Stopped the server (quiesced snapshot), ran `lo-server snapshot --state-dir ... --out ...`.
-   - Manifest `schema_version=1.0`, three files (`state.json`, `audit.jsonl`, `admin.token`), SHA-256 + byte size each, `consistency=COMPLETE`.
+   - Manifest `schema_version=1.0`, three files (`state.db`, `audit.jsonl`, `admin.token`), SHA-256 + byte size each, `consistency=COMPLETE`.
    - Components: `control-plane COMPLETE`; `repository-blobs NOT_INCLUDED` with reason (no official Lore blob-store snapshot API; private Lore Store copying is forbidden).
    - `lo-server verify` accepted the snapshot and validated the audit hash chain.
 3. Corrupted a copy of the source audit ledger and took a snapshot:
@@ -25,6 +25,6 @@
 ## PASS / Limits
 
 - PASS: isolated restore, checksum verification, component scope manifest, inconsistent snapshot flagged `INCOMPLETE`, audit chain verification, repo/ref/permission usability and post-restore publish.
-- LIMIT: this repository's `lo-server` stores control-plane state (`state.json`, `audit.jsonl`, `admin.token`) and does not yet store Lore repository blobs/objects; a full Lore Store snapshot API is not present in V0.1. The snapshot covers the control plane only and manifest marks `repository-blobs: NOT_INCLUDED`; it must not be represented as a full Lore backup.
+- LIMIT: this repository's `lo-server` stores control-plane state (`state.db`, `audit.jsonl`, `admin.token`) and does not yet store Lore repository blobs/objects; a full Lore Store snapshot API is not present in V0.1. The snapshot covers the control plane only and manifest marks `repository-blobs: NOT_INCLUDED`; it must not be represented as a full Lore backup.
 - LIMIT: no OCI image was built in this environment and no production-like dataset was present; RPO/RTO measurement is local single-host only.
 - RPO/RTO measured values: see `rpo-rto-measurement.json`.

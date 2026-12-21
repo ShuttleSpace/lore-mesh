@@ -1,7 +1,7 @@
 use lo_server_core::{Json, Server, ServerConfig};
 
 const SNAPSHOT_FILES: [&str; 5] = [
-    "state.json",
+    "state.db",
     "audit.jsonl",
     "admin.token",
     "audit-signing.key",
@@ -37,7 +37,7 @@ fn sha256_hex(path: &Path) -> Result<(String, u64), String> {
 }
 
 fn validate_state_dir(dir: &Path) -> Result<(), String> {
-    for name in ["state.json", "audit.jsonl", "admin.token"] {
+    for name in ["state.db", "audit.jsonl", "admin.token"] {
         if !dir.join(name).is_file() {
             return Err(format!("missing {name} in {}", dir.display()));
         }
@@ -190,7 +190,7 @@ fn verify_backup(snapshot: &Path) -> Result<Json, String> {
         return Err(format!("control-plane component is {control}"));
     }
     let files = manifest.get_arr("files").ok_or("manifest missing files")?;
-    for name in ["state.json", "audit.jsonl", "admin.token"] {
+    for name in ["state.db", "audit.jsonl", "admin.token"] {
         if !files.iter().any(|f| f.get_str("path") == Some(name)) {
             return Err(format!("manifest missing {name}"));
         }
@@ -238,6 +238,12 @@ fn cmd_snapshot(state_dir: &Path, out: &Path) -> Result<String, String> {
     }
     fs::create_dir_all(out).map_err(|e| format!("create snapshot dir: {e}"))?;
     for name in SNAPSHOT_FILES {
+        if name == "state.db" {
+            let dest = out.join(name);
+            lo_server_core::backup_control_db(state_dir, &dest)?;
+            sync_file(&dest).map_err(|e| format!("sync {}: {e}", dest.display()))?;
+            continue;
+        }
         let src = state_dir.join(name);
         if src.is_file() {
             copy_file(&src, &out.join(name))?;

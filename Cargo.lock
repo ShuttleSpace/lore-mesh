@@ -470,6 +470,7 @@ dependencies = [
  "ed25519-dalek",
  "getrandom",
  "lo-domain",
+ "lo-state-store",
  "sha2",
 ]
 
