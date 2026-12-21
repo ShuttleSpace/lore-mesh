@@ -241,6 +241,7 @@ mod tests {
         let h = hash_request(b"before-disk-full");
         store.begin_operation("op-ok", &h).unwrap();
         store.complete_operation("op-ok", "{\"ok\":true}").unwrap();
+        drop(store);
         let backup = dir.join("backup.sqlite");
         std::fs::copy(&db, &backup).unwrap();
         // Simulate interrupted/failed write recovery: live DB damaged, restore backup.
