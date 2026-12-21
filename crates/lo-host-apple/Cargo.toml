@@ -1,0 +1,7 @@
+[package]
+name = "lo-host-apple"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lo-host = { path = "../lo-host" }

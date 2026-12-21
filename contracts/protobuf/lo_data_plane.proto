@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package lo.data.v1;
+
+// Version 1 data-plane contracts. Unknown optional fields may be ignored;
+// unknown required semantics or major version mismatch must be rejected.
+message FragmentHeader {
+  string fragment_id = 1;
+  uint32 format_version = 2;
+  uint64 payload_size = 3;
+  string content_hash = 4;
+  optional string compression = 5;
+}
+
+message FragmentChunk {
+  string fragment_id = 1;
+  uint64 offset = 2;
+  bytes data = 3;
+  bool final_chunk = 4;
+}
+
+message Link {
+  string link_id = 1;
+  string source_revision = 2;
+  string target_revision = 3;
+  uint32 link_kind = 4;
+  optional string target_path = 5;
+}
+
+message Revision {
+  string revision_id = 1;
+  string repository_id = 2;
+  string parent_revision_id = 3;
+  repeated string fragment_ids = 4;
+  optional string message = 5;
+}
+
+message BundleManifest {
+  string bundle_id = 1;
+  uint32 format_version = 2;
+  repeated FragmentHeader fragments = 3;
+  repeated Link links = 4;
+  repeated Revision revisions = 5;
+  bool requires_clone_semantics = 6;
+}
+
+// Transfer v1 frames; payload_length/declared_uncompressed_len and total_size
+// are bounded by MAX_FRAME_PAYLOAD (64 KiB), compression ratio 100 and
+// MAX_OBJECT_BYTES (64 MiB).
+message TransferFrame {
+  uint32 protocol_version = 1;
+  string operation_id = 2;
+  string session_id = 3;
+  uint64 frame_id = 4;
+  uint64 sequence_no = 5;
+  enum FrameType { FRAME_TYPE_UNSPECIFIED = 0; DATA = 1; ACK = 2; FINISH = 3; }
+  FrameType frame_type = 6;
+  uint32 payload_length = 7;
+  string content_hash = 8;
+  string compression = 9;
+  optional string dictionary_id = 10;
+  uint64 declared_uncompressed_len = 11;
+  string object_id = 12;
+  uint64 offset = 13;
+  uint64 total_size = 14;
+  bytes payload = 15;
+}
+
+message TransferCapability {
+  string capability_id = 1;
+  string subject = 2;
+  string repo_id = 3;
+  enum Direction { DIRECTION_UNSPECIFIED = 0; UPLOAD = 1; DOWNLOAD = 2; }
+  Direction direction = 4;
+  uint64 max_bytes = 5;
+  uint64 issued_at = 6;
+  uint64 ttl_secs = 7;
+  string operation_id = 8;
+  repeated string object_scope = 9;
+}

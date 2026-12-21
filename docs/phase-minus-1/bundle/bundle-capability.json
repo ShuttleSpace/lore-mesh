@@ -1,0 +1,30 @@
+{
+  "bundle_format": "lo-bundle-spike/1",
+  "create": "PASS",
+  "inspect": "PASS",
+  "verify": "PASS",
+  "roundtrip": "PASS",
+  "malformed_tests": {
+    "truncated": "PASS",
+    "bad_magic": "PASS",
+    "hash_mismatch": "PASS",
+    "path_traversal": "PASS",
+    "oversize_frame": "PASS",
+    "duplicate_frame_id": "PASS"
+  },
+  "import_into_existing_same_identity_replica": "SCOPE_ADJUSTED",
+  "import_blocker": "Public CLI/C API exposes no bundle import preserving Repository/Branch/Revision identity; `lore repository import` does not exist. Content can only be materialized as new revisions/files.",
+  "clone_from_bundle": "DEFERRED",
+  "clone_decision": "No formal bundle clone API in fixed Lore commit; `lore clone` accepts remote URLs only. Deferred to later phase/API gap; clone by URL remains the supported path.",
+  "source_evidence": "docs/phase-minus-1/api-inventory/public-api-inventory.json has no bundle symbol/command; bundle script uses repository dump/status public CLI only.",
+  "api_gaps": [
+    "no bundle import API preserving identity",
+    "no clone-from-bundle API",
+    "no public fragment-level transfer state machine"
+  ],
+  "import_scope_decision": "User-approved Option C (m01414): V0.1 bundle scope is export/inspect/verify only; import into an existing same-identity Replica is exempt from V0.1. No private Store implementation.",
+  "import_api_gap_at_pinned_lore": "BLOCKED at pinned commit: public CLI/C API exposes no identity-preserving bundle import.",
+  "scope_adjustments": [
+    "Bundle Option C approved: V0.1 bundle transfer/export/inspect/verify; import-to-existing-replica exempt; clone deferred."
+  ]
+}

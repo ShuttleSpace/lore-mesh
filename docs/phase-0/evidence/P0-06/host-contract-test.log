@@ -1,0 +1,102 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:22:1
+   |
+22 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+   Compiling lo-host-web v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-host-web)
+   Compiling lo-host-ohos v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-host-ohos)
+   Compiling lo-host-apple v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-host-apple)
+   Compiling lo-host-native v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-host-native)
+   Compiling lo-host-android v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-host-android)
+   Compiling lo-host v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-host)
+warning: unused dependency `lo-domain`
+ --> crates/lo-host/Cargo.toml:7:1
+  |
+7 | lo-domain = { path = "../lo-domain" }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `lo-domain`
+warning: `lo-host` (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+     Running unittests src/lib.rs (target/debug/build/lo-host/9403b8228052790f/out/lo_host-9403b8228052790f)
+
+running 4 tests
+test tests::executor_contract_documents_foreground_only ... ok
+test tests::missing_required_capability_is_explicit_error ... ok
+test tests::handles_are_opaque_not_paths ... ok
+test tests::partial_is_not_stable ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/lo-host-android/5a6b98b8b394036d/out/lo_host_android-5a6b98b8b394036d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/lo-host-apple/b84dc1e57f75950b/out/lo_host_apple-b84dc1e57f75950b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/lo-host-native/0cfcbf08a543bdc7/out/lo_host_native-0cfcbf08a543bdc7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/lo-host-ohos/ad5f5297ca437d35/out/lo_host_ohos-ad5f5297ca437d35)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/lo-host-web/0e723e9085d53612/out/lo_host_web-0e723e9085d53612)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lo_host
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lo_host_android
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lo_host_apple
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lo_host_native
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lo_host_ohos
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lo_host_web
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

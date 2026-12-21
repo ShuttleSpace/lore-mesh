@@ -1,0 +1,11 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+   Compiling lo-host-probe v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/platforms/spikes/desktop)
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[21691]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <0CD2A5EB-71C0-36E9-A5D6-21645D10A1A1> /Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lo-host-probe` (bin "lo-host-probe") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 4.04s

@@ -1,0 +1,67 @@
+{
+  "schema_version": "1.0",
+  "id": "P0-06",
+  "title": "Host Capability Contract 与 Adapter 骨架",
+  "phase": "Phase 0",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "HIGH",
+  "owner_role": "Platform Architect",
+  "depends_on": [
+    "P0-01",
+    "P0-04",
+    "P0-05"
+  ],
+  "parallel_group": null,
+  "objective": "定义 Host 文件、存储、凭据、网络、锁、时间、Executor、线程回调和任务生命周期的能力契约。",
+  "scope": [
+    "定义能力等级与缺失行为。",
+    "定义 File/URI/FD/Bookmark/OPFS Handles，避免把所有存储抽象为 Path。",
+    "定义执行器注入、线程调度和回调线程。",
+    "创建 Desktop/Android/iOS/OHOS/Web Adapter 骨架和 conformance tests。"
+  ],
+  "allowed_paths": [
+    "crates/lo-host/**",
+    "crates/lo-host-native/**",
+    "crates/lo-host-apple/**",
+    "crates/lo-host-android/**",
+    "crates/lo-host-ohos/**",
+    "crates/lo-host-web/**",
+    "platforms/**",
+    "tests/host-conformance/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "ENG-006"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "Host Contract 能够声明 capability 和限制。",
+    "核心 Host API 没有 POSIX Path 假设。",
+    "线程、取消、资源释放语义有测试。",
+    "所有尚未实现能力明确返回 Unsupported/Degraded。"
+  ],
+  "verification": [
+    "`cargo test -p lo-host`",
+    "Host contract conformance",
+    "platform adapter compile matrix"
+  ],
+  "expected_evidence": [
+    "host-capability-matrix.md",
+    "host-contract-test.log",
+    "platform-adapter-status.json"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "Host Adapter 实现 VCS 合并语义",
+    "未经测试声称平台原子写/锁/后台能力",
+    "以 Emulator 替代 Phase -1 真机证据"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lo.invalid/schemas/evidence-record.schema.json",
+  "title": "Lo Evidence Record",
+  "type": "object",
+  "required": ["evidence_id", "task_id", "kind", "source_kind", "status", "command_or_action", "recorded_at", "artifact_path"],
+  "properties": {
+    "evidence_id": {"type": "string"},
+    "task_id": {"type": "string"},
+    "kind": {"enum": ["test_log", "build_log", "source_reference", "device_record", "screenshot", "trace", "benchmark", "audit_record", "report", "other"]},
+    "source_kind": {"enum": ["real_lore", "real_host", "real_server", "mock", "static_analysis", "manual_review"]},
+    "status": {"enum": ["PASS", "FAIL", "NOT_RUN", "BLOCKED", "SKIPPED"]},
+    "command_or_action": {"type": "string"},
+    "exit_code": {"type": ["integer", "null"]},
+    "recorded_at": {"type": "string", "format": "date-time"},
+    "source_commit": {"type": ["string", "null"]},
+    "lore_commit": {"type": ["string", "null"]},
+    "platform": {"type": ["string", "null"]},
+    "device_or_runtime": {"type": ["string", "null"]},
+    "artifact_path": {"type": "string"},
+    "sha256": {"type": ["string", "null"]},
+    "notes": {"type": "string"}
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,5 @@
+module LoFFI {
+  header "lo_public.h"
+  link "lo_ffi"
+  export *
+}

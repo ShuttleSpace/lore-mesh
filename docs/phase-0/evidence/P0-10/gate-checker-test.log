@@ -1,0 +1,14 @@
+test_empty_evidence_blocks (tools.agent.test_gate_checker.GateCheckerTest.test_empty_evidence_blocks) ... ok
+test_gate_not_pass_blocks (tools.agent.test_gate_checker.GateCheckerTest.test_gate_not_pass_blocks) ... ok
+test_missing_evidence_blocks (tools.agent.test_gate_checker.GateCheckerTest.test_missing_evidence_blocks) ... ok
+test_needs_user_input_blocks (tools.agent.test_gate_checker.GateCheckerTest.test_needs_user_input_blocks) ... ok
+test_pass (tools.agent.test_gate_checker.GateCheckerTest.test_pass) ... ok
+test_task_failed_blocks (tools.agent.test_gate_checker.GateCheckerTest.test_task_failed_blocks) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.003s
+
+OK
+--- gate checker CLI on a negative case ---
+{"ok": false, "gate": "BLOCKED", "next_phase_allowed": false, "reasons": ["missing field: evidence_root", "T1: status is FAIL", "T1: acceptance not PASS: c", "T1: no evidence listed", "gate_decision is BLOCKED", "terminal_state is failed"]}
+exit=1

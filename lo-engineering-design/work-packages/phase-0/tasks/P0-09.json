@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "id": "P0-09",
+  "title": "Conformance Kit、Fixtures 与故障测试基座",
+  "phase": "Phase 0",
+  "status": "PASSED",
+  "priority": "P1",
+  "risk_level": "HIGH",
+  "owner_role": "QA/Conformance Lead",
+  "depends_on": [
+    "P0-02",
+    "P0-04",
+    "P0-05",
+    "P0-06",
+    "P0-07",
+    "P0-08"
+  ],
+  "parallel_group": null,
+  "objective": "建立供所有 Adapter、SDK、Server 和 Agent 复用的统一 Conformance Kit、测试数据和故障注入 Harness。",
+  "scope": [
+    "建立测试仓库/Revision/Fragment/Link/Bundle fixtures。",
+    "建立 Host、Domain、SDK、CLI、Protocol conformance runner。",
+    "建立网络/时钟/文件系统/进程注入接口。",
+    "定义 Evidence Record Schema。"
+  ],
+  "allowed_paths": [
+    "crates/lo-testkit/**",
+    "tests/conformance/**",
+    "tests/fixtures/**",
+    "tests/fault-injection/**",
+    "schemas/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "ENG-009"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "统一 runner 能运行一个 Domain/Host/SDK Contract。",
+    "测试产物可追溯到 commit/toolchain/Lore SHA。",
+    "故障注入测试可重复且可清理。",
+    "Mock/Real Evidence 类型明确分离。"
+  ],
+  "verification": [
+    "`./tools/lo-dev test-conformance`",
+    "testkit self-tests",
+    "evidence schema validation"
+  ],
+  "expected_evidence": [
+    "conformance-guide.md",
+    "fixture-catalog.json",
+    "testkit-test.log",
+    "evidence-schema-test.log"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "生产凭据或真实用户资料",
+    "把 Mock PASS 标记为真实 Lore/设备 PASS",
+    "不受限网络访问"
+  ]
+}

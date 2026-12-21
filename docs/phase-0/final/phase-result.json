@@ -1,0 +1,552 @@
+{
+  "schema_version": "1.0",
+  "phase_id": "PHASE_0",
+  "terminal_state": "passed",
+  "commit": null,
+  "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+  "toolchain_manifest": "docs/phase-0/evidence/P0-01/toolchain-manifest.json",
+  "tasks": [
+    {
+      "task_id": "P0-01",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "Clean checkout 可执行最小编译。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-01"
+        },
+        {
+          "criterion": "工具链版本有机器可读 Manifest。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-01"
+        },
+        {
+          "criterion": "lo-dev 对错误/退出码/日志输出稳定。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-01"
+        },
+        {
+          "criterion": "Lore SHA 固定且 Cargo.lock 入库。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-01"
+        }
+      ],
+      "tests": [
+        {
+          "command": "`./tools/lo-dev check`",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-01/clean-build.log"
+        },
+        {
+          "command": "`./tools/lo-dev build --profile dev`",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-01/lo-dev-check.log"
+        },
+        {
+          "command": "`cargo metadata --locked --no-deps`",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-01/clean-build.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-0/evidence/P0-01/clean-build.log",
+        "docs/phase-0/evidence/P0-01/lo-dev-check.log",
+        "docs/phase-0/evidence/P0-01/toolchain-manifest.json",
+        "docs/phase-0/evidence/P0-01/workspace-layout.md"
+      ]
+    },
+    {
+      "task_id": "P0-02",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "每种 Contract 有 source-of-truth 文件和版本字段。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-02"
+        },
+        {
+          "criterion": "从干净环境可重复生成。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-02"
+        },
+        {
+          "criterion": "二次生成无 diff。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-02"
+        },
+        {
+          "criterion": "Contract Breaking Change 有兼容规则和测试。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-02"
+        }
+      ],
+      "tests": [
+        {
+          "command": "`./tools/lo-dev codegen`",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-02/codegen-clean.log"
+        },
+        {
+          "command": "`./tools/lo-dev codegen --check`",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-02/contract-lint.log"
+        },
+        {
+          "command": "Contract lint / compatibility tests",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-02/codegen-clean.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-0/evidence/P0-02/codegen-clean.log",
+        "docs/phase-0/evidence/P0-02/contract-catalog.md",
+        "docs/phase-0/evidence/P0-02/contract-lint.log",
+        "docs/phase-0/evidence/P0-02/generation-manifest.json"
+      ]
+    },
+    {
+      "task_id": "P0-03",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "违规依赖能被 fixture 检查捕获。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-03"
+        },
+        {
+          "criterion": "真实 Workspace 无违规。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-03"
+        },
+        {
+          "criterion": "新增 crate 必须通过 Admission Policy。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-03"
+        },
+        {
+          "criterion": "抑制规则必须有 Owner、原因和期限。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-03"
+        }
+      ],
+      "tests": [
+        {
+          "command": "`./tools/lo-dev arch-check`",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-03/architecture-check.log"
+        },
+        {
+          "command": "architecture checker self-tests",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-03/architecture-check.log"
+        },
+        {
+          "command": "CI boundary test",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-03/architecture-check.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-0/evidence/P0-03/architecture-check.log",
+        "docs/phase-0/evidence/P0-03/crate-admission-policy.md",
+        "docs/phase-0/evidence/P0-03/dependency-rules.md"
+      ]
+    },
+    {
+      "task_id": "P0-04",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "所有公共身份强类型化。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-04"
+        },
+        {
+          "criterion": "状态转换非法输入被拒绝。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-04"
+        },
+        {
+          "criterion": "不变量/property tests 通过。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-04"
+        },
+        {
+          "criterion": "lo-domain 无平台/Lore/Tokio/SQLite 依赖。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-04"
+        }
+      ],
+      "tests": [
+        {
+          "command": "`cargo test -p lo-domain`",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-04/domain-test.log"
+        },
+        {
+          "command": "`cargo clippy -p lo-domain --all-targets -- -D warnings`",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-04/domain-test.log"
+        },
+        {
+          "command": "domain conformance tests",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-04/domain-test.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-0/evidence/P0-04/domain-model.md",
+        "docs/phase-0/evidence/P0-04/domain-test.log",
+        "docs/phase-0/evidence/P0-04/state-transition-matrix.md"
+      ]
+    },
+    {
+      "task_id": "P0-05",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "接口契约可由 Rust/C/Swift/Kotlin/ArkTS/TS 映射。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-05"
+        },
+        {
+          "criterion": "长任务状态/取消/结果未知语义覆盖测试。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-05"
+        },
+        {
+          "criterion": "Context 可多实例并存，无全局可变配置。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-05"
+        },
+        {
+          "criterion": "Batch 明确部分成功，不伪造全局事务。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-05"
+        }
+      ],
+      "tests": [
+        {
+          "command": "`cargo test -p lo-api`",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-05/api-test.log"
+        },
+        {
+          "command": "API contract conformance",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-05/api-test.log"
+        },
+        {
+          "command": "task lifecycle tests",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-05/api-test.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-0/evidence/P0-05/api-contract.md",
+        "docs/phase-0/evidence/P0-05/api-test.log",
+        "docs/phase-0/evidence/P0-05/task-handle-state-machine.md"
+      ]
+    },
+    {
+      "task_id": "P0-06",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "Host Contract 能够声明 capability 和限制。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-06"
+        },
+        {
+          "criterion": "核心 Host API 没有 POSIX Path 假设。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-06"
+        },
+        {
+          "criterion": "线程、取消、资源释放语义有测试。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-06"
+        },
+        {
+          "criterion": "所有尚未实现能力明确返回 Unsupported/Degraded。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-06"
+        }
+      ],
+      "tests": [
+        {
+          "command": "`cargo test -p lo-host`",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-06/host-contract-test.log"
+        },
+        {
+          "command": "Host contract conformance",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-06/host-contract-test.log"
+        },
+        {
+          "command": "platform adapter compile matrix",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-06/host-contract-test.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-0/evidence/P0-06/host-capability-matrix.md",
+        "docs/phase-0/evidence/P0-06/host-contract-test.log",
+        "docs/phase-0/evidence/P0-06/platform-adapter-status.json"
+      ]
+    },
+    {
+      "task_id": "P0-07",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "迁移前备份并校验恢复。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-07"
+        },
+        {
+          "criterion": "崩溃恢复不重复执行发布副作用。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-07"
+        },
+        {
+          "criterion": "相同 Operation ID 不同 Request Hash 被拒绝。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-07"
+        },
+        {
+          "criterion": "控制状态可恢复，工作区索引可重建。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-07"
+        }
+      ],
+      "tests": [
+        {
+          "command": "`cargo test -p lo-state-store`",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-07/idempotency-test.log"
+        },
+        {
+          "command": "migration upgrade/recovery integration tests",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-07/sqlite-recovery-test.log"
+        },
+        {
+          "command": "idempotency crash tests",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-07/idempotency-test.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-0/evidence/P0-07/idempotency-test.log",
+        "docs/phase-0/evidence/P0-07/migration-manifest.json",
+        "docs/phase-0/evidence/P0-07/schema-v1.sql",
+        "docs/phase-0/evidence/P0-07/sqlite-recovery-test.log"
+      ]
+    },
+    {
+      "task_id": "P0-08",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "错误和事件契约可机器解析。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-08"
+        },
+        {
+          "criterion": "退出码分类稳定且文档齐全。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-08"
+        },
+        {
+          "criterion": "事件重放无副作用。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-08"
+        },
+        {
+          "criterion": "敏感字段脱敏测试通过。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-08"
+        }
+      ],
+      "tests": [
+        {
+          "command": "contract schema validation",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-08/contract-test.log"
+        },
+        {
+          "command": "CLI output snapshot tests",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-08/contract-test.log"
+        },
+        {
+          "command": "event replay idempotency tests",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-08/contract-test.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-0/evidence/P0-08/cli-json-schema.json",
+        "docs/phase-0/evidence/P0-08/contract-test.log",
+        "docs/phase-0/evidence/P0-08/error-catalog.md",
+        "docs/phase-0/evidence/P0-08/event-catalog.md"
+      ]
+    },
+    {
+      "task_id": "P0-09",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "统一 runner 能运行一个 Domain/Host/SDK Contract。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-09"
+        },
+        {
+          "criterion": "测试产物可追溯到 commit/toolchain/Lore SHA。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-09"
+        },
+        {
+          "criterion": "故障注入测试可重复且可清理。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-09"
+        },
+        {
+          "criterion": "Mock/Real Evidence 类型明确分离。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-09"
+        }
+      ],
+      "tests": [
+        {
+          "command": "`./tools/lo-dev test-conformance`",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-09/conformance-run.log"
+        },
+        {
+          "command": "testkit self-tests",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-09/evidence-schema-test.log"
+        },
+        {
+          "command": "evidence schema validation",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-09/lo-dev-test-conformance.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-0/evidence/P0-09/conformance-guide.md",
+        "docs/phase-0/evidence/P0-09/conformance-run.log",
+        "docs/phase-0/evidence/P0-09/evidence-schema-test.log",
+        "docs/phase-0/evidence/P0-09/fixture-catalog.json",
+        "docs/phase-0/evidence/P0-09/latest.jsonl",
+        "docs/phase-0/evidence/P0-09/lo-dev-test-conformance.log",
+        "docs/phase-0/evidence/P0-09/testkit-test.log"
+      ]
+    },
+    {
+      "task_id": "P0-10",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "CI 可从干净环境执行分层检查。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-10"
+        },
+        {
+          "criterion": "WP 任务可领取、执行、产生证据、独立复核。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-10"
+        },
+        {
+          "criterion": "Execution Lease 可避免重复副作用。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-10"
+        },
+        {
+          "criterion": "Gate 失败阻止下一 Phase。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-10"
+        },
+        {
+          "criterion": "NEEDS_USER_INPUT 能停止阶段并输出准确交接。",
+          "status": "PASS",
+          "note": "Verified by machine evidence under docs/phase-0/evidence/P0-10"
+        }
+      ],
+      "tests": [
+        {
+          "command": "PR/Mainline/Nightly dry-run pipelines",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-10/agent-execution-demo.log"
+        },
+        {
+          "command": "WP lifecycle integration test",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-10/agent-loop-test.log"
+        },
+        {
+          "command": "independent verifier acceptance test",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-10/gate-checker-test.log"
+        },
+        {
+          "command": "phase gate negative tests",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-0/evidence/P0-10/wp-validate.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-0/evidence/P0-10/agent-execution-demo.log",
+        "docs/phase-0/evidence/P0-10/agent-loop-test.log",
+        "docs/phase-0/evidence/P0-10/ci-dry-run.json",
+        "docs/phase-0/evidence/P0-10/ci-matrix.md",
+        "docs/phase-0/evidence/P0-10/codeowners-and-agent-policy.md",
+        "docs/phase-0/evidence/P0-10/gate-checker-test.log",
+        "docs/phase-0/evidence/P0-10/wp-validate.log"
+      ]
+    }
+  ],
+  "gate_decision": "PASS",
+  "approved_scope_adjustments": [],
+  "evidence_root": "docs/phase-0/evidence",
+  "independent_review": "docs/phase-0/final/independent-review.md",
+  "notes": [
+    "Phase 0 implementation and local machine verification completed 2026-12-21.",
+    "Git metadata is not initialized in this workspace; commit remains null.",
+    "CI workflows are validated by local dry-run tooling; hosted GitHub Actions execution was not available locally."
+  ]
+}

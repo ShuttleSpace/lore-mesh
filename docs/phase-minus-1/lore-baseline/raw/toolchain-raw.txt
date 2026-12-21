@@ -1,0 +1,114 @@
+$ rustc --version -v
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: aarch64-apple-darwin
+release: 1.100.1
+LLVM version: 23.1.5
+$ cargo --version
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+$ rustup show
+Default host: aarch64-apple-darwin
+rustup home:  /Users/humphrey/.rustup
+
+installed toolchains
+--------------------
+stable-aarch64-apple-darwin (active, default)
+1.99.1-aarch64-apple-darwin
+ohm
+ohm-1.100.0-18
+
+active toolchain
+----------------
+name: stable-aarch64-apple-darwin
+active because: it's the default toolchain
+installed targets:
+  aarch64-apple-darwin
+  aarch64-apple-ios
+  aarch64-apple-ios-sim
+  aarch64-linux-android
+  armv7-linux-androideabi
+  i686-linux-android
+  x86_64-apple-ios
+  x86_64-linux-android
+$ rustup target list --installed
+aarch64-apple-darwin
+aarch64-apple-ios
+aarch64-apple-ios-sim
+aarch64-linux-android
+armv7-linux-androideabi
+i686-linux-android
+x86_64-apple-ios
+x86_64-linux-android
+$ clang --version
+Apple clang version 21.0.0 (clang-2100.5.3.3)
+Target: arm64-apple-darwin25.6.0
+Thread model: posix
+InstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin
+$ cc --version
+Apple clang version 21.0.0 (clang-2100.5.3.3)
+Target: arm64-apple-darwin25.6.0
+Thread model: posix
+InstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin
+$ cmake --version
+cmake version 4.1.6
+
+CMake suite maintained and supported by Kitware (kitware.com/cmake).
+$ ninja --version
+1.13.2
+$ python3 --version
+Python 3.14.7
+$ node --version
+v24.22.0
+$ java -version
+openjdk version "21" 2023-09-19
+OpenJDK Runtime Environment (build 21+35-2513)
+OpenJDK 64-Bit Server VM (build 21+35-2513, mixed mode, sharing)
+$ uname -a
+Darwin HumphreydeMac-mini 25.6.0 Darwin Kernel Version 25.6.0: Tue Aug 18 17:48:46 PDT 2026; root:xnu-12377.161.15.700.19~2/RELEASE_ARM64_T6041 arm64
+$ sw_vers
+ProductName:		macOS
+ProductVersion:		26.7
+BuildVersion:		25G229
+$ xcodebuild -version
+Xcode 27.3
+Build version 27C47
+$ xcrun --sdk iphoneos --show-sdk-version
+27.3
+$ xcrun --sdk iphonesimulator --show-sdk-version
+27.3
+$ gradle --version
+
+------------------------------------------------------------
+Gradle 8.14.4
+------------------------------------------------------------
+
+Build time:    2026-01-23 16:30:23 UTC
+Revision:      ad5ff774b4b0e9a8a0cf1a14ca70d7230003c3ad
+
+ANDROID_HOME=/Users/humphrey/Library/Android/sdk
+ANDROID_NDK_HOME=/Users/humphrey/Library/Android/sdk/ndk/27.1.12297006
+$ adb devices -l
+List of devices attached
+1579c88c               device usb:51511296X product:zorn model:24117RK2CC device:zorn transport_id:26
+adb-1579c88c-wxuWOz._adb-tls-connect._tcp device product:zorn model:24117RK2CC device:zorn transport_id:15
+
+$ security find-identity -v -p codesigning
+     0 valid identities found
+$ xctrace list devices
+== Devices ==
+HumphreydeMac-mini (37AAB716-B20C-50DB-8AA1-87D7DB894F49)
+
+== Simulators ==
+iPad (A16) Simulator (27.0) (9B22EDAC-7E94-4337-9BA2-4AEBA358A768)
+iPad Air 11-inch (M4) Simulator (27.0) (9272AC72-8DCA-4948-B49E-C5DC9A339ED6)
+iPad Air 13-inch (M4) Simulator (27.0) (53B57DF1-36EC-4F5E-B4AC-F4B268B37A88)
+iPad Pro 11-inch (M5) Simulator (27.0) (406E3274-8079-4F41-B3B4-2281623DEE4F)
+iPad Pro 13-inch (M5) Simulator (27.0) (8C6BD4DA-4188-4719-9EE6-7C09901386E8)
+iPad mini (A17 Pro) Simulator (27.0) (4B87DCCF-478C-4F3E-8705-EE2F02D6A333)
+iPhone 17 Simulator (27.0) (6D7192EF-7F90-4033-A7FC-AA70017D9C6F)
+iPhone 17e Simulator (27.0) (F356E0D4-40CD-4BAA-9ED7-36B8F77A78DB)
+iPhone 18 Pro Max Simulator (27.0) (8F963EB0-D43E-40A1-BE9A-E771BD7AC06C)
+iPhone Air Simulator (27.0) (F66A21C1-0824-48EE-842D-D7ECD606D486)

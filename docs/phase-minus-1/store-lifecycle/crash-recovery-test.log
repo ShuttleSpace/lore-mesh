@@ -1,0 +1,10 @@
+file=big.bin size=64MiB (random bytes)
+kill=SIGKILL at ~30ms during commit (process was in flight)
+killed_commit_exit=-9
+killed_commit_output:
+Fragmenting files and updating tree hashes
+Committing staged changes
+reopen_status_exit=0
+reopen_verify_exit=0
+retry_commit_exit=0
+post_recovery_verify=PASS; big_file_roundtrip_sha_match=PASS

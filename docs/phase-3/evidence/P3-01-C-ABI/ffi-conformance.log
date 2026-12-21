@@ -1,0 +1,160 @@
+PASS
+go build --offline -p lo-ffi
+
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:33:1
+   |
+33 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.24s
+
+[exit 0]
+
+$ cargo test --offline -p lo-ffi -- --quiet
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:33:1
+   |
+33 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/lib.rs (target/debug/build/lo-ffi/40dd46a725304939/out/lo_ffi-40dd46a725304939)
+   Doc-tests lo_ffi
+
+[exit 0]
+
+$ cc -std=c11 -Wall -Wextra -Werror -I /Users/humphrey/Project/Combine/lore-mesh/contracts/c /Users/humphrey/Project/Combine/lore-mesh/tests/ffi/test_c_abi.c -L /Users/humphrey/Project/Combine/lore-mesh/target/debug -llo_ffi -Wl,-rpath,/Users/humphrey/Project/Combine/lore-mesh/target/debug -lpthread -o /Users/humphrey/Project/Combine/lore-mesh/target/ffi-c-abi-test
+
+[exit 0]
+
+$ /Users/humphrey/Project/Combine/lore-mesh/target/ffi-c-abi-test
+ffi-c-abi: all assertions passed
+
+[exit 0]
+
+$ c++ -std=c++17 -I /Users/humphrey/Project/Combine/lore-mesh/contracts/c /Users/humphrey/Project/Combine/lore-mesh/tests/ffi/header_cpp_check.cpp -o /Users/humphrey/Project/Combine/lore-mesh/target/ffi-cpp-header-test
+
+[exit 0]
+
+$ /Users/humphrey/Project/Combine/lore-mesh/target/ffi-cpp-header-test
+
+[exit 0]
+
+$ /opt/homebrew/opt/python@3.14/bin/python3.14 /Users/humphrey/Project/Combine/lore-mesh/bindings/c/generate_abi_manifest.py /Users/humphrey/Project/Combine/lore-mesh/target/debug/liblo_ffi.dylib
+{
+  "abi_version": 1,
+  "compatibility_policy": "additive symbols and minor versions only; breaking changes require a new ABI major version",
+  "contract_version": "1.0.0",
+  "exported_symbols": [
+    "lo_abi_version",
+    "lo_context_capabilities",
+    "lo_context_create",
+    "lo_context_destroy",
+    "lo_contract_version",
+    "lo_last_error_message",
+    "lo_string_free",
+    "lo_task_begin",
+    "lo_task_cancel",
+    "lo_task_complete",
+    "lo_task_create",
+    "lo_task_query",
+    "lo_task_release",
+    "lo_task_retain",
+    "lo_task_run"
+  ],
+  "header": "contracts/c/lo_public.h",
+  "header_sha256": "6d6ea2c1cb91735ef6c44efcffc273e0c19ce59b490ebd3869258e8cd6e30a30",
+  "missing_symbols": [],
+  "schema_version": "1.0",
+  "symbols": [
+    "lo_abi_version",
+    "lo_context_capabilities",
+    "lo_context_create",
+    "lo_context_destroy",
+    "lo_contract_version",
+    "lo_last_error_message",
+    "lo_string_free",
+    "lo_task_begin",
+    "lo_task_cancel",
+    "lo_task_complete",
+    "lo_task_create",
+    "lo_task_query",
+    "lo_task_release",
+    "lo_task_retain",
+    "lo_task_run"
+  ],
+  "unexpected_lo_symbols": []
+}
+
+[exit 0]
+
+$ python3 -m json.tool /Users/humphrey/Project/Combine/lore-mesh/docs/phase-3/evidence/P3-01-C-ABI/abi-manifest.json
+{
+    "abi_version": 1,
+    "compatibility_policy": "additive symbols and minor versions only; breaking changes require a new ABI major version",
+    "contract_version": "1.0.0",
+    "exported_symbols": [
+        "lo_abi_version",
+        "lo_context_capabilities",
+        "lo_context_create",
+        "lo_context_destroy",
+        "lo_contract_version",
+        "lo_last_error_message",
+        "lo_string_free",
+        "lo_task_begin",
+        "lo_task_cancel",
+        "lo_task_complete",
+        "lo_task_create",
+        "lo_task_query",
+        "lo_task_release",
+        "lo_task_retain",
+        "lo_task_run"
+    ],
+    "header": "contracts/c/lo_public.h",
+    "header_sha256": "6d6ea2c1cb91735ef6c44efcffc273e0c19ce59b490ebd3869258e8cd6e30a30",
+    "missing_symbols": [],
+    "schema_version": "1.0",
+    "symbols": [
+        "lo_abi_version",
+        "lo_context_capabilities",
+        "lo_context_create",
+        "lo_context_destroy",
+        "lo_contract_version",
+        "lo_last_error_message",
+        "lo_string_free",
+        "lo_task_begin",
+        "lo_task_cancel",
+        "lo_task_complete",
+        "lo_task_create",
+        "lo_task_query",
+        "lo_task_release",
+        "lo_task_retain",
+        "lo_task_run"
+    ],
+    "unexpected_lo_symbols": []
+}
+
+[exit 0]
+
+
+RESULT: PASS

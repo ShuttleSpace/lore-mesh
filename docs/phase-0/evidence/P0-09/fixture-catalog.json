@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "fixtures": [
+    {
+      "path": "tests/fixtures/repo.json",
+      "sha256": "845d32c61682cb771e5694ba6b9048f211038d959d94a215369cf28d1ae60f3e",
+      "bytes": 362
+    },
+    {
+      "path": "tests/fixtures/revisions.json",
+      "sha256": "ac2412ba28f7ea5adb5274a99b9ae604e14f75c9506e61466fb289c7e10a76b3",
+      "bytes": 493
+    },
+    {
+      "path": "tests/fixtures/fragments.json",
+      "sha256": "1ec255dbe5f5b5821d21ee4c03478210a5191d40d2f05095bd1f0414e3fe6197",
+      "bytes": 509
+    },
+    {
+      "path": "tests/fixtures/links.json",
+      "sha256": "b78372b88ae0ffcfc0baccd61470e8f7f357a52d1ac4fd4dc79b07b600d45abe",
+      "bytes": 350
+    },
+    {
+      "path": "tests/fixtures/bundle.json",
+      "sha256": "563923b608625c0fe00134f71d3b9905d27d60f415c7f2b62cb6158a014a94ac",
+      "bytes": 346
+    }
+  ]
+}

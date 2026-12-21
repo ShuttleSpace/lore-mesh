@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P3-04-ANDROID",
+  "status": "NEEDS_USER_INPUT",
+  "missing_input": [
+    "Decision/approval on closing Android local VCS + sync + bundle scope (implement Android transport/binding or explicitly defer scope)",
+    "Any additional real-device test environment required for that scope"
+  ],
+  "missing_evidence": [
+    "real ARM64 device local VCS + sync + bundle end-to-end test log"
+  ],
+  "owner": "Android Platform Lead / user",
+  "next_action": "Approve implementation of Android local VCS/sync/bundle integration or explicitly approve documenting it as deferred scope.",
+  "blocked_tasks": [
+    "P4-02-FAULT-PERFORMANCE",
+    "P4-04-RC-RELEASE"
+  ],
+  "side_effects_started": false
+}

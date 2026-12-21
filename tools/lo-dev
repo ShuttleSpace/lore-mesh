@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Stable Phase 0 engineering entry point for lore-mesh.
+
+Exit codes: 0 success, 2 usage error, 3 check/build failure.
+All failures emit one JSON object on the final line: {"ok": false, ...}.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+EXPECTED_RUST = "1.100.1"
+
+
+def run(cmd: list[str], *, cwd: Path = ROOT) -> tuple[int, str, str]:
+    p = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True)
+    return p.returncode, p.stdout, p.stderr
+
+
+def emit(payload: dict, *, code: int | None = None) -> int:
+    print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+    if code is None:
+        code = 0 if payload.get("ok") else 3
+    return code
+
+
+def fail(message: str, *, detail: str | None = None) -> int:
+    return emit({"ok": False, "error": message, **({"detail": detail} if detail else {})})
+
+
+def cmd_doctor(_: argparse.Namespace) -> int:
+    tools = {}
+    for name, cmd in {
+        "rustc": ["rustc", "--version"],
+        "cargo": ["cargo", "--version"],
+        "python3": ["python3", "--version"],
+        "sqlite3": ["sqlite3", "--version"],
+    }.items():
+        path = shutil.which(cmd[0])
+        if not path:
+            tools[name] = {"present": False}
+            continue
+        rc, out, err = run(cmd)
+        tools[name] = {"present": True, "path": path, "version": (out or err).strip(), "exit_code": rc}
+    rc, out, _ = run(["rustc", "--version"])
+    rust_ok = rc == 0 and out.startswith(f"rustc {EXPECTED_RUST} ")
+    return emit({
+        "ok": rust_ok,
+        "kind": "doctor",
+        "platform": {"system": platform.system(), "machine": platform.machine()},
+        "rust_toolchain": EXPECTED_RUST,
+        "rust_toolchain_match": rust_ok,
+        "tools": tools,
+    })
+
+
+def cmd_setup(_: argparse.Namespace) -> int:
+    required = [
+        "crates", "apps", "bindings", "contracts", "platforms",
+        "tools", "tests", "docs", "work-packages",
+    ]
+    missing = [d for d in required if not (ROOT / d).is_dir()]
+    if missing:
+        return fail("missing required directories", detail=",".join(missing))
+    return emit({"ok": True, "kind": "setup", "root": str(ROOT), "verified_directories": required})
+
+
+def cmd_build(args: argparse.Namespace) -> int:
+    profile = args.profile
+    if profile not in ("dev", "release"):
+        return fail("unknown profile", detail=profile)
+    cmd = ["cargo", "build", "--workspace", "--locked"]
+    if profile == "release":
+        cmd.append("--release")
+    rc, out, err = run(cmd)
+    if out:
+        sys.stdout.write(out)
+    if err:
+        sys.stderr.write(err)
+    if rc != 0:
+        return emit({"ok": False, "kind": "build", "profile": profile, "exit_code": rc})
+    return emit({"ok": True, "kind": "build", "profile": profile, "exit_code": 0})
+
+
+def cmd_test(_: argparse.Namespace) -> int:
+    steps = [
+        (["cargo", "test", "--workspace", "--locked"], "cargo-test"),
+        ([sys.executable, "tests/contract/test_contracts.py"], "contract-tests"),
+        ([sys.executable, "tests/architecture/test_arch.py"], "architecture-tests"),
+    ]
+    for cmd, label in steps:
+        rc, out, err = run(cmd)
+        sys.stdout.write(out)
+        sys.stderr.write(err)
+        if rc != 0:
+            return emit({"ok": False, "kind": "test", "step": label, "exit_code": rc})
+    return emit({"ok": True, "kind": "test", "steps": [s[1] for s in steps]})
+
+
+def cmd_codegen(args: argparse.Namespace) -> int:
+    cmd = [sys.executable, str(ROOT / "tools/contract-gen/contract_gen.py")]
+    if args.check:
+        cmd.append("--check")
+    rc, out, err = run(cmd)
+    sys.stdout.write(out)
+    sys.stderr.write(err)
+    return emit({"ok": rc == 0, "kind": "codegen", "check": bool(args.check), "exit_code": rc}, code=0 if rc == 0 else 3)
+
+
+def cmd_arch_check(_: argparse.Namespace) -> int:
+    cmd = [sys.executable, str(ROOT / "tools/architecture-check/check_arch.py")]
+    rc, out, err = run(cmd)
+    sys.stdout.write(out)
+    sys.stderr.write(err)
+    return emit({"ok": rc == 0, "kind": "arch-check", "exit_code": rc}, code=0 if rc == 0 else 3)
+
+
+def cmd_check(_: argparse.Namespace) -> int:
+    steps = [
+        (["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"], "cargo-metadata"),
+        ([sys.executable, "tools/contract-gen/contract_gen.py", "--check"], "codegen-check"),
+        ([sys.executable, "tools/architecture-check/check_arch.py"], "arch-check"),
+        ([sys.executable, "tests/contract/test_contracts.py"], "contract-lint"),
+    ]
+    for cmd, label in steps:
+        rc, out, err = run(cmd)
+        if out:
+            sys.stdout.write(out)
+        if err:
+            sys.stderr.write(err)
+        if rc != 0:
+            return emit({"ok": False, "kind": "check", "step": label, "exit_code": rc})
+    return emit({"ok": True, "kind": "check", "steps": [s[1] for s in steps]})
+
+
+def cmd_test_conformance(_: argparse.Namespace) -> int:
+    cmd = [sys.executable, str(ROOT / "tests/conformance/run.py")]
+    rc, out, err = run(cmd)
+    sys.stdout.write(out)
+    sys.stderr.write(err)
+    return emit({"ok": rc == 0, "kind": "test-conformance", "exit_code": rc}, code=0 if rc == 0 else 3)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="lo-dev")
+    sub = parser.add_subparsers(dest="command")
+
+    sub.add_parser("doctor").set_defaults(func=cmd_doctor)
+    sub.add_parser("setup").set_defaults(func=cmd_setup)
+    p_build = sub.add_parser("build")
+    p_build.add_argument("--profile", default="dev", choices=["dev", "release"])
+    p_build.set_defaults(func=cmd_build)
+    sub.add_parser("test").set_defaults(func=cmd_test)
+    p_codegen = sub.add_parser("codegen")
+    p_codegen.add_argument("--check", action="store_true")
+    p_codegen.set_defaults(func=cmd_codegen)
+    p_arch = sub.add_parser("arch-check")
+    p_arch.set_defaults(func=cmd_arch_check)
+    sub.add_parser("check").set_defaults(func=cmd_check)
+    sub.add_parser("test-conformance").set_defaults(func=cmd_test_conformance)
+
+    args = parser.parse_args(argv)
+    if not hasattr(args, "func"):
+        parser.print_help(sys.stderr)
+        return 2
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except Exception as exc:  # stable failure envelope
+        sys.exit(emit({"ok": False, "error": "internal-error", "detail": str(exc)}))

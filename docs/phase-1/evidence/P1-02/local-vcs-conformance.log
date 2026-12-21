@@ -1,0 +1,174 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:23:1
+   |
+23 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: unused import: `std::collections::BTreeMap`
+ --> apps/lo-cli/src/main.rs:1:5
+  |
+1 | use std::collections::BTreeMap;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `PathIssueKind`
+  --> apps/lo-cli/src/main.rs:10:25
+   |
+10 | use lo_api::workspace::{PathIssueKind, ScanReport, WorkspaceIndex};
+   |                         ^^^^^^^^^^^^^
+
+warning: unused import: `LorePort`
+  --> apps/lo-cli/src/main.rs:13:73
+   |
+13 | use lo_lore_adapter::{default_lore_binary, CancelToken, CliLoreAdapter, LorePort, ProgressEvent};
+   |                                                                         ^^^^^^^^
+
+warning: variable does not need to be mutable
+   --> apps/lo-cli/src/main.rs:368:13
+    |
+368 |         let mut check = Store::open(backup).map_err(map_store_error)?;
+    |             ----^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> apps/lo-cli/src/main.rs:398:9
+    |
+398 |     let mut store = open_store(p)?;
+    |         ----^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: function `optional_str` is never used
+   --> apps/lo-cli/src/main.rs:111:4
+    |
+111 | fn optional_str(s: &Option<String>) -> String {
+    |    ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `map_path` is never used
+   --> apps/lo-cli/src/main.rs:171:4
+    |
+171 | fn map_path(err: impl std::fmt::Display) -> ApiError {
+    |    ^^^^^^^^
+
+PASS lo-api integration tests pass
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo init lore://127.0.0.1:51169/local-vcs --description P1-02 local vcs [exit=0]
+  stdout: {"stdout":"Created repository local-vcs in /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1 with ID 01a2968af99c713b8048300257c14373\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo init lore://127.0.0.1:51169/local-vcs --description P1-02 local vcs
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo status --scan [exit=0]
+  stdout: {"workspace":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"base.txt","kind":"file","size":5,"modified_ns":1797822020080388678},{"path":"one.txt","kind":"file","size":4,"modified_ns":1797822020080491511}],"issues":[]},"vcs":{"stdout":"{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01a2968af99c713b8048300257c14373\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\"
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo status --scan
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo stage base.txt one.txt [exit=0]
+  stdout: {"stdout":"Staging file system changes\nStaging 2 files (0 modified, 2 added, 0 deleted, 0 moved)\nStaged repository state 77334bb7824eb8ea7ae1f8df8adf3084727cb9f0d090e1eb30de7037d37fd656\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo stage base.txt one.txt
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo commit base commit [exit=0]
+  stdout: {"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 2/2 files, 9 bytes/9 bytes (2 modified, 0 deleted)\nRepository: 01a2968af99c713b8048300257c14373\nRevision  : 1\nSignature : dda9877cf401caa74d9b3a0d72b83b3abd12831170881d7faf75f2a6d9cd8b78\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Mon, 21 Dec 2026 03:00:20 +0000\n    base commit\nCreator   : lo@localhost\nCommitter : lo@l
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo commit base commit
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo push [exit=0]
+  stdout: {"stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing dda9877cf401caa74d9b3a0d72b83b3abd12831170881d7faf75f2a6d9cd8b78 to branch main\nPushed revision 1 -> dda9877cf401caa74d9b3a0d72b83b3abd12831170881d7faf75f2a6d9cd8b78 to branch main\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo push
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo clone lore://127.0.0.1:51169/local-vcs r2 [exit=0]
+  stdout: {"stdout":"Cloning repository 01a2968af99c713b8048300257c14373 branch main into /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r2\nPull state dda9877cf401caa74d9b3a0d72b83b3abd12831170881d7faf75f2a6d9cd8b78\nCloned 2/2 files (9 bytes/9 bytes)\nBranch main revision dda9877cf401caa74d9b3a0d72b83b3abd12831170881d7faf75f2a6d9cd8b78\nCloned in 0.08s\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo clone lore://127.0.0.1:51169/local-vcs r2
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo show 1 base.txt --json [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"show","data":{"content":"base\n"},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo show 1 base.txt --json
+PASS show reads revision content via Lore public API
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch create feature [exit=0]
+  stdout: {"stdout":"Created branch feature at revision dda9877cf401caa74d9b3a0d72b83b3abd12831170881d7faf75f2a6d9cd8b78\n  Scope: default (56beb16d39b9a7665b7f2610a4b968f7), inherited from the parent branch\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch create feature
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch switch feature [exit=0]
+  stdout: {"stdout":"Switching branch to feature, using current local latest revision dda9877cf401caa74d9b3a0d72b83b3abd12831170881d7faf75f2a6d9cd8b78\nCalculating deltas 1 -> 1\nSwitched to branch feature revision dda9877cf401caa74d9b3a0d72b83b3abd12831170881d7faf75f2a6d9cd8b78\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch switch feature
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch list [exit=0]
+  stdout: {"stdout":"Local branches:\n* feature\n  main\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch list
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch archive feature [exit=3]
+  stderr: CONFIRMATION_REQUIRED: branch archive feature requires --dry-run or --confirm (non-interactive safe)
+PASS exit 3 == 3: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch archive feature
+PASS archive without confirmation refuses safely
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch archive feature --dry-run [exit=0]
+  stdout: {"preview":true,"action":"branch.archive","branch":"feature","mutated":false}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch archive feature --dry-run
+PASS archive dry-run previews without mutation
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch switch main [exit=0]
+  stdout: {"stdout":"Switching branch to main, using current remote latest revision dda9877cf401caa74d9b3a0d72b83b3abd12831170881d7faf75f2a6d9cd8b78\nCalculating deltas 1 -> 1\nSwitched to branch main revision dda9877cf401caa74d9b3a0d72b83b3abd12831170881d7faf75f2a6d9cd8b78\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch switch main
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch archive feature --confirm [exit=0]
+  stdout: {"stdout":"Archived branch feature\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo branch archive feature --confirm
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo status --scan [exit=0]
+  stdout: {"workspace":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"base.txt","kind":"file","size":5,"modified_ns":1797822020080388678},{"path":"one.txt","kind":"file","size":4,"modified_ns":1797822020080491511},{"path":"r1-only.txt","kind":"file","size":3,"modified_ns":1797822020551291890}],"issues":[]},"vcs":{"stdout":"{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo status --scan
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo stage r1-only.txt [exit=0]
+  stdout: {"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state c1b5dfe6e87f73c2a0c6afbdbe6c845f3636de527b397dbd9fc1ebefeac8a9be\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo stage r1-only.txt
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo status --scan [exit=0]
+  stdout: {"workspace":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"base.txt","kind":"file","size":5,"modified_ns":1797822020359819278},{"path":"one.txt","kind":"file","size":4,"modified_ns":1797822020359682028},{"path":"r2-only.txt","kind":"file","size":3,"modified_ns":1797822020551471849}],"issues":[]},"vcs":{"stdout":"{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo status --scan
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo stage r2-only.txt [exit=0]
+  stdout: {"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state b45f21c9f60ad6dfeb8a109ef4fd07ccd17e1ae9c6e724c4283a8228dd1a18a1\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo stage r2-only.txt
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"status","data":{"workspace":{"generation":1,"full_scan":false,"persisted":false,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"base.txt","kind":"file","size":5,"modified_ns":1797822020080388678},{"path":"one.txt","kind":"file","size":4,"modified_ns":1797822020080491511},{"path":"r1-only.txt","kind":"file","size":3,"modified_ns":1797822020551291890}],"issues":[]},"vcs":{"stdout":"{\"tagNam
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"status","data":{"workspace":{"generation":1,"full_scan":false,"persisted":false,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"base.txt","kind":"file","size":5,"modified_ns":1797822020359819278},{"path":"one.txt","kind":"file","size":4,"modified_ns":1797822020359682028},{"path":"r2-only.txt","kind":"file","size":3,"modified_ns":1797822020551471849}],"issues":[]},"vcs":{"stdout":"{\"tagNam
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status
+PASS instance r1 stage excludes r2 changes
+PASS instance r2 stage excludes r1 changes
+PASS instance worktrees isolated
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo status --scan [exit=0]
+  stdout: {"workspace":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"base.txt","kind":"file","size":5,"modified_ns":1797822020080388678},{"path":"offline.txt","kind":"file","size":14,"modified_ns":1797822021314717721},{"path":"one.txt","kind":"file","size":4,"modified_ns":1797822020080491511},{"path":"r1-only.txt","kind":"file","size":3,"modified_ns":1797822020551291890}],"issues":[]},"vcs":{
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo status --scan
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo stage offline.txt [exit=0]
+  stdout: {"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state ff279db7210a34667ecd2cd58da584bb688b0170d5a82c977b2abab55e536ebe\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo stage offline.txt
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo commit offline local commit [exit=0]
+  stdout: {"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 2/2 files, 17 bytes/17 bytes (2 modified, 0 deleted)\nStored history for 2 nodes\nRepository: 01a2968af99c713b8048300257c14373\nRevision  : 2\nSignature : 6c7b05a686b6167574b6f217535b34b867a0de245c361eaeeea7fef4d894a91d\nParent    : dda9877cf401caa74d9b3a0d72b83b3abd12831170881d7faf75f2a6d9cd8b78\nBranch    : e726318bbc3fd75ac8733a7e030cc3
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo commit offline local commit
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo log --json [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"log","data":{"stdout":"2 offline local commit\n1 base commit\n","stderr":"","exit_code":0},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo log --json
+PASS offline history includes local and base commits
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo diff --json [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"diff","data":{"stdout":"","stderr":"","exit_code":0},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo diff --json
+PASS offline diff works
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json branch rename main x --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1 [exit=7]
+  stderr: {"schema_version":"1.0","ok":false,"command":"branch","data":null,"error":{"code":"UNSUPPORTED_CAPABILITY","category":"UNSUPPORTED","message":"branch.rename: no public Lore rename command; capability UNSUPPORTED","retryable":false,"recovery":"choose_supported_platform","correlation_id":null}}
+PASS exit 7 == 7: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json branch rename main x --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1
+PASS branch rename main x returns UNSUPPORTED_CAPABILITY
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json branch copy main x --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1 [exit=7]
+  stderr: {"schema_version":"1.0","ok":false,"command":"branch","data":null,"error":{"code":"UNSUPPORTED_CAPABILITY","category":"UNSUPPORTED","message":"branch.copy: no public Lore copy command; capability UNSUPPORTED","retryable":false,"recovery":"choose_supported_platform","correlation_id":null}}
+PASS exit 7 == 7: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json branch copy main x --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1
+PASS branch copy main x returns UNSUPPORTED_CAPABILITY
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json branch delete main --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1 [exit=7]
+  stderr: {"schema_version":"1.0","ok":false,"command":"branch","data":null,"error":{"code":"UNSUPPORTED_CAPABILITY","category":"UNSUPPORTED","message":"branch.delete: no public Lore delete command; use branch archive","retryable":false,"recovery":"choose_supported_platform","correlation_id":null}}
+PASS exit 7 == 7: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json branch delete main --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1
+PASS branch delete main returns UNSUPPORTED_CAPABILITY
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json merge main --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1 [exit=7]
+  stderr: {"schema_version":"1.0","ok":false,"command":"merge","data":null,"error":{"code":"UNSUPPORTED_CAPABILITY","category":"UNSUPPORTED","message":"merge: merge is DEFERRED until conflict/session gate is proven","retryable":false,"recovery":"choose_supported_platform","correlation_id":null}}
+PASS exit 7 == 7: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json merge main --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1
+PASS merge main returns UNSUPPORTED_CAPABILITY
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json rebase main --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1 [exit=7]
+  stderr: {"schema_version":"1.0","ok":false,"command":"rebase","data":null,"error":{"code":"UNSUPPORTED_CAPABILITY","category":"UNSUPPORTED","message":"rebase: rebase is DEFERRED: not proven by public API probes","retryable":false,"recovery":"choose_supported_platform","correlation_id":null}}
+PASS exit 7 == 7: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json rebase main --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1
+PASS rebase main returns UNSUPPORTED_CAPABILITY
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json cherry-pick 1 --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1 [exit=7]
+  stderr: {"schema_version":"1.0","ok":false,"command":"cherry-pick","data":null,"error":{"code":"UNSUPPORTED_CAPABILITY","category":"UNSUPPORTED","message":"cherry-pick: cherry-pick is DEFERRED: not proven by public API probes","retryable":false,"recovery":"choose_supported_platform","correlation_id":null}}
+PASS exit 7 == 7: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json cherry-pick 1 --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1
+PASS cherry-pick 1 returns UNSUPPORTED_CAPABILITY
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json revert 1 --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1 [exit=7]
+  stderr: {"schema_version":"1.0","ok":false,"command":"revert","data":null,"error":{"code":"UNSUPPORTED_CAPABILITY","category":"UNSUPPORTED","message":"revert: revert is DEFERRED: not proven by public API probes","retryable":false,"recovery":"choose_supported_platform","correlation_id":null}}
+PASS exit 7 == 7: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json revert 1 --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-localvcs-9ka45go2/r1
+PASS revert 1 returns UNSUPPORTED_CAPABILITY
+P1-02 local VCS tests passed: e2e, multi-instance isolation, offline commit/history, unsupported/deferred honesty

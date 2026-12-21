@@ -1,0 +1,62 @@
+{
+  "schema_version": "1.0",
+  "id": "P0-05",
+  "title": "LoContext、Use Case API 与 Task Handle",
+  "phase": "Phase 0",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "HIGH",
+  "owner_role": "Core API Engineer",
+  "depends_on": [
+    "P0-04"
+  ],
+  "parallel_group": null,
+  "objective": "建立统一 Use Case API 和显式 LoContext，提供长任务 Task Handle、取消、查询、恢复、资源预算和批量调用语义。",
+  "scope": [
+    "定义 LoContext 注入 Config、Executor、Host、Credential Provider、Resource Budget。",
+    "定义 Value/Handle/Resource 生命周期。",
+    "定义 Task API 与 Event Cursor。",
+    "定义 Batch Preview/Partial Result/Idempotency 语义。",
+    "保持 Domain API 与 Extension API 分层。"
+  ],
+  "allowed_paths": [
+    "crates/lo-api/**",
+    "contracts/json-schema/api/**",
+    "tests/api-contract/**",
+    "docs/api/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "ENG-005"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "接口契约可由 Rust/C/Swift/Kotlin/ArkTS/TS 映射。",
+    "长任务状态/取消/结果未知语义覆盖测试。",
+    "Context 可多实例并存，无全局可变配置。",
+    "Batch 明确部分成功，不伪造全局事务。"
+  ],
+  "verification": [
+    "`cargo test -p lo-api`",
+    "API contract conformance",
+    "task lifecycle tests"
+  ],
+  "expected_evidence": [
+    "api-contract.md",
+    "task-handle-state-machine.md",
+    "api-test.log"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "强制 Core 创建全局 Runtime",
+    "通过全局单例保存用户/Repo状态",
+    "泄漏 Rust 私有类型到跨语言 ABI"
+  ]
+}

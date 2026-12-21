@@ -1,0 +1,87 @@
+Device: Redmi K30 Pro Zoom Edition / arm64-v8a / Android 12
+
+Install target: Success
+
+Install test: Success
+
+$ adb shell am instrument -w -e phase grant com.loremesh.loandroid.demo.test/com.loremesh.loandroid.demo.test.LoInstrumentation
+INSTRUMENTATION_RESULT: passed=true
+INSTRUMENTATION_RESULT: summary=PASS JNI ABI version query = 1
+PASS JNI contract version query = 1.0.0
+PASS JNI context create + capabilities JSON
+PASS JNI task created state
+PASS JNI task cancel request status OK
+PASS JNI task CANCEL_REQUESTED from running
+PASS JNI task CANCELLED after confirm
+PASS JNI background task callback on worker thread
+PASS JNI background task completed
+PASS JNI exception mapping invalid task -> IllegalArgumentException
+PASS JNI lifecycle from Java worker thread
+PASS JNI released context rejects task creation
+PASS SAF picker Use this folder click
+PASS SAF grant persisted read+write uri=content://com.loremesh.loandroid.demo.documents/tree/workspace
+INSTRUMENTATION_CODE: -1
+
+$ adb shell am instrument -w -e phase verify com.loremesh.loandroid.demo.test/com.loremesh.loandroid.demo.test.LoInstrumentation
+INSTRUMENTATION_RESULT: passed=true
+INSTRUMENTATION_RESULT: summary=PASS JNI ABI version query = 1
+PASS JNI contract version query = 1.0.0
+PASS JNI context create + capabilities JSON
+PASS JNI task created state
+PASS JNI task cancel request status OK
+PASS JNI task CANCEL_REQUESTED from running
+PASS JNI task CANCELLED after confirm
+PASS JNI background task callback on worker thread
+PASS JNI background task completed
+PASS JNI exception mapping invalid task -> IllegalArgumentException
+PASS JNI lifecycle from Java worker thread
+PASS JNI released context rejects task creation
+PASS SAF grant survives app force-stop (persisted after restart)
+PASS SAF revoke releases persisted grant
+INSTRUMENTATION_CODE: -1
+
+== LO_ANDROID logcat (tail) ==
+
+--------- beginning of main
+12-21 12:06:18.727 16264 16264 I LO_ANDROID: onCreate phase=grant
+12-21 12:06:18.728 16264 16284 I LO_ANDROID: start phase=grant
+12-21 12:06:18.749 16264 16284 I LO_ANDROID: JNI tests finished
+12-21 12:06:18.749 16264 16284 I LO_ANDROID: SAF launching picker initial=content://com.loremesh.loandroid.demo.documents/document/workspace
+12-21 12:06:18.886 16264 16284 I LO_ANDROID: am start result: Starting: Intent { cmp=com.loremesh.loandroid.demo/.SafTestActivity (has extras) }
+12-21 12:06:21.509 16264 16284 I LO_ANDROID: clickText match='使用此文件夹  android:id/button1' class=android.widget.Button bounds=Rect(39, 2224 - 1041, 2356)
+12-21 12:06:21.916 16264 16284 I LO_ANDROID: clickText match='允许  android:id/button1' class=android.widget.Button bounds=Rect(788, 1329 - 964, 1461)
+12-21 12:06:21.950 16264 16284 I LO_ANDROID: SAF allow click=true
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS JNI ABI version query = 1
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS JNI contract version query = 1.0.0
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS JNI context create + capabilities JSON
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS JNI task created state
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS JNI task cancel request status OK
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS JNI task CANCEL_REQUESTED from running
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS JNI task CANCELLED after confirm
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS JNI background task callback on worker thread
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS JNI background task completed
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS JNI exception mapping invalid task -> IllegalArgumentException
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS JNI lifecycle from Java worker thread
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS JNI released context rejects task creation
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS SAF picker Use this folder click
+12-21 12:06:22.208 16264 16284 I LO_ANDROID: PASS SAF grant persisted read+write uri=content://com.loremesh.loandroid.demo.documents/tree/workspace
+12-21 12:06:22.225 16264 16284 I LO_ANDROID: LO_ANDROID_RESULT PASS phase=grant
+12-21 12:06:23.499 16399 16399 I LO_ANDROID: onCreate phase=verify
+12-21 12:06:23.500 16399 16418 I LO_ANDROID: start phase=verify
+12-21 12:06:23.508 16399 16418 I LO_ANDROID: JNI tests finished
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS JNI ABI version query = 1
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS JNI contract version query = 1.0.0
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS JNI context create + capabilities JSON
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS JNI task created state
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS JNI task cancel request status OK
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS JNI task CANCEL_REQUESTED from running
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS JNI task CANCELLED after confirm
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS JNI background task callback on worker thread
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS JNI background task completed
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS JNI exception mapping invalid task -> IllegalArgumentException
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS JNI lifecycle from Java worker thread
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS JNI released context rejects task creation
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS SAF grant survives app force-stop (persisted after restart)
+12-21 12:06:23.517 16399 16418 I LO_ANDROID: PASS SAF revoke releases persisted grant
+12-21 12:06:23.529 16399 16418 I LO_ANDROID: LO_ANDROID_RESULT PASS phase=verify
+

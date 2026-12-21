@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "id": "P3-06-TYPESCRIPT-SDK",
+  "title": "官方 TypeScript SDK（远端 API）",
+  "phase": "Phase 3",
+  "status": "PASSED",
+  "priority": "P1",
+  "risk_level": "HIGH",
+  "owner_role": "SDK Lead",
+  "depends_on": [
+    "P0-02",
+    "P0-08",
+    "P2-01-SERVER-CONTROL",
+    "P2-03-DATA-TRANSFER"
+  ],
+  "parallel_group": "sdk-bindings",
+  "objective": "交付正式 TypeScript SDK，覆盖 Lo Server Control Plane、Operation/Task、事件游标和受控 Data Plane 调用；不将 Browser/WASM 本地 VCS 能力默认为 Stable。",
+  "scope": [
+    "从 OpenAPI 与事件 Contract 生成底层 DTO/Client，再提供符合 TypeScript 习惯的手写包装。",
+    "提供显式 Client Context、认证凭据注入、Capability Query、AbortSignal 取消、Task/Operation 查询和恢复。",
+    "实现 SSE Last-Event-ID/游标恢复与 JSON Schema 事件校验。",
+    "Data Plane 传输只使用正式版本化 Frame/Transfer Contract 和短时 Transfer Capability，不暴露 Lore 私有序列化。",
+    "声明并验证 Node/Browser 等运行时能力矩阵；浏览器本地 VCS、WASM Core、OPFS/IndexedDB 持久化在独立 Spike 通过前保持 Experimental/DEFERRED。",
+    "发布独立语义化版本、兼容范围、Conformance 结果和最小示例。"
+  ],
+  "allowed_paths": [
+    "bindings/typescript/**",
+    "contracts/openapi/**",
+    "contracts/events/**",
+    "contracts/frames/**",
+    "tests/sdk-typescript/**",
+    "docs/sdk/typescript/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "SDK-TS-001"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "TypeScript SDK 从 Contract 生成的 DTO/Client 与源文件无漂移。",
+    "认证注入、Capability Query、Task Handle、取消、SSE 断点恢复和结构化错误通过 Conformance。",
+    "Data Plane 使用受控 Transfer Capability、边界检查和版本协商。",
+    "运行时支持矩阵有真实测试证据；未验证的 Browser/WASM 能力明确标记 Experimental/DEFERRED。",
+    "SDK 版本独立发布，兼容范围、迁移说明和示例齐全。"
+  ],
+  "verification": [
+    "TypeScript typecheck/build and generated-client drift check",
+    "SDK Conformance tests against real Lo Server test instance",
+    "SSE reconnect/Last-Event-ID and AbortSignal cancellation tests",
+    "runtime capability matrix tests"
+  ],
+  "expected_evidence": [
+    "typescript-sdk-conformance.log",
+    "typescript-runtime-capability-matrix.json",
+    "generated-client-drift.log",
+    "typescript-sdk-release-manifest.json"
+  ],
+  "resource_budget": {
+    "network": "approved test Lo Server endpoints only",
+    "credentials": "disposable test credentials through Credential Broker",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "SDK releases are immutable; publish a corrected patch version rather than replacing an existing artifact. Preserve generated contract version and raw conformance logs. If a runtime fails conformance, keep that runtime Experimental without blocking independently conforming runtimes.",
+  "blocker_policy": "Do all safe independent work. Record missing Server Contract, runtime limitation, credentials or environment evidence precisely; mark BLOCKED/NEEDS_USER_INPUT without weakening authentication, authorization or platform scope.",
+  "forbidden_actions": [
+    "把 Browser/WASM 本地 VCS 标记为 V0.1 Stable 而无真实证据",
+    "在 SDK 中重实现认证/授权策略或绕过 Gateway",
+    "暴露 Lore 私有类型/序列化",
+    "硬编码或记录真实 Token/私钥"
+  ]
+}

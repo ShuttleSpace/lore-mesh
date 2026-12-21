@@ -1,0 +1,8 @@
+[package]
+name = "lo-bundle"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lo-domain = { path = "../lo-domain" }
+sha2 = "0.10.9"

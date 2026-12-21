@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "id": "P0-04",
+  "title": "Domain Model、强类型 ID 与状态机",
+  "phase": "Phase 0",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "HIGH",
+  "owner_role": "Domain Architect",
+  "depends_on": [
+    "P0-02"
+  ],
+  "parallel_group": null,
+  "objective": "冻结 Lo Domain 的核心实体、强类型 ID、生命周期、状态机、不变量和 Use Case 边界。",
+  "scope": [
+    "定义 Repo/Replica/Instance/Device/Branch/Revision/Remote/Session/Operation/Bundle/Plugin 等类型。",
+    "定义 Branch、Operation、Session、Approval、Plugin Trust 生命周期。",
+    "定义 Command/Query、领域错误和事件接口。",
+    "写状态转移表和 property-based tests。"
+  ],
+  "allowed_paths": [
+    "crates/lo-domain/**",
+    "contracts/json-schema/domain/**",
+    "tests/domain/**",
+    "docs/domain/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "ENG-004"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "所有公共身份强类型化。",
+    "状态转换非法输入被拒绝。",
+    "不变量/property tests 通过。",
+    "lo-domain 无平台/Lore/Tokio/SQLite 依赖。"
+  ],
+  "verification": [
+    "`cargo test -p lo-domain`",
+    "`cargo clippy -p lo-domain --all-targets -- -D warnings`",
+    "domain conformance tests"
+  ],
+  "expected_evidence": [
+    "domain-model.md",
+    "state-transition-matrix.md",
+    "domain-test.log"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "Lore 私有类型进入 lo-domain",
+    "使用字符串 ID 绕过类型区分",
+    "在多个 crate 重复定义状态常量"
+  ]
+}

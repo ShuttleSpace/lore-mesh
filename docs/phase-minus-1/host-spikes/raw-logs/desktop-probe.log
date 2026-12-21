@@ -1,0 +1,6 @@
+{"op":"roundtrip","path":"/tmp/lo-desktop-spike/state.txt","persisted":true,"value":"desktop-persisted-v1"}
+exit=0
+{"op":"write-crash","phase":"abrupt-exit"}
+crash_exit=9
+{"op":"recover","persisted_state":"pending","lock_present":true,"recovered":true}
+recover_exit=0

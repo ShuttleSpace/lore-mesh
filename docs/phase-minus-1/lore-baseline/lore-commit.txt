@@ -1,0 +1,7 @@
+collected_at=2026-12-20T13:08:03Z
+lore_path=/tmp/lore-upstream
+remote=https://github.com/EpicGames/lore.git
+commit=8359fdf770ec19e21feff82b3f6698fad0129aeb
+branch=
+dirty=0
+submodules=0

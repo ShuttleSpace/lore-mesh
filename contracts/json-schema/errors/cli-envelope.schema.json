@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://lo.dev/schemas/errors/cli-envelope-v1.json",
+  "title": "Lo CLI JSON/JSONL envelope",
+  "type": "object",
+  "required": ["schema_version", "ok", "command", "data", "error"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "ok": { "type": "boolean" },
+    "command": { "type": "string", "minLength": 1 },
+    "data": { "type": ["object", "array", "string", "number", "boolean", "null"] },
+    "error": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "api-error.schema.json" }
+      ]
+    }
+  }
+}

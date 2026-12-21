@@ -1,0 +1,101 @@
++ /opt/homebrew/opt/python@3.14/bin/python3.14 /Users/humphrey/Project/Combine/lore-mesh/tools/release/build_desktop_release.py /Users/humphrey/Project/Combine/lore-mesh/dist/desktop
++ cargo build --release --bin lo
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:33:1
+   |
+33 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+warning: unused import: `OpenOptions`
+ --> crates/lo-bundle/src/lib.rs:5:27
+  |
+5 | use std::fs::{self, File, OpenOptions};
+  |                           ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> crates/lo-bundle/src/lib.rs:298:13
+    |
+298 | ...   let mut write_all = |bytes: &[u8], f: &mut File, hasher: &mut Sha256| -> Result<(), BundleError> { f.write_all(bytes).map_err...
+    |           ----^^^^^^^^^
+    |           |
+    |           help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `lo-bundle` (lib) generated 2 warnings (run `cargo fix --lib -p lo-bundle` to apply 2 suggestions)
+warning: unused import: `std::collections::BTreeMap`
+ --> apps/lo-cli/src/main.rs:1:5
+  |
+1 | use std::collections::BTreeMap;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `PathIssueKind`
+  --> apps/lo-cli/src/main.rs:12:25
+   |
+12 | use lo_api::workspace::{PathIssueKind, ScanReport, WorkspaceIndex};
+   |                         ^^^^^^^^^^^^^
+
+warning: unused import: `LorePort`
+  --> apps/lo-cli/src/main.rs:16:73
+   |
+16 | use lo_lore_adapter::{default_lore_binary, CancelToken, CliLoreAdapter, LorePort, ProgressEvent};
+   |                                                                         ^^^^^^^^
+
+warning: variable does not need to be mutable
+   --> apps/lo-cli/src/main.rs:711:13
+    |
+711 |         let mut check = Store::open(backup).map_err(map_store_error)?;
+    |             ----^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> apps/lo-cli/src/main.rs:741:9
+    |
+741 |     let mut store = open_store(p)?;
+    |         ----^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: function `optional_str` is never used
+   --> apps/lo-cli/src/main.rs:138:4
+    |
+138 | fn optional_str(s: &Option<String>) -> String {
+    |    ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `map_path` is never used
+   --> apps/lo-cli/src/main.rs:198:4
+    |
+198 | fn map_path(err: impl std::fmt::Display) -> ApiError {
+    |    ^^^^^^^^
+
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[79568]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <0CD2A5EB-71C0-36E9-A5D6-21645D10A1A1> /Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lo-cli` (bin "lo") generated 8 warnings (run `cargo fix --bin "lo" -p lo-cli` to apply 4 suggestions)
+    Finished `release` profile [optimized] target(s) in 0.25s
++ /Users/humphrey/Project/Combine/lore-mesh/target/release/lo version
++ rustc --version
+fatal: not a git repository (or any of the parent directories): .git
+{"artifact": "/Users/humphrey/Project/Combine/lore-mesh/dist/desktop/lore-mesh-0.1.0-darwin-arm64.tar.gz", "sha256": "64b6f6716d66e2ba3a4e584a2c105555f87c3e7a623035246f4004b82dc46374", "platform": "darwin-arm64", "version": "0.1.0"}
++ /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-prefix-ci5iyvkc/bin/lo version
++ /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-prefix-ci5iyvkc/bin/lo version
+DESKTOP_INSTALL PASS install upgrade rollback recovery sha256 verified
+STABLE_PLATFORMS macos-arm64
+UNVERIFIED_PLATFORMS windows-x64 linux-x64

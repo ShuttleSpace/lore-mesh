@@ -1,0 +1,16 @@
+[package]
+name = "lo-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "lo"
+path = "src/main.rs"
+
+[dependencies]
+lo-domain = { path = "../../crates/lo-domain" }
+lo-api = { path = "../../crates/lo-api" }
+lo-host = { path = "../../crates/lo-host" }
+lo-state-store = { path = "../../crates/lo-state-store" }
+lo-lore-adapter = { path = "../../crates/lo-lore-adapter" }
+lo-bundle = { path = "../../crates/lo-bundle" }

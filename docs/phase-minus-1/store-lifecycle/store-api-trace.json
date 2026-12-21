@@ -1,0 +1,823 @@
+{
+  "meta": {
+    "source_kind": "real_lore",
+    "tool": "lore CLI",
+    "lore": "/tmp/lore-target/release/lore",
+    "server": "/tmp/lore-target/release/loreserver"
+  },
+  "steps": [
+    {
+      "step": "create-repo",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "create",
+        "lore://127.0.0.1:42437/lifecycle-demo",
+        "--description",
+        "P-1-03 lifecycle"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 34,
+      "output": "Created repository lifecycle-demo in /private/tmp/lore-lifecycle-work/c1 with ID 01a29398c57570f6b9469def3802cc6d\n"
+    },
+    {
+      "step": "create/status",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 12,
+      "output": "Repository 01a29398c57570f6b9469def3802cc6d\nOn branch main revision 0 -> 0000000000000000000000000000000000000000000000000000000000000000\nRemote revision 0 -> 0000000000000000000000000000000000000000000000000000000000000000\nLocal branch in sync with remote\nNo tracked changes\n"
+    },
+    {
+      "step": "base-scan",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 16,
+      "output": "Repository 01a29398c57570f6b9469def3802cc6d\nOn branch main revision 0 -> 0000000000000000000000000000000000000000000000000000000000000000\nRemote revision 0 -> 0000000000000000000000000000000000000000000000000000000000000000\nLocal branch in sync with remote\nUntracked files:\nA base.txt\nTracked changes: 1 added\n"
+    },
+    {
+      "step": "base-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "base.txt"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 14,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state d00693de0256cf44b833102d9f9eef0b9cec10e3ed86700830e7a453ebfdb47f\n"
+    },
+    {
+      "step": "base-commit",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "base commit"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 25,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 8 bytes/8 bytes (1 modified, 0 deleted)\nRepository: 01a29398c57570f6b9469def3802cc6d\nRevision  : 1\nSignature : 5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:16:32 +0000\n    base commit\nCommit succeeded\n\n"
+    },
+    {
+      "step": "base-push",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 16,
+      "output": "Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731 to branch main\nPushed revision 1 -> 5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731 to branch main\n"
+    },
+    {
+      "step": "base-verify",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "verify"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 50,
+      "output": "Verified repository state integrity\n"
+    },
+    {
+      "step": "clone-instance2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "clone",
+        "lore://127.0.0.1:42437/lifecycle-demo",
+        "c2",
+        "--use-shared-store"
+      ],
+      "cwd": "<WORK>",
+      "exit_code": 0,
+      "duration_ms": 49,
+      "output": "[Warn] Creating new shared store for remote lore://127.0.0.1:42437 in shared store at /tmp/lore-lifecycle-work/home/Library/Application Support/com.epicgames.lore/shared_store/127.0.0.1_42437/shared_store\nCloning repository 01a29398c57570f6b9469def3802cc6d branch main into /private/tmp/lore-lifecycle-work/c2\nPull state 5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\nCloned 1/1 files (8 bytes/8 bytes)\nBranch main revision 5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\nCloned in 0.04s\n"
+    },
+    {
+      "step": "shared-store-info",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "shared-store",
+        "info"
+      ],
+      "cwd": "<WORK>/c2",
+      "exit_code": 0,
+      "duration_ms": 7,
+      "output": "Shared store will be used automatically: false\nRemote URL: 127.0.0.1:42437\n  Path: /tmp/lore-lifecycle-work/home/Library/Application Support/com.epicgames.lore/shared_store/127.0.0.1_42437/shared_store\n  Exists: true\n"
+    },
+    {
+      "step": "c1-scan-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 19,
+      "output": "Repository 01a29398c57570f6b9469def3802cc6d\nOn branch main revision 1 -> 5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\nRemote revision 1 -> 5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\nLocal branch in sync with remote\nUntracked files:\nA one.txt\nTracked changes: 1 added\n"
+    },
+    {
+      "step": "c1-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "one.txt"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 19,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 1150b99c2db03b2d68e1108eeacd5cb450ca590e29a64cfc3b70366d82621201\n"
+    },
+    {
+      "step": "c2-scan-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/c2",
+      "exit_code": 0,
+      "duration_ms": 17,
+      "output": "Repository 01a29398c57570f6b9469def3802cc6d\nOn branch main revision 1 -> 5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\nRemote revision 1 -> 5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\nLocal branch in sync with remote\nUntracked files:\nA two.txt\nTracked changes: 1 added\n"
+    },
+    {
+      "step": "c2-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "two.txt"
+      ],
+      "cwd": "<WORK>/c2",
+      "exit_code": 0,
+      "duration_ms": 17,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 374120adecb42ee9061d30542f9f80dd6927430477ff69b119cc4b464a1fa641\n"
+    },
+    {
+      "step": "c1-staged-status",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--json"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 17,
+      "output": "{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01a29398c57570f6b9469def3802cc6d\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"branchName\":\"main\",\"revision\":\"5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\",\"revisionNumber\":1,\"revisionStaged\":\"1150b99c2db03b2d68e1108eeacd5cb450ca590e29a64cfc3b70366d82621201\",\"revisionMerged\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionMergedParentBranch\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionLocal\":\"5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\",\"revisionLocalNumber\":1,\"revisionRemote\":\"5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\",\"revisionRemoteNumber\":1,\"isLocalAhead\":0,\"isRemoteAhead\":0,\"remoteAvailable\":1,\"remoteAuthorized\":1,\"remoteBranchExist\":1,\"remoteUnauthenticated\":0}}\n{\"tagName\":\"repositoryStatusFile\",\"data\":{\"path\":\"one.txt\",\"size\":13,\"action\":\"add\",\"type\":\"file\",\"flagStaged\":true,\"flagMerged\":false,\"flagConflict\":false,\"flagConflictUnresolved\":false,\"flagConflictAutomerged\":false,\"flagConflictMine\":false,\"flagConflictTheirs\":false,\"flagDirty\":true,\"fromPath\":\"\"}}\n{\"tagName\":\"complete\",\"data\":{\"status\":0,\"error\":{\"errorCode\":0,\"message\":\"\",\"traceLocations\":[]}}}\n"
+    },
+    {
+      "step": "c2-staged-status",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--json"
+      ],
+      "cwd": "<WORK>/c2",
+      "exit_code": 0,
+      "duration_ms": 13,
+      "output": "{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01a29398c57570f6b9469def3802cc6d\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"branchName\":\"main\",\"revision\":\"5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\",\"revisionNumber\":1,\"revisionStaged\":\"374120adecb42ee9061d30542f9f80dd6927430477ff69b119cc4b464a1fa641\",\"revisionMerged\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionMergedParentBranch\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionLocal\":\"5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\",\"revisionLocalNumber\":1,\"revisionRemote\":\"5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\",\"revisionRemoteNumber\":1,\"isLocalAhead\":0,\"isRemoteAhead\":0,\"remoteAvailable\":1,\"remoteAuthorized\":1,\"remoteBranchExist\":1,\"remoteUnauthenticated\":0}}\n{\"tagName\":\"repositoryStatusFile\",\"data\":{\"path\":\"two.txt\",\"size\":13,\"action\":\"add\",\"type\":\"file\",\"flagStaged\":true,\"flagMerged\":false,\"flagConflict\":false,\"flagConflictUnresolved\":false,\"flagConflictAutomerged\":false,\"flagConflictMine\":false,\"flagConflictTheirs\":false,\"flagDirty\":true,\"fromPath\":\"\"}}\n{\"tagName\":\"complete\",\"data\":{\"status\":0,\"error\":{\"errorCode\":0,\"message\":\"\",\"traceLocations\":[]}}}\n"
+    },
+    {
+      "step": "c1-commit",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "instance one commit"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 36,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 13 bytes/13 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a29398c57570f6b9469def3802cc6d\nRevision  : 2\nSignature : 1661b6ed4f94602e4a267a8367b436d1875131bacffd5339cdeb49527572ab45\nParent    : 5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:16:32 +0000\n    instance one commit\nCommit succeeded\n\n"
+    },
+    {
+      "step": "c1-push",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 20,
+      "output": "Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a29398c57570f6b9469def3802cc6d\nPushing 1661b6ed4f94602e4a267a8367b436d1875131bacffd5339cdeb49527572ab45 to branch main\nPushed revision 2 -> 1661b6ed4f94602e4a267a8367b436d1875131bacffd5339cdeb49527572ab45 to branch main\n"
+    },
+    {
+      "step": "c2-commit-parallel",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "instance two commit"
+      ],
+      "cwd": "<WORK>/c2",
+      "exit_code": 0,
+      "duration_ms": 29,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 13 bytes/13 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a29398c57570f6b9469def3802cc6d\nRevision  : 2\nSignature : ec47eca6359bdcd5c2c32df1d5dc1e74b58257f659db3647af32a6d6380ccc28\nParent    : 5590751d263390febda2a920d051cfd3a5b81d53edff7d38691d9815bed9a731\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:16:32 +0000\n    instance two commit\nCommit succeeded\n\n"
+    },
+    {
+      "step": "c2-push-cas-expect-fail",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/c2",
+      "exit_code": 41,
+      "duration_ms": 15,
+      "output": "[Error] The branch's latest revision has moved on; sync to bring in its new revisions\n  at lore-revision/src/branch/push.rs:2904:5\n  at lore-revision/src/branch/push.rs:2904 - Branch has diverged, sync to merge remote changes\n"
+    },
+    {
+      "step": "c3-clone",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "clone",
+        "lore://127.0.0.1:42437/lifecycle-demo",
+        "c3",
+        "--use-shared-store"
+      ],
+      "cwd": "<WORK>",
+      "exit_code": 0,
+      "duration_ms": 31,
+      "output": "Cloning repository 01a29398c57570f6b9469def3802cc6d branch main into /private/tmp/lore-lifecycle-work/c3\nPull state 1661b6ed4f94602e4a267a8367b436d1875131bacffd5339cdeb49527572ab45\nCloned 2/2 files (21 bytes/21 bytes)\nBranch main revision 1661b6ed4f94602e4a267a8367b436d1875131bacffd5339cdeb49527572ab45\nCloned in 0.02s\n"
+    },
+    {
+      "step": "c3-scan-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/c3",
+      "exit_code": 0,
+      "duration_ms": 18,
+      "output": "Repository 01a29398c57570f6b9469def3802cc6d\nOn branch main revision 2 -> 1661b6ed4f94602e4a267a8367b436d1875131bacffd5339cdeb49527572ab45\nRemote revision 2 -> 1661b6ed4f94602e4a267a8367b436d1875131bacffd5339cdeb49527572ab45\nLocal branch in sync with remote\nUntracked files:\nA two.txt\nTracked changes: 1 added\n"
+    },
+    {
+      "step": "c3-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "two.txt"
+      ],
+      "cwd": "<WORK>/c3",
+      "exit_code": 0,
+      "duration_ms": 16,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 848a82565f99139fa0e95d875cbe2e2f0f8456edc16c4d014882a582e537b62b\n"
+    },
+    {
+      "step": "c3-commit",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "instance three commit"
+      ],
+      "cwd": "<WORK>/c3",
+      "exit_code": 0,
+      "duration_ms": 28,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 13 bytes/13 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a29398c57570f6b9469def3802cc6d\nRevision  : 3\nSignature : 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nParent    : 1661b6ed4f94602e4a267a8367b436d1875131bacffd5339cdeb49527572ab45\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:16:33 +0000\n    instance three commit\nCommit succeeded\n\n"
+    },
+    {
+      "step": "c3-push",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/c3",
+      "exit_code": 0,
+      "duration_ms": 17,
+      "output": "Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a29398c57570f6b9469def3802cc6d\nPushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877 to branch main\nPushed revision 3 -> 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877 to branch main\n"
+    },
+    {
+      "step": "c1-sync-see-c3",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "sync",
+        "--remote"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 65,
+      "output": "Sync from remote lore://127.0.0.1:42437\nOn branch main revision 2 -> 1661b6ed4f94602e4a267a8367b436d1875131bacffd5339cdeb49527572ab45\nSynchronizing to revision 3 -> 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nCalculating deltas 2 -> 3\nVerifying 1 changes with local file system\n\n"
+    },
+    {
+      "step": "c1-sync-materialize",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "sync"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 15,
+      "output": "Already on branch main latest revision 3 -> 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\n\n"
+    },
+    {
+      "step": "c1-verify",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "verify"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 38,
+      "output": "Verified repository state integrity\n"
+    },
+    {
+      "step": "c1-history",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "history",
+        "--oneline"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 14,
+      "output": "3 instance three commit\n2 instance one commit\n1 base commit\n"
+    },
+    {
+      "step": "c2-verify",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "verify"
+      ],
+      "cwd": "<WORK>/c2",
+      "exit_code": 0,
+      "duration_ms": 51,
+      "output": "Verified repository state integrity\n"
+    },
+    {
+      "step": "c2-history",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "history",
+        "--oneline"
+      ],
+      "cwd": "<WORK>/c2",
+      "exit_code": 0,
+      "duration_ms": 17,
+      "output": "2 instance two commit\n1 base commit\n"
+    },
+    {
+      "step": "c1-file-read-rev1",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "file",
+        "write",
+        "--revision",
+        "1",
+        "--path",
+        "base.txt",
+        "--output",
+        "<WORK>/read-base.txt"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 17,
+      "output": "File written /tmp/lore-lifecycle-work/read-base.txt\n"
+    },
+    {
+      "step": "branch-create-feature",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "branch",
+        "create",
+        "feature"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 19,
+      "output": "Created branch feature at revision 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\n  Scope: default (2d2813c43c7c0093d04217c49e356afe), inherited from the parent branch\n"
+    },
+    {
+      "step": "branch-switch-feature",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "branch",
+        "switch",
+        "feature"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 17,
+      "output": "Switching branch to feature, using current local latest revision 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nCalculating deltas 3 -> 3\nSwitched to branch feature revision 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\n"
+    },
+    {
+      "step": "feature-scan-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 20,
+      "output": "Repository 01a29398c57570f6b9469def3802cc6d\nOn branch feature revision 3 -> 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nRemote branch does not exist\nUntracked files:\nA feature.txt\nTracked changes: 1 added\n"
+    },
+    {
+      "step": "feature-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "feature.txt"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 18,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state f5810fa966fc032a681014774a2b002b5c016075f986163215db74bcad39ae50\n"
+    },
+    {
+      "step": "feature-commit",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "feature commit"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 36,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 16 bytes/16 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a29398c57570f6b9469def3802cc6d\nRevision  : 4\nSignature : 0ce9352a172d43791b55ba47463ba37a53d54607066db3bd5512a09faceb47fb\nParent    : 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nBranch    : 01a29398c87d7726b14157e392ba34a5\nDate      : Sun, 20 Dec 2026 13:16:33 +0000\n    feature commit\nCommit succeeded\n\n"
+    },
+    {
+      "step": "branch-list",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "branch",
+        "list"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 16,
+      "output": "Local branches:\n* feature\n  main\n"
+    },
+    {
+      "step": "feature-push",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 19,
+      "output": "Creating branch feature at 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nPushing 1 fragment(s)\nPushed 1 fragment(s), 227 bytes\nPushing 0ce9352a172d43791b55ba47463ba37a53d54607066db3bd5512a09faceb47fb to branch feature\nPushed revision 4 -> 0ce9352a172d43791b55ba47463ba37a53d54607066db3bd5512a09faceb47fb to branch feature\n"
+    },
+    {
+      "step": "branch-switch-main",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "branch",
+        "switch",
+        "main"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 18,
+      "output": "Switching branch to main, using current remote latest revision 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nCalculating deltas 4 -> 3\nVerifying 1 changes with local file system\nSwitched to branch main revision 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\n"
+    },
+    {
+      "step": "feature-clone",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "clone",
+        "lore://127.0.0.1:42437/lifecycle-demo",
+        "feature-clone",
+        "--branch",
+        "feature"
+      ],
+      "cwd": "<WORK>",
+      "exit_code": 0,
+      "duration_ms": 45,
+      "output": "Resolving latest revision on branch 01a29398c87d7726b14157e392ba34a5\nCloning repository 01a29398c57570f6b9469def3802cc6d branch feature into /private/tmp/lore-lifecycle-work/feature-clone\nPull state 0ce9352a172d43791b55ba47463ba37a53d54607066db3bd5512a09faceb47fb\nCloned 4/4 files (50 bytes/50 bytes)\nBranch feature revision 0ce9352a172d43791b55ba47463ba37a53d54607066db3bd5512a09faceb47fb\nCloned in 0.04s\n"
+    },
+    {
+      "step": "offline-after-stop-status",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 19,
+      "output": "Repository 01a29398c57570f6b9469def3802cc6d\nOn branch main revision 3 -> 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nNo tracked changes\n"
+    },
+    {
+      "step": "offline-after-stop-history",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "history",
+        "--oneline"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 14,
+      "output": "3 instance three commit\n2 instance one commit\n1 base commit\n"
+    },
+    {
+      "step": "offline-after-stop-verify",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "verify"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 39,
+      "output": "Verified repository state integrity\n"
+    },
+    {
+      "step": "post-restart-sync",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "sync",
+        "--remote"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 28,
+      "output": "Already on branch main latest revision 3 -> 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\n\n"
+    },
+    {
+      "step": "post-restart-verify",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "verify"
+      ],
+      "cwd": "<WORK>/c1",
+      "exit_code": 0,
+      "duration_ms": 42,
+      "output": "Verified repository state integrity\n"
+    },
+    {
+      "step": "race-clone-c5",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "clone",
+        "lore://127.0.0.1:42437/lifecycle-demo",
+        "c5"
+      ],
+      "cwd": "<WORK>",
+      "exit_code": 0,
+      "duration_ms": 42,
+      "output": "Cloning repository 01a29398c57570f6b9469def3802cc6d branch main into /private/tmp/lore-lifecycle-work/c5\nPull state 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nCloned 3/3 files (34 bytes/34 bytes)\nBranch main revision 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nCloned in 0.03s\n"
+    },
+    {
+      "step": "race-c5-scan",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/c5",
+      "exit_code": 0,
+      "duration_ms": 18,
+      "output": "Repository 01a29398c57570f6b9469def3802cc6d\nOn branch main revision 3 -> 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nRemote revision 3 -> 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nLocal branch in sync with remote\nUntracked files:\nA raceA.txt\nA raceB.txt\nTracked changes: 2 added\n"
+    },
+    {
+      "step": "race-c5-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "raceA.txt"
+      ],
+      "cwd": "<WORK>/c5",
+      "exit_code": 0,
+      "duration_ms": 15,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 3166efa7b97106cb3a775c65224aaae72179ea0e9c677f987957c3ee54d1a47b\n"
+    },
+    {
+      "step": "race-c5-commit",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "race A"
+      ],
+      "cwd": "<WORK>/c5",
+      "exit_code": 0,
+      "duration_ms": 28,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 7 bytes/7 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a29398c57570f6b9469def3802cc6d\nRevision  : 4\nSignature : 017f501d4001484ed997ad41fa8eb6ceae5949af97c68377f9f20740ea163d39\nParent    : 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:16:34 +0000\n    race A\nCommit succeeded\n\n"
+    },
+    {
+      "step": "race-clone-c6",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "clone",
+        "lore://127.0.0.1:42437/lifecycle-demo",
+        "c6"
+      ],
+      "cwd": "<WORK>",
+      "exit_code": 0,
+      "duration_ms": 41,
+      "output": "Cloning repository 01a29398c57570f6b9469def3802cc6d branch main into /private/tmp/lore-lifecycle-work/c6\nPull state 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nCloned 3/3 files (34 bytes/34 bytes)\nBranch main revision 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nCloned in 0.03s\n"
+    },
+    {
+      "step": "race-c6-scan",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/c6",
+      "exit_code": 0,
+      "duration_ms": 18,
+      "output": "Repository 01a29398c57570f6b9469def3802cc6d\nOn branch main revision 3 -> 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nRemote revision 3 -> 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nLocal branch in sync with remote\nUntracked files:\nA raceB.txt\nTracked changes: 1 added\n"
+    },
+    {
+      "step": "race-c6-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "raceB.txt"
+      ],
+      "cwd": "<WORK>/c6",
+      "exit_code": 0,
+      "duration_ms": 15,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 315088167b9de60d8ab1b99c812ac2bde0b2e15bbe1b398e76b71c9b51ce954f\n"
+    },
+    {
+      "step": "race-c6-commit",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "race B"
+      ],
+      "cwd": "<WORK>/c6",
+      "exit_code": 0,
+      "duration_ms": 27,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 7 bytes/7 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a29398c57570f6b9469def3802cc6d\nRevision  : 4\nSignature : ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800\nParent    : 28edaa4a9de4879fa57de14cf4f3c20595d52f4382dc5807a1a44e3710565877\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:16:34 +0000\n    race B\nCommit succeeded\n\n"
+    },
+    {
+      "step": "race-push-c5",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/c5",
+      "exit_code": 41,
+      "duration_ms": 23,
+      "output": "Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a29398c57570f6b9469def3802cc6d\nPushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 017f501d4001484ed997ad41fa8eb6ceae5949af97c68377f9f20740ea163d39 to branch main\n[Error] The branch's latest revision has moved on; sync to bring in its new revisions\n  at lore-transport/src/error.rs:217:35\n  at lore-transport/src/error.rs:252 - Branch push is not a fast-forward; branch latest: ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800\n  at lore-revision/src/branch/push.rs:3641 - pushing branch to remote\n"
+    },
+    {
+      "step": "race-push-c6",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/c6",
+      "exit_code": 0,
+      "duration_ms": 23,
+      "output": "Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a29398c57570f6b9469def3802cc6d\nPushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800 to branch main\nPushed revision 4 -> ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800 to branch main\n"
+    },
+    {
+      "step": "race-verify-fresh-clone",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "clone",
+        "lore://127.0.0.1:42437/lifecycle-demo",
+        "race-check"
+      ],
+      "cwd": "<WORK>",
+      "exit_code": 0,
+      "duration_ms": 39,
+      "output": "Cloning repository 01a29398c57570f6b9469def3802cc6d branch main into /private/tmp/lore-lifecycle-work/race-check\nPull state ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800\nCloned 4/4 files (41 bytes/41 bytes)\nBranch main revision ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800\nCloned in 0.03s\n"
+    },
+    {
+      "step": "race-history",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "history",
+        "--oneline"
+      ],
+      "cwd": "<WORK>/race-check",
+      "exit_code": 0,
+      "duration_ms": 19,
+      "output": "4 race B\n3 instance three commit\n2 instance one commit\n1 base commit\n"
+    },
+    {
+      "step": "crash-clone",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "clone",
+        "lore://127.0.0.1:42437/lifecycle-demo",
+        "c7"
+      ],
+      "cwd": "<WORK>",
+      "exit_code": 0,
+      "duration_ms": 85,
+      "output": "Cloning repository 01a29398c57570f6b9469def3802cc6d branch main into /private/tmp/lore-lifecycle-work/c7\nPull state ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800\nCloned 4/4 files (41 bytes/41 bytes)\nBranch main revision ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800\nCloned in 0.08s\n"
+    },
+    {
+      "step": "crash-scan",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/c7",
+      "exit_code": 0,
+      "duration_ms": 19,
+      "output": "Repository 01a29398c57570f6b9469def3802cc6d\nOn branch main revision 4 -> ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800\nRemote revision 4 -> ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800\nLocal branch in sync with remote\nUntracked files:\nA big.bin\nTracked changes: 1 added\n"
+    },
+    {
+      "step": "crash-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "big.bin"
+      ],
+      "cwd": "<WORK>/c7",
+      "exit_code": 0,
+      "duration_ms": 15,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state d8fe1dd2ab81e4166435df64639df0314127f067247031e7a8fb7921cd977365\n"
+    },
+    {
+      "step": "crash-reopen-status",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/c7",
+      "exit_code": 0,
+      "duration_ms": 15,
+      "output": "Repository 01a29398c57570f6b9469def3802cc6d\nOn branch main revision 4 -> ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800\nRemote revision 4 -> ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800\nLocal branch in sync with remote\nChanges staged for commit:\nA big.bin \nTracked changes: 1 added\n"
+    },
+    {
+      "step": "crash-reopen-verify",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "verify"
+      ],
+      "cwd": "<WORK>/c7",
+      "exit_code": 0,
+      "duration_ms": 52,
+      "output": "Verified repository state integrity\n"
+    },
+    {
+      "step": "crash-restage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "big.bin"
+      ],
+      "cwd": "<WORK>/c7",
+      "exit_code": 0,
+      "duration_ms": 17,
+      "output": "Staging file system changes\nNo changes staged\n"
+    },
+    {
+      "step": "crash-retry-commit",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "recovered commit"
+      ],
+      "cwd": "<WORK>/c7",
+      "exit_code": 0,
+      "duration_ms": 568,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 64.00 MiB/64.00 MiB (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a29398c57570f6b9469def3802cc6d\nRevision  : 5\nSignature : e41dd86ef0230c4756a6bb23365d0f5afa8dd17d6bcff1f0483086eeaa03ea6d\nParent    : ee77c0cdd2f50906ccdd7f3ddfe1c8ac8ab9960e22b61c9a68360e6e40804800\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:16:35 +0000\n    recovered commit\nCommit succeeded\n\n"
+    },
+    {
+      "step": "crash-verify-after",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "verify"
+      ],
+      "cwd": "<WORK>/c7",
+      "exit_code": 0,
+      "duration_ms": 37,
+      "output": "Verified repository state integrity\n"
+    },
+    {
+      "step": "crash-read-back",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "file",
+        "write",
+        "--revision",
+        "latest",
+        "--path",
+        "big.bin",
+        "--output",
+        "<WORK>/big-back.bin"
+      ],
+      "cwd": "<WORK>/c7",
+      "exit_code": 0,
+      "duration_ms": 416,
+      "output": "File written /tmp/lore-lifecycle-work/big-back.bin\n"
+    }
+  ]
+}

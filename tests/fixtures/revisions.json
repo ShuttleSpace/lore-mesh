@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0",
+  "revisions": [
+    { "revision_id": "rev-1", "parents": [], "branch_id": "branch-main", "message": "fixture root", "created_at": "2026-01-01T00:00:00Z" },
+    { "revision_id": "rev-2", "parents": ["rev-1"], "branch_id": "branch-main", "message": "fixture change", "created_at": "2026-01-01T00:01:00Z" },
+    { "revision_id": "rev-3", "parents": ["rev-2"], "branch_id": "branch-feature", "message": "fixture feature", "created_at": "2026-01-01T00:02:00Z" }
+  ]
+}

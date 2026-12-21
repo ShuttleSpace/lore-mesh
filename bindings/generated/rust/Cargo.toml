@@ -1,0 +1,6 @@
+[package]
+name = "lo-contracts-generated"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

@@ -1,0 +1,11 @@
+[package]
+name = "lo-ffi"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+lo-domain = { path = "../lo-domain" }
+lo-api = { path = "../lo-api" }

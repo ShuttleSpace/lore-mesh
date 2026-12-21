@@ -1,0 +1,8 @@
+PASS lo-bundle roundtrip/malformed/zstd/import tests
+PASS CLI bundle export/inspect/verify roundtrip
+PASS CLI bundle import verifies before refs/objects visible
+PASS CLI bundle import is idempotent
+PASS stale/conflicting import preserves existing refs and objects
+PASS truncated bundle rejected without ref/object changes
+PASS Bundle Clone is explicitly DEFERRED pending official Lore API + ADR
+ALL P2-05 BUNDLE TESTS PASSED

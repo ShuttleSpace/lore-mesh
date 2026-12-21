@@ -1,0 +1,15 @@
+PASS server init layout/config
+PASS real server process start pid=53478 health={'status': 'ok', 'contract_version': '1.0.0'}
+PASS server status identity/readiness
+PASS server doctor {'ok': True, 'binary': {'path': '/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo-server', 'present': True}, 'config_ok': True, 'data_dir_writable': True, 'bind': '127.0.0.1:55899', 'bind_available': False, 'server': {'running': True, 'pid': 53478}}
+PASS server logs exposes runtime log and admin token
+PASS OpenAPI parity paths=28 operations=34
+PASS SSE replay/live headers and Last-Event-ID
+PASS proxy/host header routing and JSON error envelope
+PASS HTTP/2 boundary documented: proxy terminates H2, direct preface rejected without crash
+PASS secure bind/TLS mandate rejects unauthenticated public binding
+PASS trusted reverse-proxy public binding
+PASS server stop identity verification and status stopped
+PASS stop refuses PID identity mismatch
+PASS foreground run serves real API
+ALL P2-01 SERVER CONTROL TESTS PASSED

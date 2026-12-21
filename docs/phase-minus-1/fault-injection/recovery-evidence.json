@@ -1,0 +1,111 @@
+{
+  "fault_matrix": [
+    {
+      "scenario": "kill_during_commit",
+      "stage": "Intent/Stage commit",
+      "fault": "SIGKILL mid-commit",
+      "status": "PASS",
+      "recovery": "state consistent; history unchanged; retry roundtrip sha match",
+      "log": "kill_during_commit.log"
+    },
+    {
+      "scenario": "kill_during_push",
+      "stage": "Fragment Transfer/CAS Publish",
+      "fault": "SIGKILL mid-push",
+      "status": "PASS",
+      "recovery": "OUTCOME_UNKNOWN resolved by remote reread; retry idempotent",
+      "log": "kill_during_push.log"
+    },
+    {
+      "scenario": "server_offline",
+      "stage": "Network/remote",
+      "fault": "Server terminated before push",
+      "status": "PASS",
+      "recovery": "push fails, local commit retained, restart push success",
+      "log": "server_offline.log"
+    },
+    {
+      "scenario": "cas_conflict",
+      "stage": "CAS Publish",
+      "fault": "Concurrent branch update",
+      "status": "PASS",
+      "recovery": "stale push rejected, local history preserved, verify OK",
+      "log": "cas_conflict.log"
+    },
+    {
+      "scenario": "disk_full",
+      "stage": "Fragment/Store write",
+      "fault": "12MiB HFS volume full (ballast) + 4MiB random file",
+      "status": "PASS",
+      "recovery": "local commit retained; push fails with server error code 3; remove ballast; push retry succeeds",
+      "log": "disk_full.log"
+    },
+    {
+      "scenario": "permission_io",
+      "stage": "Store write",
+      "fault": "read-only server store directory",
+      "status": "PASS",
+      "recovery": "local commit retained; push fails; restore permissions; push retry succeeds",
+      "log": "permission_io.log"
+    },
+    {
+      "scenario": "duplicate_operation_id",
+      "stage": "Intent",
+      "fault": "duplicate ID / same and different request (surrogate: repository create explicit ID)",
+      "status": "PASS",
+      "recovery": "same id+same request idempotent; same id+different name rejected; different description accepted (finding)",
+      "log": "idempotency.log"
+    },
+    {
+      "scenario": "cancel_vs_publish_race",
+      "stage": "CAS Publish",
+      "fault": "SIGKILL mid-push surrogate (same run as kill_during_push); push has no cooperative cancel API",
+      "status": "PASS (SIGKILL surrogate in flight)",
+      "recovery": "OUTCOME_UNKNOWN resolved by remote reread; retry safe",
+      "log": "cancel_vs_publish_race.log"
+    },
+    {
+      "scenario": "sqlite_corruption",
+      "stage": "Verify/Store",
+      "fault": "SQLite corruption (isolated control-state fixture; approved harness)",
+      "status": "PASS",
+      "recovery": "corruption detected; restore clean backup; OUTCOME_UNKNOWN reconciled by remote reread; retry safe; no duplicate publish; no Lore store edits",
+      "log": "sqlite_corruption.log"
+    },
+    {
+      "scenario": "sqlite_lock_conflict",
+      "stage": "Store control-state",
+      "fault": "External BEGIN EXCLUSIVE lock held during intent",
+      "status": "PASS",
+      "recovery": "SQLITE_BUSY/locked; no partial operation row; retry after lock release succeeds",
+      "log": "sqlite_corruption.log"
+    }
+  ],
+  "assertions": {
+    "kill_during_commit": "PASS",
+    "kill_during_push_outcome_reread": "PASS",
+    "cancel_vs_publish_race": "PASS (SIGKILL surrogate in flight)",
+    "network_retry": "PASS",
+    "cas_conflict": "PASS",
+    "disk_full_retry": "PASS",
+    "permission_retry": "PASS",
+    "duplicate_operation_id": "PASS",
+    "sqlite_corruption": "PASS",
+    "sqlite_lock_conflict": "PASS"
+  },
+  "limits": [
+    "Disk-full tested on a 12MiB mounted HFS image; other filesystems/quotas not tested",
+    "No public OperationId/RequestHash API for branch push; repository-create ID surrogate used",
+    "lore_branch_push has no cooperative cancel; SIGKILL mid-push surrogate used",
+    "SQLite corruption/lock tested only on isolated disposable control-state fixtures, not in the Lore private store (direct Lore store edits remain forbidden)",
+    "cancel_vs_publish_race reuses the kill_during_push run as a SIGKILL surrogate; cooperative cancel is unavailable for branch push",
+    "Performance baseline in sqlite_corruption.log is a local fixture measurement only; P4-02 performance/resource thresholds remain DEFERRED"
+  ],
+  "sqlite_control_state_harness": {
+    "script": "tests/fault-injection/phase-minus-1/test_sqlite_control_state.py",
+    "evidence": "docs/phase-minus-1/fault-injection/sqlite-control-state-evidence.json",
+    "log": "docs/phase-minus-1/fault-injection/per-scenario-logs/sqlite_corruption.log",
+    "scope": "isolated disposable SQLite control-state fixture; no Lore store access",
+    "status": "PASS"
+  }
+}

@@ -1,0 +1,20 @@
+blob=48MiB initial; rev2 blob+extra 64MiB each; source_kind=real_lore
+kill=SIGKILL at ~30ms during sync --remote (in flight)
+killed_sync_exit=-9
+Sync from remote lore://127.0.0.1:42440
+On branch main revision 1 -> 0203dee87c6c2866409ecd4d44c0be483817adde6193170a7cc1890926686270
+Synchronizing to revision 2 -> 46526aa87a645a6fa23088271f8756d3c1a9600d349104d6bc72817f5d882285
+Calculating deltas 1 -> 2
+Verifying 2 changes with local file system
+reopen_verify_exit=0
+Verified repository state integrity
+retry_sync_remote_exit=0
+Sync from remote lore://127.0.0.1:42440
+On branch main revision 1 -> 0203dee87c6c2866409ecd4d44c0be483817adde6193170a7cc1890926686270
+Synchronizing to revision 2 -> 46526aa87a645a6fa23088271f8756d3c1a9600d349104d6bc72817f5d882285
+Calculating deltas 1 -> 2
+Verifying 2 changes with local file system
+retry_sync_exit=0
+Already on branch main latest revision 2 -> 46526aa87a645a6fa23088271f8756d3c1a9600d349104d6bc72817f5d882285
+resume_after_interrupt_roundtrip=True
+duplicate_sync_idempotent=PASS

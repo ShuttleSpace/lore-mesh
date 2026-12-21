@@ -1,0 +1,752 @@
+//! SQLite control-state store: schema v1, migrations/backup, append-only
+//! events and operation_id + request_hash idempotency. Lore owns VCS data.
+
+use std::collections::HashSet;
+use std::fmt;
+use std::fs;
+use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::{params, Connection, OptionalExtension};
+use sha2::{Digest, Sha256};
+
+pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_V1_SQL: &str = include_str!("../schema/v1.sql");
+
+#[derive(Debug)]
+pub enum StoreError {
+    Sqlite(rusqlite::Error),
+    Io(std::io::Error),
+    Integrity(String),
+    Json(String),
+    LockBusy(String),
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StoreError::Sqlite(e) => write!(f, "sqlite: {e}"),
+            StoreError::Io(e) => write!(f, "io: {e}"),
+            StoreError::Integrity(m) => write!(f, "integrity: {m}"),
+            StoreError::Json(m) => write!(f, "json: {m}"),
+            StoreError::LockBusy(m) => write!(f, "lock busy: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(value: rusqlite::Error) -> Self {
+        StoreError::Sqlite(value)
+    }
+}
+
+impl From<std::io::Error> for StoreError {
+    fn from(value: std::io::Error) -> Self {
+        StoreError::Io(value)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MigrationReport {
+    pub from_version: i64,
+    pub to_version: i64,
+    pub backup_path: Option<String>,
+    pub integrity_ok: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BeginOutcome {
+    Started,
+    Existing {
+        status: String,
+        result_json: Option<String>,
+    },
+    Conflict,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventRecord {
+    pub sequence: i64,
+    pub event_id: String,
+    pub kind: String,
+    pub operation_id: Option<String>,
+    pub payload: String,
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+pub fn hash_request(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("{:x}", hasher.finalize())
+}
+
+fn now() -> String {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_else(|_| "0".to_string())
+}
+
+impl Store {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        Ok(Self { conn })
+    }
+
+    pub fn open_in_memory() -> Result<Self, StoreError> {
+        let conn = Connection::open_in_memory()?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        Ok(Self { conn })
+    }
+
+    pub fn from_connection(conn: Connection) -> Self {
+        Self { conn }
+    }
+
+    pub fn schema_version(&self) -> Result<i64, StoreError> {
+        let v: i64 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        Ok(v)
+    }
+
+    pub fn integrity_check(&self) -> Result<bool, StoreError> {
+        let result: String = self
+            .conn
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        Ok(result == "ok")
+    }
+
+    fn has_user_tables(&self) -> Result<bool, StoreError> {
+        let count: i64 = self.conn.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(count > 0)
+    }
+
+    pub fn migrate(&mut self) -> Result<MigrationReport, StoreError> {
+        self.migrate_with_backup(None)
+    }
+
+    /// Backup (when requested and a database already has content), then apply
+    /// the migration in one transaction, verify integrity and recover forward.
+    pub fn migrate_with_backup(
+        &mut self,
+        backup_path: Option<&Path>,
+    ) -> Result<MigrationReport, StoreError> {
+        let from_version = self.schema_version()?;
+        if from_version > SCHEMA_VERSION {
+            return Err(StoreError::Integrity(format!(
+                "database schema version {from_version} is newer than supported {SCHEMA_VERSION}"
+            )));
+        }
+        if from_version == SCHEMA_VERSION {
+            let integrity_ok = self.integrity_check()?;
+            if !integrity_ok {
+                return Err(StoreError::Integrity("integrity_check failed".into()));
+            }
+            return Ok(MigrationReport {
+                from_version,
+                to_version: SCHEMA_VERSION,
+                backup_path: backup_path.map(|p| p.display().to_string()),
+                integrity_ok,
+            });
+        }
+        let mut backup_used = None;
+        if let Some(path) = backup_path {
+            if self.has_user_tables()? || from_version > 0 {
+                if let Some(parent) = path.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                if path.exists() {
+                    fs::remove_file(path)?;
+                }
+                let path_str = path.to_string_lossy().to_string();
+                self.conn.execute("VACUUM INTO ?1", params![path_str])?;
+                backup_used = Some(path.to_string_lossy().to_string());
+            }
+        }
+        self.apply_v1_transaction()?;
+        let integrity_ok = self.integrity_check()?;
+        if !integrity_ok {
+            return Err(StoreError::Integrity(
+                "post-migration integrity_check failed".into(),
+            ));
+        }
+        Ok(MigrationReport {
+            from_version,
+            to_version: SCHEMA_VERSION,
+            backup_path: backup_used,
+            integrity_ok,
+        })
+    }
+
+    fn apply_v1_transaction(&mut self) -> Result<(), StoreError> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(SCHEMA_V1_SQL)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO schema_migrations(version, applied_at, description) VALUES (?1, ?2, ?3)",
+            params![SCHEMA_VERSION, now(), "phase0 schema v1"],
+        )?;
+        tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Test hook: exercise rollback on a failing migration statement.
+    #[doc(hidden)]
+    pub fn apply_bad_migration_for_test(&mut self, bad_sql: &str) -> Result<(), StoreError> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(SCHEMA_V1_SQL)?;
+        tx.execute_batch(bad_sql)?;
+        tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn restore_from_backup(&mut self, backup_path: &Path) -> Result<(), StoreError> {
+        // Validate the backup first, then replace the live database file.
+        let backup = Connection::open(backup_path)?;
+        let ok: String = backup.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        if ok != "ok" {
+            return Err(StoreError::Integrity(
+                "backup integrity_check failed".into(),
+            ));
+        }
+        drop(backup);
+        let live_path: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT file FROM pragma_database_list WHERE name='main'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(live) = live_path else {
+            return Err(StoreError::Integrity(
+                "only file-backed stores can be restored".into(),
+            ));
+        };
+        if live.is_empty() || live == ":memory:" {
+            return Err(StoreError::Integrity(
+                "only file-backed stores can be restored".into(),
+            ));
+        }
+        let tmp = format!("{live}.restore.tmp");
+        fs::copy(backup_path, &tmp)?;
+        let old = std::mem::replace(&mut self.conn, Connection::open_in_memory()?);
+        drop(old);
+        replace_file(Path::new(&tmp), Path::new(&live))?;
+        let conn = Connection::open(&live)?;
+        self.conn = conn;
+        Ok(())
+    }
+
+    pub fn begin_operation(
+        &mut self,
+        operation_id: &str,
+        request_hash: &str,
+    ) -> Result<BeginOutcome, StoreError> {
+        let existing: Option<(String, String, Option<String>)> = self
+            .conn
+            .query_row(
+                "SELECT request_hash, status, result_json FROM operations WHERE operation_id = ?1",
+                params![operation_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        if let Some((hash, status, result_json)) = existing {
+            if hash == request_hash {
+                return Ok(BeginOutcome::Existing {
+                    status,
+                    result_json,
+                });
+            }
+            return Ok(BeginOutcome::Conflict);
+        }
+        self.conn.execute(
+            "INSERT INTO operations(operation_id, request_hash, status, result_json, created_at) VALUES (?1, ?2, 'RUNNING', NULL, ?3)",
+            params![operation_id, request_hash, now()],
+        )?;
+        self.append_event(
+            &format!("op-start-{operation_id}"),
+            "operation_started",
+            Some(operation_id),
+            "{}",
+        )?;
+        Ok(BeginOutcome::Started)
+    }
+
+    pub fn complete_operation(
+        &mut self,
+        operation_id: &str,
+        result_json: &str,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            "UPDATE operations SET status='COMPLETED', result_json=?2 WHERE operation_id=?1",
+            params![operation_id, result_json],
+        )?;
+        self.append_event(
+            &format!("op-done-{operation_id}"),
+            "operation_completed",
+            Some(operation_id),
+            result_json,
+        )?;
+        Ok(())
+    }
+
+    /// Reconcile operations left RUNNING by a crash: never assume success.
+    pub fn reconcile_interrupted_operations(&mut self) -> Result<usize, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT operation_id FROM operations WHERE status='RUNNING' ORDER BY operation_id",
+        )?;
+        let ids: Vec<String> = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        drop(stmt);
+        for id in &ids {
+            self.conn.execute(
+                "UPDATE operations SET status='OUTCOME_UNKNOWN' WHERE operation_id=?1",
+                params![id],
+            )?;
+            self.append_event(
+                &format!("op-unknown-{id}"),
+                "operation_outcome_unknown",
+                Some(id),
+                "{}",
+            )?;
+        }
+        Ok(ids.len())
+    }
+
+    /// Append-only event log; duplicate event_id replay is idempotent.
+    pub fn append_event(
+        &mut self,
+        event_id: &str,
+        kind: &str,
+        operation_id: Option<&str>,
+        payload: &str,
+    ) -> Result<bool, StoreError> {
+        let changed = self.conn.execute(
+            "INSERT OR IGNORE INTO events(event_id, kind, operation_id, payload, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![event_id, kind, operation_id, payload, now()],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn events_after(&self, sequence: i64) -> Result<Vec<EventRecord>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT sequence, event_id, kind, operation_id, payload FROM events WHERE sequence > ?1 ORDER BY sequence",
+        )?;
+        let rows = stmt
+            .query_map(params![sequence], |row| {
+                Ok(EventRecord {
+                    sequence: row.get(0)?,
+                    event_id: row.get(1)?,
+                    kind: row.get(2)?,
+                    operation_id: row.get(3)?,
+                    payload: row.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn operation_ids(&self) -> Result<Vec<String>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT operation_id FROM operations ORDER BY created_at, operation_id")?;
+        let ids = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(ids)
+    }
+
+    pub fn operation_status(
+        &self,
+        operation_id: &str,
+    ) -> Result<Option<(String, Option<String>)>, StoreError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT status, result_json FROM operations WHERE operation_id=?1",
+                params![operation_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn record_backup_manifest(
+        &mut self,
+        manifest_id: &str,
+        files_json: &str,
+    ) -> Result<(), StoreError> {
+        let state = self.verify_backup_manifest(files_json)?;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO backup_manifests(manifest_id, schema_version, state, files_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![manifest_id, SCHEMA_VERSION, state, files_json, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn verify_backup_manifest(&self, files_json: &str) -> Result<&'static str, StoreError> {
+        let paths = parse_json_string_array(files_json)?;
+        for p in paths {
+            match fs::metadata(&p) {
+                Ok(meta) if meta.len() > 0 => {}
+                _ => return Ok("Inconsistent"),
+            }
+        }
+        Ok("Consistent")
+    }
+
+    pub fn backup_manifest_state(&self, manifest_id: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT state FROM backup_manifests WHERE manifest_id=?1",
+                params![manifest_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn mark_operation_completed(
+        &mut self,
+        operation_id: &str,
+        result_json: &str,
+    ) -> Result<(), StoreError> {
+        self.complete_operation(operation_id, result_json)
+    }
+
+    pub fn mark_operation_failed(
+        &mut self,
+        operation_id: &str,
+        reason: &str,
+    ) -> Result<(), StoreError> {
+        let payload = format!("{{\"error\":\"{}\"}}", reason.replace('"', "\\\""));
+        self.conn.execute(
+            "UPDATE operations SET status='FAILED', result_json=?2 WHERE operation_id=?1",
+            params![operation_id, payload],
+        )?;
+        self.append_event(
+            &format!("op-failed-{operation_id}"),
+            "operation_failed",
+            Some(operation_id),
+            &payload,
+        )?;
+        Ok(())
+    }
+
+    pub fn mark_operation_unknown(
+        &mut self,
+        operation_id: &str,
+        reason: &str,
+    ) -> Result<(), StoreError> {
+        let payload = format!("{{\"unknown_reason\":\"{}\"}}", reason.replace('"', "\\\""));
+        self.conn.execute(
+            "UPDATE operations SET status='OUTCOME_UNKNOWN', result_json=?2 WHERE operation_id=?1",
+            params![operation_id, payload],
+        )?;
+        self.append_event(
+            &format!("op-unknown-note-{operation_id}"),
+            "operation_outcome_unknown",
+            Some(operation_id),
+            &payload,
+        )?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProbeOutcome {
+    ObservedCompleted(String),
+    ObservedFailed(String),
+    Unknown(String),
+}
+
+/// OS-level file lock used for Instance, Branch and Session lock layers.
+/// Lock is held by the open file descriptor and released on drop/crash.
+#[derive(Debug)]
+pub struct FileLock {
+    file: fs::File,
+    path: std::path::PathBuf,
+}
+
+impl FileLock {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        if let Some(paths) = LOCK_REGISTRY.get() {
+            if let Ok(mut set) = paths.lock() {
+                set.remove(&self.path);
+            }
+        }
+        let _ = self.file.unlock();
+    }
+}
+
+static LOCK_REGISTRY: OnceLock<Mutex<HashSet<std::path::PathBuf>>> = OnceLock::new();
+
+fn lock_registry() -> &'static Mutex<HashSet<std::path::PathBuf>> {
+    LOCK_REGISTRY.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// OS-level file lock with an in-process registry so a second handle in the
+/// same process also sees LOCK_BUSY (flock is per open-file-description on
+/// some platforms). Released on drop or process crash.
+pub fn acquire_file_lock(path: &Path) -> Result<FileLock, StoreError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let canonical_parent = path
+        .parent()
+        .and_then(|p| fs::canonicalize(p).ok())
+        .unwrap_or_default();
+    let normalized = canonical_parent.join(path.file_name().unwrap_or_default());
+    {
+        let mut set = lock_registry()
+            .lock()
+            .map_err(|_| StoreError::LockBusy("lock registry poisoned".into()))?;
+        if !set.insert(normalized.clone()) {
+            return Err(StoreError::LockBusy(format!(
+                "lock already held: {}",
+                normalized.display()
+            )));
+        }
+    }
+    let file = match fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&normalized)
+    {
+        Ok(f) => f,
+        Err(e) => {
+            lock_registry().lock().ok().map(|mut s| {
+                s.remove(&normalized);
+            });
+            return Err(StoreError::Io(e));
+        }
+    };
+    match file.try_lock() {
+        Ok(()) => Ok(FileLock {
+            file,
+            path: normalized,
+        }),
+        Err(fs::TryLockError::WouldBlock) => {
+            lock_registry().lock().ok().map(|mut s| {
+                s.remove(&normalized);
+            });
+            Err(StoreError::LockBusy(format!(
+                "lock already held by another process: {}",
+                normalized.display()
+            )))
+        }
+        Err(fs::TryLockError::Error(e)) => {
+            lock_registry().lock().ok().map(|mut s| {
+                s.remove(&normalized);
+            });
+            Err(StoreError::Io(e))
+        }
+    }
+}
+
+/// Restore a SQLite database from a verified backup even when the live file
+/// is corrupted/unopenable (disk-full or interrupted write recovery).
+pub fn restore_database_from_backup(
+    live_path: &Path,
+    backup_path: &Path,
+) -> Result<(), StoreError> {
+    let backup = Connection::open(backup_path)?;
+    let ok: String = backup.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+    if ok != "ok" {
+        return Err(StoreError::Integrity(
+            "backup integrity_check failed".into(),
+        ));
+    }
+    drop(backup);
+    let tmp = live_path.with_extension("restore.tmp");
+    fs::copy(backup_path, &tmp)?;
+    replace_file(&tmp, live_path)?;
+    Ok(())
+}
+
+fn replace_file(tmp: &Path, dst: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    if dst.exists() {
+        fs::remove_file(dst)?;
+    }
+    fs::rename(tmp, dst)
+}
+
+fn parse_json_string_array(text: &str) -> Result<Vec<String>, StoreError> {
+    let trimmed = text.trim();
+    if !trimmed.starts_with('[') || !trimmed.ends_with(']') {
+        return Err(StoreError::Json("expected JSON string array".into()));
+    }
+    let inner = trimmed[1..trimmed.len() - 1].trim();
+    if inner.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut out = Vec::new();
+    for part in inner.split(',') {
+        let item = part.trim();
+        if item.len() < 2 || !item.starts_with('"') || !item.ends_with('"') {
+            return Err(StoreError::Json("expected JSON string item".into()));
+        }
+        out.push(item[1..item.len() - 1].replace("\\\"", "\""));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp_path(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lo-state-test-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir.join("state.sqlite")
+    }
+
+    #[test]
+    fn migration_backup_and_forward_recovery() {
+        let db = temp_path("migrate");
+        let backup = db.parent().unwrap().join("backup.sqlite");
+        let mut store = Store::open(&db).unwrap();
+        assert_eq!(store.schema_version().unwrap(), 0);
+        // Simulate pre-v1 control-state database with legacy table.
+        store.conn.execute_batch("CREATE TABLE legacy_data(id INTEGER PRIMARY KEY, v TEXT); INSERT INTO legacy_data(v) VALUES ('keep');").unwrap();
+        let report = store.migrate_with_backup(Some(&backup)).unwrap();
+        assert_eq!(report.from_version, 0);
+        assert_eq!(report.to_version, 1);
+        assert!(report.integrity_ok);
+        assert!(backup.exists());
+        assert_eq!(store.schema_version().unwrap(), 1);
+        let v: String = store
+            .conn
+            .query_row("SELECT v FROM legacy_data", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, "keep");
+        let again = store.migrate_with_backup(Some(&backup)).unwrap();
+        assert_eq!(again.from_version, 1);
+        assert_eq!(again.to_version, 1);
+    }
+
+    #[test]
+    fn failed_migration_rolls_back_and_restore_works() {
+        let db = temp_path("rollback");
+        let backup = db.parent().unwrap().join("backup.sqlite");
+        let mut store = Store::open(&db).unwrap();
+        store.conn.execute_batch("CREATE TABLE legacy_data(id INTEGER PRIMARY KEY, v TEXT); INSERT INTO legacy_data(v) VALUES ('keep');").unwrap();
+        // Create a valid backup first.
+        let report = store.migrate_with_backup(Some(&backup)).unwrap();
+        assert!(report.integrity_ok);
+        let mut store2 = Store::open(&db).unwrap();
+        let before = store2.schema_version().unwrap();
+        // On a fresh legacy DB, a failing bad migration leaves version 0.
+        let db_bad = temp_path("rollback-bad");
+        let mut bad = Store::open(&db_bad).unwrap();
+        bad.conn
+            .execute_batch("CREATE TABLE legacy_data(id INTEGER PRIMARY KEY);")
+            .unwrap();
+        let failed = bad.apply_bad_migration_for_test("THIS IS NOT SQL;");
+        assert!(failed.is_err());
+        assert_eq!(bad.schema_version().unwrap(), 0);
+        // Restore from a valid backup works.
+        store2.restore_from_backup(&backup).unwrap();
+        assert_eq!(before, 1);
+        assert!(store2.integrity_check().unwrap());
+    }
+
+    #[test]
+    fn idempotency_and_crash_reconciliation() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.migrate().unwrap();
+        let h = hash_request(b"payload");
+        assert_eq!(
+            store.begin_operation("op1", &h).unwrap(),
+            BeginOutcome::Started
+        );
+        store.complete_operation("op1", "{\"n\":1}").unwrap();
+        assert_eq!(
+            store.begin_operation("op1", &h).unwrap(),
+            BeginOutcome::Existing {
+                status: "COMPLETED".into(),
+                result_json: Some("{\"n\":1}".into())
+            }
+        );
+        assert_eq!(
+            store.begin_operation("op1", "other").unwrap(),
+            BeginOutcome::Conflict
+        );
+
+        assert_eq!(
+            store.begin_operation("op2", &h).unwrap(),
+            BeginOutcome::Started
+        );
+        let reconciled = store.reconcile_interrupted_operations().unwrap();
+        assert_eq!(reconciled, 1);
+        assert_eq!(
+            store.operation_status("op2").unwrap().unwrap().0,
+            "OUTCOME_UNKNOWN"
+        );
+        let events = store.events_after(0).unwrap();
+        assert!(events.iter().any(|e| e.event_id == "op-unknown-op2"));
+        // Reconcile is idempotent.
+        assert_eq!(store.reconcile_interrupted_operations().unwrap(), 0);
+    }
+
+    #[test]
+    fn events_are_append_only_and_replay_idempotent() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.migrate().unwrap();
+        assert!(store.append_event("e1", "test", None, "{}").unwrap());
+        assert!(!store.append_event("e1", "test", None, "{}").unwrap());
+        assert_eq!(store.events_after(0).unwrap().len(), 1);
+        let update = store
+            .conn
+            .execute("UPDATE events SET kind='changed' WHERE event_id='e1'", []);
+        assert!(update.is_err());
+        let delete = store
+            .conn
+            .execute("DELETE FROM events WHERE event_id='e1'", []);
+        assert!(delete.is_err());
+    }
+
+    #[test]
+    fn backup_manifest_detects_inconsistency() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.migrate().unwrap();
+        let dir = temp_path("manifest");
+        let root = dir.parent().unwrap();
+        let f = root.join("repo.sqlite");
+        fs::write(&f, b"content").unwrap();
+        let files = format!("[\"{}\"]", f.display().to_string().replace('\\', "\\\\"));
+        store.record_backup_manifest("m1", &files).unwrap();
+        assert_eq!(
+            store.backup_manifest_state("m1").unwrap().as_deref(),
+            Some("Consistent")
+        );
+        fs::remove_file(&f).unwrap();
+        let state = store.verify_backup_manifest(&files).unwrap();
+        assert_eq!(state, "Inconsistent");
+        assert!(parse_json_string_array("not json").is_err());
+    }
+}

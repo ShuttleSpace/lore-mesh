@@ -1,0 +1,4 @@
+--------- beginning of main
+12-20 22:16:35.846  9751  9751 I LoSpike : START mode=kill pid=9751 uid=10842
+12-20 22:16:35.851  9751  9751 I LoSpike : KILL_STAGE result=1 pid=9751
+process_after_kill=absent

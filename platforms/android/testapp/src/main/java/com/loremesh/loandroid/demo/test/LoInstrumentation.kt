@@ -1,0 +1,156 @@
+package com.loremesh.loandroid.demo.test
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
+import com.loremesh.loandroid.LoAndroid
+import com.loremesh.loandroid.TaskState
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+class LoInstrumentation : Instrumentation() {
+    private val tag = "LO_ANDROID"
+    private var args: Bundle? = null
+    override fun onCreate(arguments: Bundle?) { super.onCreate(arguments); args = arguments; Log.i(tag, "onCreate phase=" + arguments?.getString("phase")); start() }
+
+    private fun nodeText(n: AccessibilityNodeInfo): String =
+        ((n.text?.toString() ?: "") + " " + (n.contentDescription?.toString() ?: "") + " " + (n.viewIdResourceName ?: "")).trim()
+
+    private fun findLabel(root: AccessibilityNodeInfo?, labels: List<String>): AccessibilityNodeInfo? {
+        if (root == null) return null
+        val texts = listOfNotNull(root.text?.toString()?.trim(), root.contentDescription?.toString()?.trim())
+        if (labels.any { l -> texts.any { it.equals(l, ignoreCase = true) } }) return root
+        for (i in 0 until root.childCount) {
+            val found = findLabel(root.getChild(i), labels)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun dumpTree(n: AccessibilityNodeInfo?, depth: Int, sb: StringBuilder) {
+        if (n == null || depth > 8) return
+        sb.append("  ".repeat(depth)).append(nodeText(n)).append("\n")
+        for (i in 0 until n.childCount) dumpTree(n.getChild(i), depth + 1, sb)
+    }
+
+    private fun clickText(labels: List<String>, timeoutMs: Long = 12000): Boolean {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            val root = uiAutomation.rootInActiveWindow
+            val node = findLabel(root, labels)
+            if (node != null) {
+                val rect = android.graphics.Rect(); node.getBoundsInScreen(rect)
+                Log.i(tag, "clickText match='${nodeText(node)}' class=${node.className} bounds=$rect")
+                val pfd = uiAutomation.executeShellCommand("input tap ${rect.centerX()} ${rect.centerY()}")
+                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+                return true
+            }
+            Thread.sleep(250)
+        }
+        val sb = StringBuilder(); dumpTree(uiAutomation.rootInActiveWindow, 0, sb)
+        Log.i(tag, "UI_TREE_DUMP after failed click $labels:\n$sb")
+        return false
+    }
+
+    private fun safGrant(lines: MutableList<String>, failed: () -> Unit) {
+        val target = targetContext
+        target.getSharedPreferences("lo_saf", 0).edit().remove("uri").commit()
+        val authority = "com.loremesh.loandroid.demo.documents"
+        val initial = DocumentsContract.buildDocumentUri(authority, "workspace")
+        Log.i(tag, "SAF launching picker initial=$initial")
+        val cmd = "am start -n com.loremesh.loandroid.demo/.SafTestActivity --es initial_uri " + initial.toString()
+        val pfd = uiAutomation.executeShellCommand(cmd)
+        val out = ParcelFileDescriptor.AutoCloseInputStream(pfd).use { String(it.readBytes()) }
+        Log.i(tag, "am start result: $out")
+        Thread.sleep(2500)
+        val useFolder = clickText(listOf("使用此文件夹", "Use this folder", "USE THIS FOLDER"))
+        lines.add((if (useFolder) "PASS" else "FAIL") + " SAF picker Use this folder click")
+        if (useFolder) {
+            val allow = clickText(listOf("允许", "ALLOW", "Allow", "确定"), 5000)
+            Log.i(tag, "SAF allow click=$allow")
+        }
+        var uriStr: String? = null
+        val end = System.currentTimeMillis() + 8000
+        while (System.currentTimeMillis() < end) {
+            uriStr = target.getSharedPreferences("lo_saf", 0).getString("uri", null)
+            if (uriStr != null) break
+            Thread.sleep(250)
+        }
+        if (uriStr == null) { lines.add("FAIL SAF persisted URI missing"); failed(); return }
+        val uri = Uri.parse(uriStr)
+        val persisted = target.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission && it.isWritePermission }
+        lines.add((if (persisted) "PASS" else "FAIL") + " SAF grant persisted read+write uri=$uri")
+        if (!persisted) failed()
+    }
+
+    private fun safVerify(lines: MutableList<String>, failed: () -> Unit) {
+        val target = targetContext
+        val uriStr = target.getSharedPreferences("lo_saf", 0).getString("uri", null)
+        if (uriStr == null) { lines.add("FAIL SAF verify no saved uri"); failed(); return }
+        val uri = Uri.parse(uriStr)
+        val persisted = target.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission && it.isWritePermission }
+        lines.add((if (persisted) "PASS" else "FAIL") + " SAF grant survives app force-stop (persisted after restart)")
+        if (!persisted) { failed(); return }
+        target.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val remaining = target.contentResolver.persistedUriPermissions.any { it.uri == uri }
+        lines.add((if (!remaining) "PASS" else "FAIL") + " SAF revoke releases persisted grant")
+        if (remaining) failed()
+    }
+
+    override fun onStart() {
+        super.onStart(); runTests()
+    }
+
+    private fun runTests() {
+        val lines = mutableListOf<String>()
+        var failed = false
+        val check = { cond: Boolean, name: String -> lines.add((if (cond) "PASS" else "FAIL") + " " + name); if (!cond) failed = true }
+        try {
+            Log.i(tag, "start phase=" + (args?.getString("phase")))
+            check(LoAndroid.abiVersion() == 1, "JNI ABI version query = 1")
+            check(LoAndroid.contractVersion() == "1.0.0", "JNI contract version query = 1.0.0")
+            val ctx = LoAndroid.openContext()
+            check(ctx.capabilitiesJson().isNotEmpty(), "JNI context create + capabilities JSON")
+            val task = ctx.createTask()
+            check(task.state() == TaskState.CREATED, "JNI task created state")
+            task.begin()
+            check(task.cancel() == 0, "JNI task cancel request status OK")
+            check(task.state() == TaskState.CANCEL_REQUESTED, "JNI task CANCEL_REQUESTED from running")
+            check(task.cancel() == 0 && task.state() == TaskState.CANCELLED, "JNI task CANCELLED after confirm")
+            task.close()
+            val bg = ctx.createTask()
+            check(bg.runBackground(), "JNI background task callback on worker thread")
+            check(bg.state() == TaskState.COMPLETED, "JNI background task completed")
+            bg.close()
+            var threw = false
+            try { LoAndroid.nativeTaskState(0L) } catch (e: IllegalArgumentException) { threw = true }
+            check(threw, "JNI exception mapping invalid task -> IllegalArgumentException")
+            val latch = CountDownLatch(1); var threadOk = false
+            val th = Thread { try { val c = LoAndroid.openContext(); threadOk = c.capabilitiesJson().isNotEmpty(); c.close() } catch (_: Throwable) {} finally { latch.countDown() } }
+            th.start(); latch.await(5, TimeUnit.SECONDS)
+            check(threadOk, "JNI lifecycle from Java worker thread")
+            ctx.close()
+            var closedRejected = false
+            try { LoAndroid.openContext().let { val bad = it; it.close(); ctx.createTask() } } catch (_: Throwable) { closedRejected = true }
+            check(closedRejected, "JNI released context rejects task creation")
+            Log.i(tag, "JNI tests finished")
+            val phase = args?.getString("phase") ?: "all"
+            when (phase) { "jni" -> {}; "grant" -> safGrant(lines) { failed = true }; "verify" -> safVerify(lines) { failed = true }; else -> { safGrant(lines) { failed = true }; safVerify(lines) { failed = true } } }
+        } catch (t: Throwable) {
+            failed = true; lines.add("FAIL uncaught ${t.javaClass.name}: ${t.message}")
+            Log.e(tag, "UNCAUGHT", t)
+        }
+        lines.forEach { Log.i(tag, it) }
+        val result = Bundle()
+        result.putString("summary", lines.joinToString("\n"))
+        result.putBoolean("passed", !failed)
+        Log.i(tag, "LO_ANDROID_RESULT " + (if (failed) "FAIL" else "PASS") + " phase=" + (args?.getString("phase") ?: "all"))
+        finish(if (failed) Activity.RESULT_CANCELED else Activity.RESULT_OK, result)
+    }
+}

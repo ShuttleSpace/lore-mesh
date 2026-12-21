@@ -1,0 +1,848 @@
+{
+  "meta": {
+    "source_kind": "real_lore",
+    "tool": "lore CLI"
+  },
+  "steps": [
+    {
+      "step": "lib-create",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "create",
+        "lore://127.0.0.1:42440/lib",
+        "--description",
+        "P-1-04 lib"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 146,
+      "output": "Created repository lib in /private/tmp/lore-fragment-work/lib with ID 01a2939a519d7139bea8579aab896b6f\n"
+    },
+    {
+      "step": "lib-scan",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 45,
+      "output": "Repository 01a2939a519d7139bea8579aab896b6f\nOn branch main revision 0 -> 0000000000000000000000000000000000000000000000000000000000000000\nRemote revision 0 -> 0000000000000000000000000000000000000000000000000000000000000000\nLocal branch in sync with remote\nUntracked files:\nA src/\nA src/data.bin\nA src/small.txt\nTracked changes: 3 added\n"
+    },
+    {
+      "step": "lib-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "src"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 37,
+      "output": "Staging file system changes\nStaging 1 directories (1 added, 0 deleted, 0 moved),  2 files (0 modified, 2 added, 0 deleted, 0 moved)\nStaged repository state d75476c7702ebf888d8af8d90acf84547ae30f12f1ebeb3dc02d58af36a95fbf\n"
+    },
+    {
+      "step": "lib-commit1",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "lib revision 1"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 73,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 2/2 files, 2.00 MiB/2.00 MiB (2 modified, 0 deleted)\nRepository: 01a2939a519d7139bea8579aab896b6f\nRevision  : 1\nSignature : 2a52c5fc3de3b6f576b958102f70a618202e723441d60e3722f2404d7d2350f6\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:18:14 +0000\n    lib revision 1\nCommit succeeded\n\n"
+    },
+    {
+      "step": "lib-push1",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 28,
+      "output": "Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 2a52c5fc3de3b6f576b958102f70a618202e723441d60e3722f2404d7d2350f6 to branch main\nPushed revision 1 -> 2a52c5fc3de3b6f576b958102f70a618202e723441d60e3722f2404d7d2350f6 to branch main\n"
+    },
+    {
+      "step": "dump-lib",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "dump",
+        "--json"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 14,
+      "output": "{\"tagName\":\"repositoryDumpBegin\",\"data\":{\"repository\":\"01a2939a519d7139bea8579aab896b6f\",\"revision\":\"2a52c5fc3de3b6f576b958102f70a618202e723441d60e3722f2404d7d2350f6\"}}\n{\"tagName\":\"repositoryStateDump\",\"data\":{\"revisionNumber\":1,\"revision\":\"2a52c5fc3de3b6f576b958102f70a618202e723441d60e3722f2404d7d2350f6\",\"treeHash\":\"2c67e7a1ec1d3b34e340894c7886c62cf79acc402b964ad94dfc9e37d71889dc\",\"treeSize\":2097159}}\n{\"tagName\":\"repositoryStateDumpNode\",\"data\":{\"name\":\"src/\",\"id\":1,\"parent\":0,\"sibling\":0,\"mode\":0,\"size\":2097159,\"flags\":0,\"typeData\":\"child 3\"}}\n{\"tagName\":\"repositoryStateDumpNode\",\"data\":{\"name\":\"src/small.txt\",\"id\":3,\"parent\":1,\"sibling\":2,\"mode\":0,\"size\":7,\"flags\":1,\"typeData\":\"addr c6e9869f7879097cad938c88d92bc846bb0ca51b2ba30205c0c15127289731a8-01a2939a52c2772bb698cf8549c132cd\"}}\n{\"tagName\":\"repositoryStateDumpNode\",\"data\":{\"name\":\"src/data.bin\",\"id\":2,\"parent\":1,\"sibling\":0,\"mode\":0,\"size\":2097152,\"flags\":1,\"typeData\":\"addr 68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff-01a2939a52c2772bb698cf84714f5f0d\"}}\n{\"tagName\":\"repositoryDumpEnd\",\"data\":{\"unused\":0}}\n{\"tagName\":\"complete\",\"data\":{\"status\":0,\"error\":{\"errorCode\":0,\"message\":\"\",\"traceLocations\":[]}}}\n"
+    },
+    {
+      "step": "fragment-query-local",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "store",
+        "immutable",
+        "query",
+        "68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff-01a2939a52c2772bb698cf84714f5f0d",
+        "--recurse",
+        "--local",
+        "--json"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 12,
+      "output": "{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":false,\"status\":0,\"payload\":true,\"subfragment\":false,\"flags\":1310721,\"payloadSize\":320,\"contentSize\":2097152}}\n{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"4fefdb81a88091072c9db620d95c925def0ea1aee1b999cb0e4c4a6885bf9cc0-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":false,\"status\":0,\"payload\":false,\"subfragment\":true,\"flags\":262152,\"payloadSize\":285,\"contentSize\":262144}}\n{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"d01ea9dfa02bdb26bc08ffceb32c6a58a38b3d8bfa9f906f29299d6bfdcddb7a-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":false,\"status\":0,\"payload\":false,\"subfragment\":true,\"flags\":262152,\"payloadSize\":285,\"contentSize\":262144}}\n{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"8d6aae26a9d3d69d0db7a246bd9f8cd24e454fa83be663430a0ca1b39b593aa3-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":false,\"status\":0,\"payload\":false,\"subfragment\":true,\"flags\":262152,\"payloadSize\":285,\"contentSize\":262144}}\n{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"f129e3c6d47bf00f5de3414dba2725a8c65292456dc77370ea42f71819be9c8a-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":false,\"status\":0,\"payload\":false,\"subfragment\":true,\"flags\":262152,\"payloadSize\":285,\"contentSize\":262144}}\n{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"79ada6cdcb289f6106bc9ec02a01c90f39e703d7793241051790cf2b6a304f49-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":false,\"status\":0,\"payload\":false,\"subfragment\":true,\"flags\":262152,\"payloadSize\":285,\"contentSize\":262144}}\n{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"8bc1cadbb4df12cdecae5ee0dd14ccac65c9310e471d972a4ade524ba345d6dd-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":false,\"status\":0,\"payload\":false,\"subfragment\":true,\"flags\":262152,\"payloadSize\":285,\"contentSize\":262144}}\n{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"7d26e16d654e913d90d183a81fea21f73466c13978af50f70f38208b5a8d63bc-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":false,\"status\":0,\"payload\":false,\"subfragment\":true,\"flags\":262152,\"payloadSize\":285,\"contentSize\":262144}}\n{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"4b42e381f2066731e70f5b179f5b2646316bb9fc35c3bd1c437a9b4a2308a9a9-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":false,\"status\":0,\"payload\":false,\"subfragment\":true,\"flags\":262152,\"payloadSize\":285,\"contentSize\":262144}}\n{\"tagName\":\"complete\",\"data\":{\"status\":0,\"error\":{\"errorCode\":0,\"message\":\"\",\"traceLocations\":[]}}}\n"
+    },
+    {
+      "step": "fragment-verify-local",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "--local",
+        "repository",
+        "verify",
+        "fragment",
+        "68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff",
+        "--context",
+        "01a2939a52c2772bb698cf84714f5f0d"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 12,
+      "output": "Fragment: 68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff\nLocation: group 104, bucket 0\nIndex path: /private/tmp/lore-fragment-work/lib/.lore/immutable/index/68/index_00\nEntries in bucket: 2\nPackfile entries checked: 1\n\nMatches (1):\n  [0] slot=0 index=1\n      repository: 01a2939a519d7139bea8579aab896b6f\n      address: 68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff:01a2939a52c2772bb698cf84714f5f0d\n      flags: 0x140001\n      payload: 320 bytes\n      content: 2097152 bytes\n      pack: file=1 offset=32\n      last_access: 1797772694\n\nFragment status: OK\n"
+    },
+    {
+      "step": "app-create",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "create",
+        "lore://127.0.0.1:42440/app"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 29,
+      "output": "Created repository app in /private/tmp/lore-fragment-work/app with ID 01a2939a53287088a857ff7923ac650a\n"
+    },
+    {
+      "step": "app-scan1",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 16,
+      "output": "Repository 01a2939a53287088a857ff7923ac650a\nOn branch main revision 0 -> 0000000000000000000000000000000000000000000000000000000000000000\nRemote revision 0 -> 0000000000000000000000000000000000000000000000000000000000000000\nLocal branch in sync with remote\nUntracked files:\nA README.md\nTracked changes: 1 added\n"
+    },
+    {
+      "step": "app-stage1",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "README.md"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 14,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state b39581bcc1661cb4c5df3cb62f7ea836f5c723851bf15cdd7452a7ac847c0f4c\n"
+    },
+    {
+      "step": "app-commit1",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "app base"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 23,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 4 bytes/4 bytes (1 modified, 0 deleted)\nRepository: 01a2939a53287088a857ff7923ac650a\nRevision  : 1\nSignature : 96e0d18c0f3af2824975671f623bfd2ae068f6f0fac8fdd13d0336d0ab4ae468\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:18:14 +0000\n    app base\nCommit succeeded\n\n"
+    },
+    {
+      "step": "app-push1",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 16,
+      "output": "Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 96e0d18c0f3af2824975671f623bfd2ae068f6f0fac8fdd13d0336d0ab4ae468 to branch main\nPushed revision 1 -> 96e0d18c0f3af2824975671f623bfd2ae068f6f0fac8fdd13d0336d0ab4ae468 to branch main\n"
+    },
+    {
+      "step": "link-add",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "link",
+        "add",
+        "vendor/lib",
+        "lore://127.0.0.1:42440/lib",
+        "src"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 42,
+      "output": "Cloning repository 01a2939a519d7139bea8579aab896b6f branch main into /private/tmp/lore-fragment-work/app\nCloned 2/0 files (2.00 MiB/0 bytes)\nCloned in 0.02s\nAdded link and staged for commit\nBranch: e726318bbc3fd75ac8733a7e030cc35b\nRevision: 2a52c5fc3de3b6f576b958102f70a618202e723441d60e3722f2404d7d2350f6\nA vendor/lib/\n"
+    },
+    {
+      "step": "link-list",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "link",
+        "list",
+        "--json"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 16,
+      "output": "{\"tagName\":\"linkEntry\",\"data\":{\"link\":\"01a2939a519d7139bea8579aab896b6f\",\"linkNode\":3,\"linkPath\":\"vendor/lib\",\"sourceNode\":1,\"sourcePath\":\"src\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"tracking\":true,\"revision\":\"2a52c5fc3de3b6f576b958102f70a618202e723441d60e3722f2404d7d2350f6\",\"flags\":0,\"branchName\":\"main\"}}\n{\"tagName\":\"complete\",\"data\":{\"status\":0,\"error\":{\"errorCode\":0,\"message\":\"\",\"traceLocations\":[]}}}\n"
+    },
+    {
+      "step": "app-scan2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 17,
+      "output": "Repository 01a2939a53287088a857ff7923ac650a\nOn branch main revision 1 -> 96e0d18c0f3af2824975671f623bfd2ae068f6f0fac8fdd13d0336d0ab4ae468\nRemote revision 1 -> 96e0d18c0f3af2824975671f623bfd2ae068f6f0fac8fdd13d0336d0ab4ae468\nLocal branch in sync with remote\nChanges staged for commit:\nA vendor/ \nA vendor/lib/ \nTracked changes: 1 added\n"
+    },
+    {
+      "step": "app-stage2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "."
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 15,
+      "output": "Staging file system changes\nNo changes staged\n"
+    },
+    {
+      "step": "app-commit2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "link lib"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 26,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nStored history for 1 nodes\nRepository: 01a2939a53287088a857ff7923ac650a\nRevision  : 2\nSignature : b6bec63ad7f96adec89a348603faf5de40b7b850027779569b3ba6daeb4831ac\nParent    : 96e0d18c0f3af2824975671f623bfd2ae068f6f0fac8fdd13d0336d0ab4ae468\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:18:14 +0000\n    link lib\nCommit succeeded\n\n"
+    },
+    {
+      "step": "app-push2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 20,
+      "output": "Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a2939a53287088a857ff7923ac650a\nPushing 1 fragment(s)\nPushed 1 fragment(s), 69 bytes\nPushing b6bec63ad7f96adec89a348603faf5de40b7b850027779569b3ba6daeb4831ac to branch main\nPushed revision 2 -> b6bec63ad7f96adec89a348603faf5de40b7b850027779569b3ba6daeb4831ac to branch main\n"
+    },
+    {
+      "step": "app-clone",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "clone",
+        "lore://127.0.0.1:42440/app",
+        "app-clone"
+      ],
+      "cwd": "<WORK>",
+      "exit_code": 0,
+      "duration_ms": 60,
+      "output": "Cloning repository 01a2939a53287088a857ff7923ac650a branch main into /private/tmp/lore-fragment-work/app-clone\nPull state b6bec63ad7f96adec89a348603faf5de40b7b850027779569b3ba6daeb4831ac\nClone link 01a2939a519d7139bea8579aab896b6f in vendor/lib\nCloned 3/3 files (2.00 MiB/2.00 MiB)\nBranch main revision b6bec63ad7f96adec89a348603faf5de40b7b850027779569b3ba6daeb4831ac\nCloned in 0.05s\n"
+    },
+    {
+      "step": "clone-verify",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "verify"
+      ],
+      "cwd": "<WORK>/app-clone",
+      "exit_code": 0,
+      "duration_ms": 50,
+      "output": "Verified repository state integrity\n"
+    },
+    {
+      "step": "clone-link-list",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "link",
+        "list",
+        "--json"
+      ],
+      "cwd": "<WORK>/app-clone",
+      "exit_code": 0,
+      "duration_ms": 19,
+      "output": "{\"tagName\":\"linkEntry\",\"data\":{\"link\":\"01a2939a519d7139bea8579aab896b6f\",\"linkNode\":3,\"linkPath\":\"vendor/lib\",\"sourceNode\":1,\"sourcePath\":\"src\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"tracking\":true,\"revision\":\"2a52c5fc3de3b6f576b958102f70a618202e723441d60e3722f2404d7d2350f6\",\"flags\":0,\"branchName\":\"main\"}}\n{\"tagName\":\"complete\",\"data\":{\"status\":0,\"error\":{\"errorCode\":0,\"message\":\"\",\"traceLocations\":[]}}}\n"
+    },
+    {
+      "step": "lib-scan2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 18,
+      "output": "Repository 01a2939a519d7139bea8579aab896b6f\nOn branch main revision 1 -> 2a52c5fc3de3b6f576b958102f70a618202e723441d60e3722f2404d7d2350f6\nRemote revision 1 -> 2a52c5fc3de3b6f576b958102f70a618202e723441d60e3722f2404d7d2350f6\nLocal branch in sync with remote\nChanges not staged for commit:\nM src/small.txt\nTracked changes: 1 modified\n"
+    },
+    {
+      "step": "lib-stage2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "src/small.txt"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 15,
+      "output": "Staging file system changes\nStaging 1 files (1 modified, 0 added, 0 deleted, 0 moved)\nStaged repository state 15c7195c26609eded52699755b2e1bc67f819fdc8beed23899b3472fb3a32f1b\n"
+    },
+    {
+      "step": "lib-commit2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "lib revision 2"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 28,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 7 bytes/7 bytes (1 modified, 0 deleted)\nStored history for 3 nodes\nRepository: 01a2939a519d7139bea8579aab896b6f\nRevision  : 2\nSignature : 4a7bc73f02375627c08dbe7d175486a2eb5836521f072bb6885bb2668380bc72\nParent    : 2a52c5fc3de3b6f576b958102f70a618202e723441d60e3722f2404d7d2350f6\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:18:14 +0000\n    lib revision 2\nCommit succeeded\n\n"
+    },
+    {
+      "step": "lib-push2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 15,
+      "output": "Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a2939a519d7139bea8579aab896b6f\nPushing 4a7bc73f02375627c08dbe7d175486a2eb5836521f072bb6885bb2668380bc72 to branch main\nPushed revision 2 -> 4a7bc73f02375627c08dbe7d175486a2eb5836521f072bb6885bb2668380bc72 to branch main\n"
+    },
+    {
+      "step": "link-update",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "link",
+        "update",
+        "vendor/lib"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 23,
+      "output": "Verifying 1 link changes with local file system\nUpdated link and staged for commit\nBranch: e726318bbc3fd75ac8733a7e030cc35b\nRevision: 4a7bc73f02375627c08dbe7d175486a2eb5836521f072bb6885bb2668380bc72\nM vendor/lib/\n\n"
+    },
+    {
+      "step": "app-scan3",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 15,
+      "output": "Repository 01a2939a53287088a857ff7923ac650a\nOn branch main revision 2 -> b6bec63ad7f96adec89a348603faf5de40b7b850027779569b3ba6daeb4831ac\nRemote revision 2 -> b6bec63ad7f96adec89a348603faf5de40b7b850027779569b3ba6daeb4831ac\nLocal branch in sync with remote\nChanges staged for commit:\nM vendor/lib/ \nNo tracked changes\n"
+    },
+    {
+      "step": "app-stage3",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "."
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 12,
+      "output": "Staging file system changes\nNo changes staged\n"
+    },
+    {
+      "step": "app-commit3",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "update lib link"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 28,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nStored history for 2 nodes\nRepository: 01a2939a53287088a857ff7923ac650a\nRevision  : 3\nSignature : 40ddc778e13fec2d9cb0b5490ea9c0a56bd9a45d415492366335995fa7f4ddbf\nParent    : b6bec63ad7f96adec89a348603faf5de40b7b850027779569b3ba6daeb4831ac\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:18:14 +0000\n    update lib link\nCommit succeeded\n\n"
+    },
+    {
+      "step": "app-push3",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 18,
+      "output": "Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a2939a53287088a857ff7923ac650a\nPushing 1 fragment(s)\nPushed 1 fragment(s), 69 bytes\nPushing 40ddc778e13fec2d9cb0b5490ea9c0a56bd9a45d415492366335995fa7f4ddbf to branch main\nPushed revision 3 -> 40ddc778e13fec2d9cb0b5490ea9c0a56bd9a45d415492366335995fa7f4ddbf to branch main\n"
+    },
+    {
+      "step": "app-sync-remote",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "sync",
+        "--remote"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 14,
+      "output": "Already on branch main latest revision 3 -> 40ddc778e13fec2d9cb0b5490ea9c0a56bd9a45d415492366335995fa7f4ddbf\n\n"
+    },
+    {
+      "step": "app-sync",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "sync"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 12,
+      "output": "Already on branch main latest revision 3 -> 40ddc778e13fec2d9cb0b5490ea9c0a56bd9a45d415492366335995fa7f4ddbf\n\n"
+    },
+    {
+      "step": "app-query-lib-addr-local",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "store",
+        "immutable",
+        "query",
+        "68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff-01a2939a52c2772bb698cf84714f5f0d",
+        "--local",
+        "--json"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 12,
+      "output": "{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":false,\"status\":2,\"payload\":false,\"subfragment\":false,\"flags\":262145,\"payloadSize\":320,\"contentSize\":2097152}}\n{\"tagName\":\"complete\",\"data\":{\"status\":0,\"error\":{\"errorCode\":0,\"message\":\"\",\"traceLocations\":[]}}}\n"
+    },
+    {
+      "step": "app-query-lib-addr-remote",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "store",
+        "immutable",
+        "query",
+        "68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff-01a2939a52c2772bb698cf84714f5f0d",
+        "--remote",
+        "--json"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 12,
+      "output": "{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":false,\"status\":2,\"payload\":false,\"subfragment\":false,\"flags\":262145,\"payloadSize\":320,\"contentSize\":2097152}}\n{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":true,\"status\":3,\"payload\":false,\"subfragment\":false,\"flags\":0,\"payloadSize\":0,\"contentSize\":0}}\n{\"tagName\":\"complete\",\"data\":{\"status\":0,\"error\":{\"errorCode\":0,\"message\":\"\",\"traceLocations\":[]}}}\n"
+    },
+    {
+      "step": "app-query-bogus-remote",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "store",
+        "immutable",
+        "query",
+        "0000000000000000000000000000000000000000000000000000000000000000-01a2939a52c2772bb698cf84714f5f0d",
+        "--remote",
+        "--json"
+      ],
+      "cwd": "<WORK>/app",
+      "exit_code": 0,
+      "duration_ms": 11,
+      "output": "{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"0000000000000000000000000000000000000000000000000000000000000000-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":false,\"status\":3,\"payload\":false,\"subfragment\":false,\"flags\":0,\"payloadSize\":0,\"contentSize\":0}}\n{\"tagName\":\"repositoryStoreImmutableQuery\",\"data\":{\"address\":\"0000000000000000000000000000000000000000000000000000000000000000-01a2939a52c2772bb698cf84714f5f0d\",\"remote\":true,\"status\":3,\"payload\":false,\"subfragment\":false,\"flags\":0,\"payloadSize\":0,\"contentSize\":0}}\n{\"tagName\":\"complete\",\"data\":{\"status\":0,\"error\":{\"errorCode\":0,\"message\":\"\",\"traceLocations\":[]}}}\n"
+    },
+    {
+      "step": "lib-prefetch-all-1",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "prefetch",
+        "--all"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 17,
+      "output": "Prefetching revision 4a7bc73f02375627c08dbe7d175486a2eb5836521f072bb6885bb2668380bc72\nTree prefetch of every block for revision 4a7bc73f02375627c08dbe7d175486a2eb5836521f072bb6885bb2668380bc72: 1 node blocks (0.0 MiB read), 1 name tables (0.0 MiB fetched), 1 file-metadata blocks (0.0 MiB fetched), 0 failed, 0.0 MiB fetched in 0.00 s\nPrefetched revision 4a7bc73f02375627c08dbe7d175486a2eb5836521f072bb6885bb2668380bc72: 2 files, 1 directories, 1 node blocks, 0 skipped, 0 failed, 2.23 KiB fetched\n"
+    },
+    {
+      "step": "lib-prefetch-all-2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "prefetch",
+        "--all"
+      ],
+      "cwd": "<WORK>/lib",
+      "exit_code": 0,
+      "duration_ms": 15,
+      "output": "Prefetching revision 4a7bc73f02375627c08dbe7d175486a2eb5836521f072bb6885bb2668380bc72\nTree prefetch of every block for revision 4a7bc73f02375627c08dbe7d175486a2eb5836521f072bb6885bb2668380bc72: 1 node blocks (0.0 MiB read), 1 name tables (0.0 MiB fetched), 1 file-metadata blocks (0.0 MiB fetched), 0 failed, 0.0 MiB fetched in 0.00 s\nPrefetched revision 4a7bc73f02375627c08dbe7d175486a2eb5836521f072bb6885bb2668380bc72: 2 files, 1 directories, 1 node blocks, 0 skipped, 0 failed, 0 bytes fetched\n"
+    },
+    {
+      "step": "lib2-create",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "create",
+        "lore://127.0.0.1:42440/lib2"
+      ],
+      "cwd": "<WORK>/lib2",
+      "exit_code": 0,
+      "duration_ms": 30,
+      "output": "Created repository lib2 in /private/tmp/lore-fragment-work/lib2 with ID 01a2939a55af770593fafc488c11b73b\n"
+    },
+    {
+      "step": "lib2-scan",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/lib2",
+      "exit_code": 0,
+      "duration_ms": 16,
+      "output": "Repository 01a2939a55af770593fafc488c11b73b\nOn branch main revision 0 -> 0000000000000000000000000000000000000000000000000000000000000000\nRemote revision 0 -> 0000000000000000000000000000000000000000000000000000000000000000\nLocal branch in sync with remote\nUntracked files:\nA blob.bin\nTracked changes: 1 added\n"
+    },
+    {
+      "step": "lib2-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "blob.bin"
+      ],
+      "cwd": "<WORK>/lib2",
+      "exit_code": 0,
+      "duration_ms": 14,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state b04073594bce03d22cd15428a4d8cf9d257ef6b9706ceccce47326ef5d0d71cc\n"
+    },
+    {
+      "step": "lib2-commit",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "blob 48MB"
+      ],
+      "cwd": "<WORK>/lib2",
+      "exit_code": 0,
+      "duration_ms": 483,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 48.00 MiB/48.00 MiB (1 modified, 0 deleted)\nRepository: 01a2939a55af770593fafc488c11b73b\nRevision  : 1\nSignature : 0203dee87c6c2866409ecd4d44c0be483817adde6193170a7cc1890926686270\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:18:15 +0000\n    blob 48MB\nCommit succeeded\n\n"
+    },
+    {
+      "step": "lib2-push",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/lib2",
+      "exit_code": 0,
+      "duration_ms": 58,
+      "output": "Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 0203dee87c6c2866409ecd4d44c0be483817adde6193170a7cc1890926686270 to branch main\nPushed revision 1 -> 0203dee87c6c2866409ecd4d44c0be483817adde6193170a7cc1890926686270 to branch main\n"
+    },
+    {
+      "step": "lib2-clone-init",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "clone",
+        "lore://127.0.0.1:42440/lib2",
+        "lib2-sync"
+      ],
+      "cwd": "<WORK>",
+      "exit_code": 0,
+      "duration_ms": 539,
+      "output": "Cloning repository 01a2939a55af770593fafc488c11b73b branch main into /private/tmp/lore-fragment-work/lib2-sync\nPull state 0203dee87c6c2866409ecd4d44c0be483817adde6193170a7cc1890926686270\nCloned 1/1 files (48.00 MiB/48.00 MiB)\nBranch main revision 0203dee87c6c2866409ecd4d44c0be483817adde6193170a7cc1890926686270\nCloned in 0.53s\n"
+    },
+    {
+      "step": "lib2-scan2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/lib2",
+      "exit_code": 0,
+      "duration_ms": 31,
+      "output": "Repository 01a2939a55af770593fafc488c11b73b\nOn branch main revision 1 -> 0203dee87c6c2866409ecd4d44c0be483817adde6193170a7cc1890926686270\nRemote revision 1 -> 0203dee87c6c2866409ecd4d44c0be483817adde6193170a7cc1890926686270\nLocal branch in sync with remote\nChanges not staged for commit:\nM blob.bin\nUntracked files:\nA extra.bin\nTracked changes: 1 added, 1 modified\n"
+    },
+    {
+      "step": "lib2-stage2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "."
+      ],
+      "cwd": "<WORK>/lib2",
+      "exit_code": 0,
+      "duration_ms": 20,
+      "output": "Staging file system changes\nStaging 2 files (1 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 1ea621906c5a6d9f97f5732a8853abff481b6ab2431f0bdb2a7d2f09e0b40ca9\n"
+    },
+    {
+      "step": "lib2-commit2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "huge rev2"
+      ],
+      "cwd": "<WORK>/lib2",
+      "exit_code": 0,
+      "duration_ms": 511,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 2/2 files, 128.00 MiB/128.00 MiB (2 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a2939a55af770593fafc488c11b73b\nRevision  : 2\nSignature : 46526aa87a645a6fa23088271f8756d3c1a9600d349104d6bc72817f5d882285\nParent    : 0203dee87c6c2866409ecd4d44c0be483817adde6193170a7cc1890926686270\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:18:16 +0000\n    huge rev2\nCommit succeeded\n\n"
+    },
+    {
+      "step": "lib2-push2",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/lib2",
+      "exit_code": 0,
+      "duration_ms": 43,
+      "output": "Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a2939a55af770593fafc488c11b73b\nPushing 46526aa87a645a6fa23088271f8756d3c1a9600d349104d6bc72817f5d882285 to branch main\nPushed revision 2 -> 46526aa87a645a6fa23088271f8756d3c1a9600d349104d6bc72817f5d882285 to branch main\n"
+    },
+    {
+      "step": "resume-reopen-verify",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "verify"
+      ],
+      "cwd": "<WORK>/lib2-sync",
+      "exit_code": 0,
+      "duration_ms": 50,
+      "output": "Verified repository state integrity\n"
+    },
+    {
+      "step": "resume-sync-remote",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "sync",
+        "--remote"
+      ],
+      "cwd": "<WORK>/lib2-sync",
+      "exit_code": 0,
+      "duration_ms": 479,
+      "output": "Sync from remote lore://127.0.0.1:42440\nOn branch main revision 1 -> 0203dee87c6c2866409ecd4d44c0be483817adde6193170a7cc1890926686270\nSynchronizing to revision 2 -> 46526aa87a645a6fa23088271f8756d3c1a9600d349104d6bc72817f5d882285\nCalculating deltas 1 -> 2\nVerifying 2 changes with local file system\n\n"
+    },
+    {
+      "step": "resume-sync-materialize",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "sync"
+      ],
+      "cwd": "<WORK>/lib2-sync",
+      "exit_code": 0,
+      "duration_ms": 16,
+      "output": "Already on branch main latest revision 2 -> 46526aa87a645a6fa23088271f8756d3c1a9600d349104d6bc72817f5d882285\n\n"
+    },
+    {
+      "step": "resume-dup-sync",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "sync",
+        "--remote"
+      ],
+      "cwd": "<WORK>/lib2-sync",
+      "exit_code": 0,
+      "duration_ms": 16,
+      "output": "Already on branch main latest revision 2 -> 46526aa87a645a6fa23088271f8756d3c1a9600d349104d6bc72817f5d882285\n\n"
+    },
+    {
+      "step": "race-create",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "repository",
+        "create",
+        "lore://127.0.0.1:42440/racebase"
+      ],
+      "cwd": "<WORK>/racebase",
+      "exit_code": 0,
+      "duration_ms": 28,
+      "output": "Created repository racebase in /private/tmp/lore-fragment-work/racebase with ID 01a2939a60ab704b83b964edec60e5f8\n"
+    },
+    {
+      "step": "race-scan",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/racebase",
+      "exit_code": 0,
+      "duration_ms": 16,
+      "output": "Repository 01a2939a60ab704b83b964edec60e5f8\nOn branch main revision 0 -> 0000000000000000000000000000000000000000000000000000000000000000\nRemote revision 0 -> 0000000000000000000000000000000000000000000000000000000000000000\nLocal branch in sync with remote\nUntracked files:\nA base.txt\nTracked changes: 1 added\n"
+    },
+    {
+      "step": "race-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "base.txt"
+      ],
+      "cwd": "<WORK>/racebase",
+      "exit_code": 0,
+      "duration_ms": 15,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 7877092f886cb207699daed54abf837642010442da0fe68ccd66d19b3c58e2cf\n"
+    },
+    {
+      "step": "race-commit",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "base"
+      ],
+      "cwd": "<WORK>/racebase",
+      "exit_code": 0,
+      "duration_ms": 26,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 5 bytes/5 bytes (1 modified, 0 deleted)\nRepository: 01a2939a60ab704b83b964edec60e5f8\nRevision  : 1\nSignature : 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:18:17 +0000\n    base\nCommit succeeded\n\n"
+    },
+    {
+      "step": "race-push",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "push"
+      ],
+      "cwd": "<WORK>/racebase",
+      "exit_code": 0,
+      "duration_ms": 17,
+      "output": "Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067 to branch main\nPushed revision 1 -> 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067 to branch main\n"
+    },
+    {
+      "step": "race-clone-a",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "clone",
+        "lore://127.0.0.1:42440/racebase",
+        "racer-a"
+      ],
+      "cwd": "<WORK>",
+      "exit_code": 0,
+      "duration_ms": 37,
+      "output": "Cloning repository 01a2939a60ab704b83b964edec60e5f8 branch main into /private/tmp/lore-fragment-work/racer-a\nPull state 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067\nCloned 1/1 files (5 bytes/5 bytes)\nBranch main revision 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067\nCloned in 0.03s\n"
+    },
+    {
+      "step": "race-clone-b",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "clone",
+        "lore://127.0.0.1:42440/racebase",
+        "racer-b"
+      ],
+      "cwd": "<WORK>",
+      "exit_code": 0,
+      "duration_ms": 40,
+      "output": "Cloning repository 01a2939a60ab704b83b964edec60e5f8 branch main into /private/tmp/lore-fragment-work/racer-b\nPull state 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067\nCloned 1/1 files (5 bytes/5 bytes)\nBranch main revision 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067\nCloned in 0.03s\n"
+    },
+    {
+      "step": "race-a-scan",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/racer-a",
+      "exit_code": 0,
+      "duration_ms": 22,
+      "output": "Repository 01a2939a60ab704b83b964edec60e5f8\nOn branch main revision 1 -> 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067\nRemote revision 1 -> 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067\nLocal branch in sync with remote\nUntracked files:\nA a.txt\nTracked changes: 1 added\n"
+    },
+    {
+      "step": "race-a-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "a.txt"
+      ],
+      "cwd": "<WORK>/racer-a",
+      "exit_code": 0,
+      "duration_ms": 18,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state b615bbfaacca88f1112e08db68470e35fef0eacb3b40919b211a9e452a3cef6b\n"
+    },
+    {
+      "step": "race-a-commit",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "a commit"
+      ],
+      "cwd": "<WORK>/racer-a",
+      "exit_code": 0,
+      "duration_ms": 28,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 2 bytes/2 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a2939a60ab704b83b964edec60e5f8\nRevision  : 2\nSignature : bfec9424be75ebcbe5c8d50f66755eec4382b205593b2a1683c1066037232f41\nParent    : 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:18:18 +0000\n    a commit\nCommit succeeded\n\n"
+    },
+    {
+      "step": "race-b-scan",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "status",
+        "--scan"
+      ],
+      "cwd": "<WORK>/racer-b",
+      "exit_code": 0,
+      "duration_ms": 18,
+      "output": "Repository 01a2939a60ab704b83b964edec60e5f8\nOn branch main revision 1 -> 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067\nRemote revision 1 -> 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067\nLocal branch in sync with remote\nUntracked files:\nA b.txt\nTracked changes: 1 added\n"
+    },
+    {
+      "step": "race-b-stage",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "stage",
+        "b.txt"
+      ],
+      "cwd": "<WORK>/racer-b",
+      "exit_code": 0,
+      "duration_ms": 20,
+      "output": "Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 9361db220c4f36dd02bd0ddff55b761636a760b3c7ae7580044b53b20512d29d\n"
+    },
+    {
+      "step": "race-b-commit",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "commit",
+        "b commit"
+      ],
+      "cwd": "<WORK>/racer-b",
+      "exit_code": 0,
+      "duration_ms": 36,
+      "output": "Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 2 bytes/2 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a2939a60ab704b83b964edec60e5f8\nRevision  : 2\nSignature : 50cc3a3b863de03a9b8706ecbfb449b412e3158090a9d9b1e3ec3b209e4e644a\nParent    : 7c969f581e6e09c9e2a775feb76fdff8f1ee537085941843322a062f82db5067\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Sun, 20 Dec 2026 13:18:18 +0000\n    b commit\nCommit succeeded\n\n"
+    },
+    {
+      "step": "race-check-clone",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "clone",
+        "lore://127.0.0.1:42440/racebase",
+        "race-check"
+      ],
+      "cwd": "<WORK>",
+      "exit_code": 0,
+      "duration_ms": 42,
+      "output": "Cloning repository 01a2939a60ab704b83b964edec60e5f8 branch main into /private/tmp/lore-fragment-work/race-check\nPull state 50cc3a3b863de03a9b8706ecbfb449b412e3158090a9d9b1e3ec3b209e4e644a\nCloned 2/2 files (7 bytes/7 bytes)\nBranch main revision 50cc3a3b863de03a9b8706ecbfb449b412e3158090a9d9b1e3ec3b209e4e644a\nCloned in 0.03s\n"
+    },
+    {
+      "step": "race-check-history",
+      "argv": [
+        "/tmp/lore-target/release/lore",
+        "history",
+        "--oneline"
+      ],
+      "cwd": "<WORK>/race-check",
+      "exit_code": 0,
+      "duration_ms": 14,
+      "output": "2 b commit\n1 base\n"
+    }
+  ]
+}

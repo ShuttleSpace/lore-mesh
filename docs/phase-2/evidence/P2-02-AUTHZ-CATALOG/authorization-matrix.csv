@@ -1,0 +1,12 @@
+case,subject,resource,action,expected,actual,evidence
+unauthenticated,anonymous,repositories,list,401,401,security integration
+oidc_identity,https://idp.example|alice,whoami,read,200,200,security integration
+scope_denied,https://idp.example|reader,repositories,create,403,403,security integration
+missing_cas,admin,repository/main,publish,409 CAS_CONFLICT,409 CAS_CONFLICT,security integration
+insufficient_approval,admin,repository/main,publish,403 APPROVAL_REQUIRED,403 APPROVAL_REQUIRED,security integration
+revoked_identity,https://idp.example|alice,whoami,read,403 ACCOUNT_REVOKED,403 ACCOUNT_REVOKED,security integration
+revoked_device,device token,whoami,read,403 DEVICE_REVOKED,403 DEVICE_REVOKED,server_conformance
+stale_policy_approval,alice,repository/main,publish,409 APPROVAL_INVALID,409 APPROVAL_INVALID,server_conformance
+expired_approval,alice,repository/main,publish,409 APPROVAL_INVALID,409 APPROVAL_INVALID,server_conformance
+revoked_approver,alice,repository/main,publish,409 APPROVAL_INVALID,409 APPROVAL_INVALID,server_conformance
+audit_required_fields,all,audit,append,ACTOR/DEVICE/OPERATION/RESOURCE/RESULT,recorded,server_conformance

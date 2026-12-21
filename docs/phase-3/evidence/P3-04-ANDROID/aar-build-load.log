@@ -1,0 +1,39 @@
++ /Users/humphrey/Library/Android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android26-clang -shared -fPIC -O2 -I /Users/humphrey/Project/Combine/lore-mesh/contracts/c -I /Users/humphrey/.local/share/mise/installs/java/21.0.0/include -I /Users/humphrey/.local/share/mise/installs/java/21.0.0/include/darwin /Users/humphrey/Project/Combine/lore-mesh/platforms/android/src/main/cpp/lo_jni.c -L /Users/humphrey/Project/Combine/lore-mesh/target/aarch64-linux-android/release -llo_ffi -Wl,-rpath,$ORIGIN -o /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/liblo_jni.so
++ /Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/bin/kotlinc -no-stdlib -no-reflect -jvm-target 1.8 -cp /Users/humphrey/Library/Android/sdk/platforms/android-36/android.jar:/Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/lib/kotlin-stdlib.jar -d /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/lo-android-classes.jar /Users/humphrey/Project/Combine/lore-mesh/bindings/kotlin/src/main/kotlin/com/loremesh/loandroid/LoAndroid.kt
++ /Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/bin/kotlinc -no-stdlib -no-reflect -jvm-target 1.8 -cp /Users/humphrey/Library/Android/sdk/platforms/android-36/android.jar:/Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/lib/kotlin-stdlib.jar -d /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/target-classes.jar /Users/humphrey/Project/Combine/lore-mesh/bindings/kotlin/src/main/kotlin/com/loremesh/loandroid/LoAndroid.kt /Users/humphrey/Project/Combine/lore-mesh/platforms/android/src/main/java/com/loremesh/loandroid/demo/SafBridge.kt /Users/humphrey/Project/Combine/lore-mesh/platforms/android/src/main/java/com/loremesh/loandroid/demo/LoDocumentsProvider.kt /Users/humphrey/Project/Combine/lore-mesh/platforms/android/src/main/java/com/loremesh/loandroid/demo/SafTestActivity.kt
++ /Users/humphrey/Library/Android/sdk/build-tools/36.0.0/d8 --lib /Users/humphrey/Library/Android/sdk/platforms/android-36/android.jar --min-api 26 --output /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/dex-target /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/target-classes.jar /Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/lib/kotlin-stdlib.jar
+
++ /Users/humphrey/Library/Android/sdk/build-tools/36.0.0/aapt2 compile --dir /Users/humphrey/Project/Combine/lore-mesh/platforms/android/res -o /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/compiled_res.zip
++ /Users/humphrey/Library/Android/sdk/build-tools/36.0.0/aapt2 link -o /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/base-target.apk --manifest /Users/humphrey/Project/Combine/lore-mesh/platforms/android/AndroidManifest.xml -I /Users/humphrey/Library/Android/sdk/platforms/android-36/android.jar --min-sdk-version 26 --target-sdk-version 36 --auto-add-overlay /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/compiled_res.zip
++ /Users/humphrey/Library/Android/sdk/build-tools/36.0.0/zipalign -f 4 /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/lo-android-target.unsigned.apk /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/lo-android-target.aligned.apk
++ /Users/humphrey/Library/Android/sdk/build-tools/36.0.0/apksigner sign --ks /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/debug.keystore --ks-pass pass:android --key-pass pass:android --out /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/lo-android-target.apk /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/lo-android-target.aligned.apk
++ /Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/bin/kotlinc -no-stdlib -no-reflect -jvm-target 1.8 -cp /Users/humphrey/Library/Android/sdk/platforms/android-36/android.jar:/Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/lib/kotlin-stdlib.jar -d /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/test-classes.jar /Users/humphrey/Project/Combine/lore-mesh/bindings/kotlin/src/main/kotlin/com/loremesh/loandroid/LoAndroid.kt /Users/humphrey/Project/Combine/lore-mesh/platforms/android/testapp/src/main/java/com/loremesh/loandroid/demo/test/LoInstrumentation.kt
++ /Users/humphrey/Library/Android/sdk/build-tools/36.0.0/d8 --lib /Users/humphrey/Library/Android/sdk/platforms/android-36/android.jar --min-api 26 --output /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/dex-test /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/test-classes.jar /Applications/Android Studio.app/Contents/plugins/Kotlin/kotlinc/lib/kotlin-stdlib.jar
+
++ /Users/humphrey/Library/Android/sdk/build-tools/36.0.0/aapt2 compile --dir /Users/humphrey/Project/Combine/lore-mesh/platforms/android/testapp/res -o /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/compiled_res.zip
++ /Users/humphrey/Library/Android/sdk/build-tools/36.0.0/aapt2 link -o /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/base-test.apk --manifest /Users/humphrey/Project/Combine/lore-mesh/platforms/android/testapp/AndroidManifest.xml -I /Users/humphrey/Library/Android/sdk/platforms/android-36/android.jar --min-sdk-version 26 --target-sdk-version 36 --auto-add-overlay /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/compiled_res.zip
++ /Users/humphrey/Library/Android/sdk/build-tools/36.0.0/zipalign -f 4 /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/lo-android-test.unsigned.apk /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/lo-android-test.aligned.apk
++ /Users/humphrey/Library/Android/sdk/build-tools/36.0.0/apksigner sign --ks /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/debug.keystore --ks-pass pass:android --key-pass pass:android --out /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/lo-android-test.apk /Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/lo-android-test.aligned.apk
+{"aar": "/Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/lo-android-sdk-0.1.0.aar", "target_apk": "/Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/lo-android-target.apk", "test_apk": "/Users/humphrey/Project/Combine/lore-mesh/platforms/android/build/lo-android-test.apk"}
+== AAR contents ==
+Archive:  docs/phase-3/evidence/P3-04-ANDROID/lo-android-sdk-0.1.0.aar
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+      104  12-21-2026 11:46   AndroidManifest.xml
+     9418  12-21-2026 12:05   classes.jar
+   394824  12-21-2026 11:46   jni/arm64-v8a/liblo_ffi.so
+    11832  12-21-2026 12:05   jni/arm64-v8a/liblo_jni.so
+---------                     -------
+   416178                     4 files
+== SHA256 ==
+6c72a32fb07efbbc519ad06ed7c318c9f34383aafe6083f9256c8f11d7930c61  docs/phase-3/evidence/P3-04-ANDROID/lo-android-sdk-0.1.0.aar
+e0943f2f561076d61620254a1404de73863f14f788c1662450c59619672c017b  docs/phase-3/evidence/P3-04-ANDROID/lo-android-target.apk
+4e11697dd0201fce71a0572a3ca3dfe00e1d8469a6b29931aaacee48578eefa5  docs/phase-3/evidence/P3-04-ANDROID/lo-android-test.apk
+== Device ==
+Redmi K30 Pro Zoom Edition
+arm64-v8a
+12
+== APK install/load check ==
+package:com.loremesh.loandroid.demo.test
+package:com.loremesh.loandroid.demo
+NOTE: 30570 benign D8/R8 Kotlin metadata (2.4.0 metadata vs 2.2.0 parser) warning/stack lines suppressed from this log; APKs built and loaded successfully.

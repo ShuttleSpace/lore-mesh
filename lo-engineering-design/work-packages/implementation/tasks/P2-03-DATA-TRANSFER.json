@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0",
+  "id": "P2-03-DATA-TRANSFER",
+  "title": "Data Plane、Transfer Frame 与流控",
+  "phase": "Phase 2",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "CRITICAL",
+  "owner_role": "Protocol/Transfer Lead",
+  "depends_on": [
+    "P2-01-SERVER-CONTROL",
+    "P1-01-LORE-ADAPTER",
+    "P0-02"
+  ],
+  "parallel_group": null,
+  "objective": "实现有界、可恢复、可授权的内容传输通道。",
+  "scope": [
+    "HTTP/2 gRPC streaming；Frame schema/protobuf。",
+    "短期 scoped Transfer Capability。",
+    "Credit/Window、Backpressure、资源限额和公平调度。",
+    "状态区分 SENT/RECEIVED/HASH_VERIFIED/REGISTERED/REMOTE_CONFIRMED。",
+    "Browser Fetch Streaming 作为独立能力，不强制 V0.1 Stable。"
+  ],
+  "allowed_paths": [
+    "crates/lo-sync-engine/**",
+    "apps/lo-server/**",
+    "contracts/protobuf/**",
+    "contracts/frames/**",
+    "tests/transfer/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "SRV-003"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "流量窗口和最大负载强制生效。",
+    "断线后按 Frame/对象 ID 去重恢复。",
+    "Transfer Capability 绑定 Subject/Repo/方向/大小/TTL/Operation。",
+    "只有远端确认才标记完成。"
+  ],
+  "verification": [
+    "stream flow-control tests",
+    "token-scope tests",
+    "interrupted transfer tests",
+    "memory budget tests"
+  ],
+  "expected_evidence": [
+    "transfer-protocol.md",
+    "flow-control-test.log",
+    "transfer-resume-report.md"
+  ],
+  "resource_budget": {
+    "network": "only via approved test endpoints",
+    "credentials": "test credentials only; secrets via Credential Broker",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Use isolated test repositories and disposable server data. Every publish-like operation must be idempotent and reconciled by OperationId/remote state before retry. Preserve artifacts and raw logs.",
+  "blocker_policy": "Do all safe independent work. Record exact missing API/credential/device/policy evidence and mark BLOCKED or NEEDS_USER_INPUT. Do not use private Lore APIs or relax security to pass tests.",
+  "forbidden_actions": [
+    "无界内存 Buffer",
+    "绕过 Gateway 直接连接内部 Lore Endpoint",
+    "将 Frame 当作 Lore 私有编码"
+  ]
+}

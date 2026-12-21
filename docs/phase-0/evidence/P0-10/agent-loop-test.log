@@ -1,0 +1,7 @@
+test_demo_loop (tools.agent.test_agent_loop.AgentLoopTest.test_demo_loop) ... ok
+test_rpc_roundtrip (tools.agent.test_agent_loop.AgentLoopTest.test_rpc_roundtrip) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.183s
+
+OK

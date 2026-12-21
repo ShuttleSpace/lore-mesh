@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0",
+  "id": "P0-DEMO-01",
+  "title": "Agent loop PASS lifecycle demo (contract suite evidence)",
+  "phase": "Phase 0",
+  "status": "NOT_STARTED",
+  "priority": "P1",
+  "risk_level": "LOW",
+  "owner_role": "QA/Conformance Lead",
+  "depends_on": [],
+  "parallel_group": null,
+  "objective": "Claim the work package, execute the contract suite locally, capture non-empty evidence and mark PASSED only after an independent verifier accepts it.",
+  "scope": [
+    "Run contract suite through the agent executor",
+    "Capture output to a non-empty artifact",
+    "Verify by a distinct verifier identity"
+  ],
+  "allowed_paths": ["work-packages/demo/**"],
+  "forbidden_paths": [".github/**", "contracts/**"],
+  "requirements": ["ENG-010"],
+  "assumptions": ["Python 3 stdlib and workspace Rust toolchain are available locally."],
+  "acceptance_criteria": [
+    "Claim succeeds exactly once under the execution lease.",
+    "Executor produces a non-empty log with exit code 0.",
+    "Independent verifier accepts evidence and marks PASSED."
+  ],
+  "verification": ["python3 tests/contract/test_contracts.py"],
+  "expected_evidence": ["contract-test.log", "events.jsonl", "handoff.json"],
+  "resource_budget": {"network": "none", "credentials": "none", "max_concurrent_agents": 1},
+  "rollback_and_recovery": "Evidence is local and disposable; release the lease on failure; never replay an unknown side effect.",
+  "blocker_policy": "Stop and write exact missing input/evidence; set NEEDS_USER_INPUT.",
+  "forbidden_actions": ["Claiming PASS without machine evidence"]
+}

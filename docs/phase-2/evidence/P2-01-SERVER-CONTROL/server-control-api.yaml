@@ -1,0 +1,880 @@
+openapi: 3.0.3
+info:
+  title: Lo Control Plane API
+  version: 1.0.0
+  x-contract-version: 1
+  description: Authoritative REST control-plane contract for Lo, covering identity, authorization, repositories, approvals, transfer capabilities, SSE events, audit, and server discovery.
+servers:
+  - url: /
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      responses:
+        "200":
+          description: Service health
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /version:
+    get:
+      operationId: getVersion
+      responses:
+        "200":
+          description: Service version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Version"
+  /openapi.json:
+    get:
+      operationId: getOpenApi
+      responses:
+        "200":
+          description: Runtime OpenAPI document
+          content:
+            application/json:
+              schema:
+                type: object
+  /v1/openapi.json:
+    get:
+      operationId: getOpenApiV1
+      responses:
+        "200":
+          description: Runtime OpenAPI document
+          content:
+            application/json:
+              schema:
+                type: object
+  /v1/identities:
+    get:
+      operationId: listIdentities
+      responses:
+        "200":
+          description: Identity list
+          content:
+            application/json:
+              schema:
+                type: object
+    post:
+      operationId: createIdentity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdentityCreate"
+      responses:
+        "201":
+          description: Created identity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Identity"
+  /v1/identities/{id}/revoke:
+    post:
+      operationId: revokeIdentity
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Revoked identity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Identity"
+  /v1/whoami:
+    get:
+      operationId: whoAmI
+      responses:
+        "200":
+          description: Authenticated caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Identity"
+  /v1/devices:
+    get:
+      operationId: listDevices
+      responses:
+        "200":
+          description: Device list
+          content:
+            application/json:
+              schema:
+                type: object
+    post:
+      operationId: createDevice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceCreate"
+      responses:
+        "201":
+          description: Paired device
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+  /v1/devices/{id}/revoke:
+    post:
+      operationId: revokeDevice
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Revoked device
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+  /v1/orgs:
+    get:
+      operationId: listOrgs
+      responses:
+        "200":
+          description: Organization list
+          content:
+            application/json:
+              schema:
+                type: object
+    post:
+      operationId: createOrg
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrgCreate"
+      responses:
+        "201":
+          description: Created organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Org"
+  /v1/teams:
+    get:
+      operationId: listTeams
+      responses:
+        "200":
+          description: Team list
+          content:
+            application/json:
+              schema:
+                type: object
+    post:
+      operationId: createTeam
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeamCreate"
+      responses:
+        "201":
+          description: Created team
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Team"
+  /v1/repositories:
+    get:
+      operationId: listRepositories
+      responses:
+        "200":
+          description: Repository list
+          content:
+            application/json:
+              schema:
+                type: object
+    post:
+      operationId: createRepository
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RepositoryCreate"
+      responses:
+        "201":
+          description: Created repository
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Repository"
+  /v1/repositories/{repo_id}:
+    get:
+      operationId: getRepository
+      parameters:
+        - name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Repository
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Repository"
+  /v1/repositories/{repo_id}/branches:
+    get:
+      operationId: listBranches
+      parameters:
+        - name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Branch list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BranchList"
+  /v1/repositories/{repo_id}/policies/{branch}:
+    get:
+      operationId: getPolicy
+      parameters:
+        - name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Branch policy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Policy"
+    put:
+      operationId: putPolicy
+      parameters:
+        - name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: branch
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Policy"
+      responses:
+        "200":
+          description: Updated branch policy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Policy"
+  /v1/repositories/{repo_id}/approvals:
+    post:
+      operationId: createApproval
+      parameters:
+        - name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalCreate"
+      responses:
+        "201":
+          description: Created approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+  /v1/approvals/{id}/revoke:
+    post:
+      operationId: revokeApproval
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Revoked approval
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+  /v1/repositories/{repo_id}/publish:
+    post:
+      operationId: publishBranch
+      parameters:
+        - name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishRequest"
+      responses:
+        "200":
+          description: Published ref
+          content:
+            application/json:
+              schema:
+                type: object
+  /v1/repositories/{repo_id}/capabilities:
+    post:
+      operationId: createTransferCapability
+      parameters:
+        - name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CapabilityCreate"
+      responses:
+        "201":
+          description: Created transfer capability
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Capability"
+  /v1/transfer/sessions:
+    post:
+      operationId: createTransferSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferSessionCreate"
+      responses:
+        "201":
+          description: Created transfer session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferSession"
+  /v1/transfer/sessions/{id}:
+    get:
+      operationId: getTransferSession
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Transfer session state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferSession"
+  /v1/transfer/sessions/{id}/frames:
+    post:
+      operationId: postTransferFrame
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferFrame"
+      responses:
+        "200":
+          description: Frame accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferSession"
+  /v1/transfer/sessions/{id}/complete:
+    post:
+      operationId: completeTransferSession
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Transfer session complete
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferSession"
+  /v1/events:
+    get:
+      operationId: listEvents
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Event replay
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventList"
+  /v1/events/stream:
+    get:
+      operationId: streamEvents
+      parameters:
+        - name: ticket
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Server-sent event stream with replay and Last-Event-ID support
+          content:
+            text/event-stream:
+              schema:
+                type: string
+  /v1/audit/events:
+    get:
+      operationId: listAuditEvents
+      responses:
+        "200":
+          description: Audit event list
+          content:
+            application/json:
+              schema:
+                type: object
+  /v1/audit/verify:
+    get:
+      operationId: verifyAuditChain
+      responses:
+        "200":
+          description: Audit chain verification
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditVerify"
+  /v1/tasks/{task_id}:
+    get:
+      operationId: getTask
+      parameters:
+        - name: task_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Task state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status, contract_version]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        contract_version:
+          type: string
+    Version:
+      type: object
+      required: [name, version, contract_version]
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+        contract_version:
+          type: string
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        category:
+          type: string
+        message:
+          type: string
+        retryability:
+          type: string
+        operation_id:
+          type: string
+        correlation_id:
+          type: string
+    IdentityCreate:
+      type: object
+      required: [issuer, subject, display_name]
+      properties:
+        issuer:
+          type: string
+        subject:
+          type: string
+        display_name:
+          type: string
+        email:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+    Identity:
+      type: object
+      required: [id, issuer, subject, status]
+      properties:
+        id:
+          type: string
+        issuer:
+          type: string
+        subject:
+          type: string
+        display_name:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, REVOKED]
+        roles:
+          type: array
+          items:
+            type: string
+    DeviceCreate:
+      type: object
+      required: [identity_id, name]
+      properties:
+        identity_id:
+          type: string
+        name:
+          type: string
+        platform:
+          type: string
+    Device:
+      type: object
+      required: [id, identity_id, status]
+      properties:
+        id:
+          type: string
+        identity_id:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, REVOKED]
+    OrgCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+    Org:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+    TeamCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        org_id:
+          type: string
+        members:
+          type: array
+          items:
+            type: string
+    Team:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        org_id:
+          type: string
+        members:
+          type: array
+          items:
+            type: string
+    RepositoryCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+    Repository:
+      type: object
+      required: [repo_id, name]
+      properties:
+        repo_id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+    Branch:
+      type: object
+      required: [branch_id, name, state]
+      properties:
+        branch_id:
+          type: string
+        name:
+          type: string
+        state:
+          type: string
+          enum: [ACTIVE, ARCHIVED, TOMBSTONED, PURGED]
+    BranchList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Branch"
+    Policy:
+      type: object
+      properties:
+        required_approvals:
+          type: integer
+        allow_force_push:
+          type: boolean
+        version:
+          type: integer
+    ApprovalCreate:
+      type: object
+      required: [branch, expected_head, candidate_hash]
+      properties:
+        branch:
+          type: string
+        expected_head:
+          type: string
+        candidate_hash:
+          type: string
+        policy_version:
+          type: integer
+        expires_at:
+          type: integer
+    Approval:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [ACTIVE, REVOKED, EXPIRED, USED]
+        approver_id:
+          type: string
+        branch:
+          type: string
+        expected_head:
+          type: string
+        candidate_hash:
+          type: string
+    PublishRequest:
+      type: object
+      required: [branch, new_head, expected_head]
+      properties:
+        branch:
+          type: string
+        new_head:
+          type: string
+        expected_head:
+          type: string
+        approvals:
+          type: array
+          items:
+            type: string
+    CapabilityCreate:
+      type: object
+      required: [subject, direction, operation_id, object_ids, expires_at]
+      properties:
+        subject:
+          type: string
+        direction:
+          type: string
+          enum: [upload, download]
+        operation_id:
+          type: string
+        object_ids:
+          type: array
+          items:
+            type: string
+        max_bytes:
+          type: integer
+        expires_at:
+          type: integer
+    Capability:
+      type: object
+      required: [token, direction, expires_at]
+      properties:
+        token:
+          type: string
+        direction:
+          type: string
+        expires_at:
+          type: integer
+        max_bytes:
+          type: integer
+    TransferSessionCreate:
+      type: object
+      required: [capability, object_id, total_bytes]
+      properties:
+        capability:
+          type: string
+        object_id:
+          type: string
+        total_bytes:
+          type: integer
+    TransferSession:
+      type: object
+      required: [id, state]
+      properties:
+        id:
+          type: string
+        object_id:
+          type: string
+        state:
+          type: string
+          enum: [QUEUED, SENT, RECEIVED, HASH_VERIFIED, REGISTERED, REMOTE_CONFIRMED, FAILED, CANCELLED]
+        received_bytes:
+          type: integer
+        next_sequence:
+          type: integer
+        window_bytes:
+          type: integer
+    TransferFrame:
+      type: object
+      required: [frame_id, sequence_no, offset, total_bytes, payload_b64, sha256]
+      properties:
+        frame_id:
+          type: string
+        sequence_no:
+          type: integer
+        offset:
+          type: integer
+        total_bytes:
+          type: integer
+        payload_b64:
+          type: string
+        sha256:
+          type: string
+    Event:
+      type: object
+      required: [seq, event_type, resource]
+      properties:
+        seq:
+          type: integer
+        event_type:
+          type: string
+        resource:
+          type: string
+        payload:
+          type: object
+    EventList:
+      type: object
+      required: [items, latest_seq]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Event"
+        latest_seq:
+          type: integer
+    AuditVerify:
+      type: object
+      required: [valid, events]
+      properties:
+        valid:
+          type: boolean
+        events:
+          type: integer
+        head_hash:
+          type: string
+    Task:
+      type: object
+      required: [task_id, state]
+      properties:
+        task_id:
+          type: string
+        state:
+          type: string
+          enum:
+            - CREATED
+            - VALIDATING
+            - PLANNED
+            - RUNNING
+            - PAUSE_REQUESTED
+            - PAUSED
+            - CANCEL_REQUESTED
+            - CANCELLED
+            - FAILED_RETRYABLE
+            - FAILED_PERMANENT
+            - PARTIAL_SUCCESS
+            - OUTCOME_UNKNOWN
+            - COMPLETED
+            - REJECTED
+            - EXPIRED
+        correlation_id:
+          type: string

@@ -1,0 +1,23 @@
+helper=/tmp/repo_create_idempotency
+repository_id=22222222222222222222222222222222
+url=lore://127.0.0.1:42503/idem-retry
+## same_id_same_request_1
+exit=0
+repository_create rc=0 complete_status=0 message=
+shutdown rc=0
+## same_id_same_request_retry
+exit=0
+repository_create rc=0 complete_status=0 message=
+shutdown rc=0
+## same_id_different_name
+exit=1
+repository_create rc=-1 complete_status=-1 message=creating repository on server: code: 'Some entity that we attempted to create already exists', message: "Repository 22222222222222222222222222222222 already exist with name idem-retry which does not match idem-different-name"
+shutdown rc=0
+## same_id_different_description
+exit=0
+repository_create rc=0 complete_status=0 message=
+shutdown rc=0
+same_request_idempotent=True
+different_request_rejected=True
+different_description_result_rc=0
+idempotency_status=PASS

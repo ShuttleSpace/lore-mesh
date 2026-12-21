@@ -1,0 +1,116 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:23:1
+   |
+23 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: unused import: `std::collections::BTreeMap`
+ --> apps/lo-cli/src/main.rs:1:5
+  |
+1 | use std::collections::BTreeMap;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `PathIssueKind`
+  --> apps/lo-cli/src/main.rs:10:25
+   |
+10 | use lo_api::workspace::{PathIssueKind, ScanReport, WorkspaceIndex};
+   |                         ^^^^^^^^^^^^^
+
+warning: unused import: `LorePort`
+  --> apps/lo-cli/src/main.rs:13:73
+   |
+13 | use lo_lore_adapter::{default_lore_binary, CancelToken, CliLoreAdapter, LorePort, ProgressEvent};
+   |                                                                         ^^^^^^^^
+
+warning: variable does not need to be mutable
+   --> apps/lo-cli/src/main.rs:368:13
+    |
+368 |         let mut check = Store::open(backup).map_err(map_store_error)?;
+    |             ----^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> apps/lo-cli/src/main.rs:398:9
+    |
+398 |     let mut store = open_store(p)?;
+    |         ----^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: function `optional_str` is never used
+   --> apps/lo-cli/src/main.rs:111:4
+    |
+111 | fn optional_str(s: &Option<String>) -> String {
+    |    ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `map_path` is never used
+   --> apps/lo-cli/src/main.rs:171:4
+    |
+171 | fn map_path(err: impl std::fmt::Display) -> ApiError {
+    |    ^^^^^^^^
+
+PASS exit 0 == 0: lo --json version
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo', '--json', 'version']
+PASS success envelope has ok=true, error=null
+PASS envelope+schema (version): version
+PASS exit 0 == 0: lo --json doctor
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo', '--json', 'doctor']
+PASS envelope+schema (doctor): doctor
+PASS exit 0 == 0: lo --json task-status RUNNING
+PASS stdout has exactly one JSON/JSONL envelope line for: ['RUNNING']
+PASS RUNNING task is non-terminal
+PASS envelope+schema (task_status): task-status RUNNING
+PASS exit 0 == 0: lo --json task-status OUTCOME_UNKNOWN
+PASS stdout has exactly one JSON/JSONL envelope line for: ['OUTCOME_UNKNOWN']
+PASS OUTCOME_UNKNOWN requires query before retry
+PASS envelope+schema (task_status): task-status OUTCOME_UNKNOWN
+PASS exit 0 == 0: lo --json capabilities
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo', '--json', 'capabilities']
+PASS envelope+schema (capabilities): capabilities
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-rl6stfr4/ws scan
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-rl6stfr4/ws', 'scan']
+PASS envelope+schema (scan): scan
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-rl6stfr4/ws branch archive feature --dry-run
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-rl6stfr4/ws', 'branch', 'archive', 'feature', '--dry-run']
+PASS archive --dry-run is non-mutating preview
+PASS envelope+schema (archive_preview): branch archive --dry-run
+PASS exit 0 == 0: lo --jsonl version
+PASS jsonl stdout is one line
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo', '--jsonl', 'version']
+PASS envelope+schema (version): jsonl version
+PASS envelope schema_version 1.0
+PASS exit 3 == 3: lo --json task-status BOGUS
+PASS stderr has exactly one JSON/JSONL envelope line for: ['BOGUS']
+PASS validation error envelope
+PASS exit 3 == 3: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-rl6stfr4/ws --non-interactive branch archive feature
+PASS non-interactive archive without confirm is exit 3
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-rl6stfr4/ws', '--non-interactive', 'branch', 'archive', 'feature']
+PASS non-interactive archive requires confirmation, no hang
+PASS exit 3 == 3: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-rl6stfr4/ws --non-interactive --force branch archive feature
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-rl6stfr4/ws', '--non-interactive', '--force', 'branch', 'archive', 'feature']
+PASS --force does not bypass safety confirmation
+PASS exit 7 == 7: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-rl6stfr4/ws branch rename a b
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-rl6stfr4/ws', 'branch', 'rename', 'a', 'b']
+PASS unsupported capability maps to UNSUPPORTED
+PASS UNSUPPORTED exit code matches contract
+PASS exit 3 == 3: lo --json nonesuch
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo', '--json', 'nonesuch']
+PASS unknown command error
+PASS exit 2 == 2: lo --json --definitely-unknown-option version
+PASS parse error emits one JSON usage envelope on stderr
+PASS parse error is USAGE_ERROR exit 2
+PASS exit-codes table success=0, usage=2
+PASS exit 3 == 3: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-rl6stfr4/ws --non-interactive branch archive feature
+PASS non-interactive refusal returns in 0.00s without waiting for input
+PASS non-interactive refusal writes nothing to stdout
+P1-04 CLI tests passed: 46 checks, 8 schema validations

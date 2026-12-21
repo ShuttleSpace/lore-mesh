@@ -1,0 +1,17 @@
+{
+  "contract_version": "1.0.0",
+  "sources": [
+    "contracts/c/lo_public.h",
+    "contracts/openapi/lo-control-plane-v1.yaml",
+    "contracts/protobuf/lo_data_plane.proto",
+    "contracts/wit/lo-extension.wit"
+  ],
+  "required_fields": {
+    "lo-control-plane-v1.yaml:Health": ["status", "contract_version"],
+    "lo-control-plane-v1.yaml:RepositoryCreate": ["name"],
+    "lo-control-plane-v1.yaml:Repository": ["repo_id", "name"],
+    "lo-control-plane-v1.yaml:Branch": ["branch_id", "name", "state"],
+    "lo-control-plane-v1.yaml:BranchList": ["items"],
+    "lo-control-plane-v1.yaml:Task": ["task_id", "state"]
+  }
+}

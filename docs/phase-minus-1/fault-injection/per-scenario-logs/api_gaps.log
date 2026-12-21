@@ -1,0 +1,4 @@
+duplicate_operation_id: PASS (Lore has no OperationId/RequestHash for branch push; surrogate repository create ID tested: same id+same name idempotent, same id+different name rejected, description mismatch accepted)
+sqlite_corruption: PASS (approved isolated control-state harness; see sqlite_corruption.log; no Lore store edits)
+sqlite_lock_conflict: PASS (same harness; SQLITE_BUSY/locked, retry succeeds)
+cancel_vs_publish_race: PASS (SIGKILL surrogate in flight)

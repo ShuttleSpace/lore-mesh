@@ -1,0 +1,15 @@
+PASS lo-api recovery tests pass (unknown commit reread, layered locks, disk-full restore)
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery locks [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"recovery","data":{"layers":["instance","branch","session"],"lock_path":"/private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/locks/instance-default.lock","acquired":true},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery locks
+PASS layered lock entry reports instance/branch/session
+PASS OS lock file created under state dir locks/
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery locks [exit=5]
+  stderr: {"schema_version":"1.0","ok":false,"command":"recovery","data":null,"error":{"code":"LOCK_BUSY","category":"CONFLICT","message":"lock already held by another process: /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/locks/instance-default.lock","retryable":false,"recovery":"refresh_and_retry","correlation_id":null}}
+PASS exit 5 == 5: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery locks
+PASS second process lock on same key gets LOCK_BUSY conflict
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery locks [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"recovery","data":{"layers":["instance","branch","session"],"lock_path":"/private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/locks/instance-default.lock","acquired":true},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery locks
+PASS lock can be acquired again after holder releases
+--- lo-api recovery unit tests ---

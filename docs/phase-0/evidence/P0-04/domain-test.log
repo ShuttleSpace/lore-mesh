@@ -1,0 +1,46 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:22:1
+   |
+22 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+   Compiling lo-domain v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+     Running unittests src/lib.rs (target/debug/build/lo-domain/a9ab65731cde8e04/out/lo_domain-a9ab65731cde8e04)
+
+running 5 tests
+test tests::branch_lifecycle_is_enforced ... ok
+test tests::ids_validate_and_round_trip ... ok
+test tests::entities_validate_inputs ... ok
+test tests::task_state_machine_has_expected_edges_and_terminals ... ok
+test tests::outcome_unknown_requires_query_before_retry ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lo_domain
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+--- cargo clippy -p lo-domain --all-targets -- -D warnings ---
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+info: syncing channel updates for 1.100.1-aarch64-apple-darwin
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading 5 components
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:22:1
+   |
+22 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+    Checking lo-domain v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-domain)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.60s

@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/lo-domain",
+  "crates/lo-api",
+  "crates/lo-lore-adapter",
+  "crates/lo-host",
+  "crates/lo-host-native",
+  "crates/lo-host-apple",
+  "crates/lo-host-android",
+  "crates/lo-host-ohos",
+  "crates/lo-host-web",
+  "crates/lo-state-store",
+  "crates/lo-testkit",
+  "apps/lo-cli",
+  "apps/lo-server",
+  "bindings/generated/rust",
+  "platforms/host-matrix",
+  "crates/lo-server-core",
+  "crates/lo-sync-engine",
+  "crates/lo-bundle",
+  "crates/lo-diff-core",
+  "crates/lo-extension-api",
+  "crates/lo-extension-runtime",
+  "crates/lo-merge-core",
+  "crates/lo-ffi",
+
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[profile.dev]
+debug = false
+incremental = true

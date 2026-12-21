@@ -1,0 +1,22 @@
+# Lore Mesh code ownership (Phase 0)
+* @lo-maintainers
+
+/.github/ @lo-devex-lead
+/AGENTS.md @lo-maintainers
+/CODEOWNERS @lo-maintainers
+/crates/lo-domain/ @lo-domain-lead
+/crates/lo-api/ @lo-api-lead
+/contracts/ @lo-api-lead
+/bindings/ @lo-api-lead
+/crates/lo-host/ @lo-platform-lead
+/crates/lo-host-*/ @lo-platform-lead
+/platforms/ @lo-platform-lead
+/crates/lo-state-store/ @lo-persistence-lead
+/crates/lo-testkit/ @lo-quality-lead
+/apps/lo-cli/ @lo-api-lead
+/tools/agent/ @lo-devex-lead
+/work-packages/ @lo-devex-lead
+/docs/agent-execution/ @lo-devex-lead
+/docs/phase-0/ @lo-quality-lead
+/schemas/ @lo-api-lead
+/tests/ @lo-quality-lead

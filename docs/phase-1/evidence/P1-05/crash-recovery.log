@@ -1,0 +1,211 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:23:1
+   |
+23 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: unused import: `std::collections::BTreeMap`
+ --> apps/lo-cli/src/main.rs:1:5
+  |
+1 | use std::collections::BTreeMap;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `PathIssueKind`
+  --> apps/lo-cli/src/main.rs:10:25
+   |
+10 | use lo_api::workspace::{PathIssueKind, ScanReport, WorkspaceIndex};
+   |                         ^^^^^^^^^^^^^
+
+warning: unused import: `LorePort`
+  --> apps/lo-cli/src/main.rs:13:73
+   |
+13 | use lo_lore_adapter::{default_lore_binary, CancelToken, CliLoreAdapter, LorePort, ProgressEvent};
+   |                                                                         ^^^^^^^^
+
+warning: variable does not need to be mutable
+   --> apps/lo-cli/src/main.rs:368:13
+    |
+368 |         let mut check = Store::open(backup).map_err(map_store_error)?;
+    |             ----^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> apps/lo-cli/src/main.rs:398:9
+    |
+398 |     let mut store = open_store(p)?;
+    |         ----^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: function `optional_str` is never used
+   --> apps/lo-cli/src/main.rs:111:4
+    |
+111 | fn optional_str(s: &Option<String>) -> String {
+    |    ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `map_path` is never used
+   --> apps/lo-cli/src/main.rs:171:4
+    |
+171 | fn map_path(err: impl std::fmt::Display) -> ApiError {
+    |    ^^^^^^^^
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+PASS lo-state-store unit tests pass (migrations, append-only events, idempotency, backup restore)
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.01s
+
+
+PASS lo-api recovery tests pass (unknown commit reread, layered locks, disk-full restore)
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/ws --operation op-dry branch archive feature --dry-run [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"branch","data":{"preview":true,"action":"branch.archive","branch":"feature","mutated":false},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/ws --operation op-dry branch archive feature --dry-run
+PASS completed operation result is preview
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/ws --operation op-dry branch archive feature --dry-run [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"branch","data":{"preview":true,"action":"branch.archive","branch":"feature","mutated":false},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/ws --operation op-dry branch archive feature --dry-run
+PASS same operation id + same request returns recorded result (no re-execution)
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation query --operation op-dry [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"operation","data":{"operation_id":"op-dry","status":"COMPLETED","result":{"preview":true,"action":"branch.archive","branch":"feature","mutated":false}},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation query --operation op-dry
+PASS operation query shows COMPLETED + stored result
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/ws --operation op-dry branch archive other --dry-run [exit=5]
+  stderr: {"schema_version":"1.0","ok":false,"command":"branch","data":null,"error":{"code":"OPERATION_ID_CONFLICT","category":"CONFLICT","message":"operation id op-dry already exists with a different request hash","retryable":false,"recovery":"refresh_and_retry","correlation_id":null}}
+PASS exit 5 == 5: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/ws --operation op-dry branch archive other --dry-run
+PASS single JSON error envelope on stderr
+PASS same operation id, different request hash rejected
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/ws --operation op-fail branch archive feature --non-interactive [exit=3]
+  stderr: {"schema_version":"1.0","ok":false,"command":"branch","data":null,"error":{"code":"CONFIRMATION_REQUIRED","category":"VALIDATION","message":"branch archive feature requires --dry-run or --confirm (non-interactive safe)","retryable":false,"recovery":"fix_input","correlation_id":null}}
+PASS exit 3 == 3: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/ws --operation op-fail branch archive feature --non-interactive
+PASS single JSON error envelope on stderr
+PASS failing operation records failure
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation query --operation op-fail [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"operation","data":{"operation_id":"op-fail","status":"FAILED","result":{"error":"CONFIRMATION_REQUIRED: branch archive feature requires --dry-run or --confirm (non-interactive safe)"}},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation query --operation op-fail
+PASS FAILED status and reason recorded
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/ws --operation op-fail branch archive feature --non-interactive [exit=5]
+  stderr: {"schema_version":"1.0","ok":false,"command":"branch","data":null,"error":{"code":"OPERATION_FAILED","category":"CONFLICT","message":"operation op-fail previously failed: {\"error\":\"CONFIRMATION_REQUIRED: branch archive feature requires --dry-run or --confirm (non-interactive safe)\"}","retryable":false,"recovery":"refresh_and_retry","correlation_id":null}}
+PASS exit 5 == 5: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/ws --operation op-fail branch archive feature --non-interactive
+PASS single JSON error envelope on stderr
+PASS same id + same failed hash returns OPERATION_FAILED, not retried
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation cancel --operation op-run [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"operation","data":{"operation_id":"op-run","status":"RUNNING","cancel_requested":true,"signal":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite.cancel-op-run"},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation cancel --operation op-run
+PASS CANCEL_REQUESTED signal emitted for RUNNING operation
+PASS cancel signal file exists at deterministic path
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation query --operation op-run [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"operation","data":{"operation_id":"op-run","status":"RUNNING","result":null},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation query --operation op-run
+PASS query does not claim success before reconciliation
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery reconcile --operation op-run --observed completed --result {"confirmed":true} [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"recovery","data":{"operation_id":"op-run","previous_status":"RUNNING","final_status":"COMPLETED","observed":"completed","changed":true},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery reconcile --operation op-run --observed completed --result {"confirmed":true}
+PASS reconcile with observed=completed transitions to COMPLETED
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation cancel --operation op-run [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"operation","data":{"operation_id":"op-run","status":"COMPLETED","cancel_requested":false},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation cancel --operation op-run
+PASS cancel on settled COMPLETED is a safe no-op
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery reconcile --operation op-unk --observed unknown --result probe unavailable [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"recovery","data":{"operation_id":"op-unk","previous_status":"RUNNING","final_status":"OUTCOME_UNKNOWN","observed":"unknown","changed":true},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery reconcile --operation op-unk --observed unknown --result probe unavailable
+PASS unknown probe stays OUTCOME_UNKNOWN (never success)
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation cancel --operation op-unk [exit=10]
+  stderr: {"schema_version":"1.0","ok":false,"command":"operation","data":null,"error":{"code":"OUTCOME_UNKNOWN","category":"OUTCOME_UNKNOWN","message":"operation outcome unknown; query/reconcile before retry or cancel","retryable":false,"recovery":"query_operation_before_retry","correlation_id":null}}
+PASS exit 10 == 10: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation cancel --operation op-unk
+PASS single JSON error envelope on stderr
+PASS cancel refused for OUTCOME_UNKNOWN with exit 10
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery reconcile --operation op-unk --observed failed --result reread found no commit [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"recovery","data":{"operation_id":"op-unk","previous_status":"OUTCOME_UNKNOWN","final_status":"FAILED","observed":"failed","changed":true},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery reconcile --operation op-unk --observed failed --result reread found no commit
+PASS explicit observed=failed resolves unknown to FAILED
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery locks [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"recovery","data":{"layers":["instance","branch","session"],"lock_path":"/private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/locks/instance-default.lock","acquired":true},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery locks
+PASS layered lock entry reports instance/branch/session
+PASS OS lock file created under state dir locks/
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery locks [exit=5]
+  stderr: {"schema_version":"1.0","ok":false,"command":"recovery","data":null,"error":{"code":"LOCK_BUSY","category":"CONFLICT","message":"lock already held by another process: /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/locks/instance-default.lock","retryable":false,"recovery":"refresh_and_retry","correlation_id":null}}
+PASS exit 5 == 5: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery locks
+PASS single JSON error envelope on stderr
+PASS second process lock on same key gets LOCK_BUSY conflict
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery locks [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"recovery","data":{"layers":["instance","branch","session"],"lock_path":"/private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/locks/instance-default.lock","acquired":true},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery locks
+PASS lock can be acquired again after holder releases
+PASS backup passes SQLite integrity_check
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation query --operation op-dry [exit=8]
+  stderr: {"schema_version":"1.0","ok":false,"command":"operation","data":null,"error":{"code":"STATE_DATABASE","category":"UNAVAILABLE","message":"file is not a database","retryable":true,"recovery":"retry_later","correlation_id":null}}
+PASS corrupt live DB fails structured query instead of returning success
+PASS single JSON error envelope on stderr
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery restore --backup /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/backup.sqlite --dry-run [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"recovery","data":{"preview":true,"action":"recovery.restore","backup":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/backup.sqlite","live":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite","integrity_ok":true,"mutated":false},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery restore --backup /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/backup.sqlite --dry-run
+PASS restore --dry-run previews verified backup without mutating
+PASS restore preview leaves live DB untouched
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery restore --backup /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/backup.sqlite [exit=3]
+  stderr: {"schema_version":"1.0","ok":false,"command":"recovery","data":null,"error":{"code":"CONFIRMATION_REQUIRED","category":"VALIDATION","message":"recovery restore requires --dry-run or --confirm (non-interactive safe)","retryable":false,"recovery":"fix_input","correlation_id":null}}
+PASS exit 3 == 3: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery restore --backup /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/backup.sqlite
+PASS single JSON error envelope on stderr
+PASS restore without --dry-run/--confirm refuses safely
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery restore --backup /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/backup.sqlite --confirm [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"recovery","data":{"preview":false,"action":"recovery.restore","backup":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/backup.sqlite","live":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite","restored":true},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite recovery restore --backup /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/backup.sqlite --confirm
+PASS restore --confirm returns restored=true
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation query --operation op-dry [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"operation","data":{"operation_id":"op-dry","status":"COMPLETED","result":{"preview":true,"action":"branch.archive","branch":"feature","mutated":false}},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/state.sqlite operation query --operation op-dry
+PASS acknowledged operation result preserved after restore
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo init lore://127.0.0.1:51057/recovery --description P1-05 recovery [exit=0]
+  stdout: {"stdout":"Created repository recovery in /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/lore/r with ID 01a2968a6c11707e8fb112becd854925\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo init lore://127.0.0.1:51057/recovery --description P1-05 recovery
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo status --scan [exit=0]
+  stdout: {"workspace":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"anchor.txt","kind":"file","size":13,"modified_ns":1797821983789420641}],"issues":[]},"vcs":{"stdout":"{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01a2968a6c11707e8fb112becd854925\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"branchName\":\"main\",\"revision\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionNumber\":0,\"revisionStaged\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revis
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo status --scan
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo stage anchor.txt [exit=0]
+  stdout: {"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state d004847c12b8e67344136b70a22323e972e1ecb69c434e969265350c33754eed\n","stderr":"","exit_code":0}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo stage anchor.txt
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --operation op-real commit acknowledged commit op-real [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 13 bytes/13 bytes (1 modified, 0 deleted)\nRepository: 01a2968a6c11707e8fb112becd854925\nRevision  : 1\nSignature : 4c358ba8b7ab29896bd022691e6dbb5a5347843cb845c8fb3857dd3d86768842\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Mon, 21 Dec 2026 02:59:43 +0000\n    acknowledged commit op-real\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --operation op-real commit acknowledged commit op-real
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json log [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"log","data":{"stdout":"1 acknowledged commit op-real\n","stderr":"","exit_code":0},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json log
+PASS real Lore commit acknowledged in local history
+PASS CLI control state database created outside repo
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/lore/state/state.sqlite recovery restore --backup /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/lore/state-backup.sqlite --confirm [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"recovery","data":{"preview":false,"action":"recovery.restore","backup":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/lore/state-backup.sqlite","live":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/lore/state/state.sqlite","restored":true},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/lore/state/state.sqlite recovery restore --backup /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/lore/state-backup.sqlite --confirm
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/lore/state/state.sqlite recovery reconcile --operation op-real --observed completed --result {"confirmed":"op-real"} [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"recovery","data":{"operation_id":"op-real","previous_status":"RUNNING","final_status":"COMPLETED","observed":"completed","changed":true},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --db /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-recovery-a94459u5/lore/state/state.sqlite recovery reconcile --operation op-real --observed completed --result {"confirmed":"op-real"}
+PASS interrupted commit operation reconciles to COMPLETED using reread confirmation
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json log [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"log","data":{"stdout":"1 acknowledged commit op-real\n","stderr":"","exit_code":0},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json log
+PASS acknowledged VCS commit ref survives DB crash/restore/reconcile
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json show 1 anchor.txt [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"show","data":{"content":"acknowledged\n"},"error":null}
+PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json show 1 anchor.txt
+PASS VCS content readable after recovery
+P1-05 recovery tests passed: 70 checks, 9 matrix rows

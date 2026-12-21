@@ -1,0 +1,62 @@
+{
+  "schema_version": "1.0",
+  "id": "P3-05-HARMONY-WASM-SPIKES",
+  "title": "HarmonyOS / Browser WASM 技术 Spike",
+  "phase": "Phase 3",
+  "status": "PASSED",
+  "priority": "P1",
+  "risk_level": "HIGH",
+  "owner_role": "Cross-platform Research Lead",
+  "depends_on": [
+    "P0-06",
+    "P3-01-C-ABI"
+  ],
+  "parallel_group": null,
+  "objective": "为 HarmonyOS 与 Browser/WASM 提供可行性证据和后续晋级建议，不阻断 V0.1。",
+  "scope": [
+    "HarmonyOS SDK/NDK、staticlib/NAPI/ArkTS async callbacks、真机存储/凭据。",
+    "Browser wasm-bindgen、OPFS/IndexedDB、Worker、Fetch Streaming/SSE、配额和崩溃恢复。",
+    "维护 capability matrix 与 blocker report。"
+  ],
+  "allowed_paths": [
+    "platforms/harmonyos/**",
+    "platforms/web/**",
+    "bindings/harmony-arkts/**",
+    "bindings/typescript/**",
+    "docs/platform-spikes/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "PLAT-004"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "输出每个平台 Capability Matrix。",
+    "所有未通过能力标 BLOCKED/DEFERRED。",
+    "至少覆盖真实 Harmony 设备和两个浏览器引擎的测试计划/证据；不能访问时明确 NEEDS_USER_INPUT。",
+    "不阻断 V0.1 Gate。"
+  ],
+  "verification": [
+    "OHOS toolchain/device probes",
+    "two-engine browser persistence tests",
+    "WASM memory/quota tests"
+  ],
+  "expected_evidence": [
+    "harmony-capability-report.md",
+    "wasm-capability-report.md",
+    "platform-blocker-register.json"
+  ],
+  "resource_budget": {
+    "network": "only via approved test endpoints",
+    "credentials": "test credentials only; secrets via Credential Broker",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Use isolated test repositories and disposable server data. Every publish-like operation must be idempotent and reconciled by OperationId/remote state before retry. Preserve artifacts and raw logs.",
+  "blocker_policy": "Do all safe independent work. Record exact missing API/credential/device/policy evidence and mark BLOCKED or NEEDS_USER_INPUT. Do not use private Lore APIs or relax security to pass tests.",
+  "forbidden_actions": [
+    "未经真实测试标 Stable",
+    "浏览器任意路径/监听 Server",
+    "将 Mock Browser 当真实引擎测试"
+  ]
+}

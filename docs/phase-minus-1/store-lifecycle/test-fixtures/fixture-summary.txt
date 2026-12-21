@@ -1,0 +1,1 @@
+base.txt=base v1\n; one.txt=instance one\n; two.txt=instance two\n; feature.txt=feature content\n; raceA/B=race A/B\n; big.bin=64MiB random regenerated per run\n

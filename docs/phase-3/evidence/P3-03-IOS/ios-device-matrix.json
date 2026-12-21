@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0",
+  "phase": "3",
+  "task_id": "P3-03-IOS",
+  "generated_at": "2026-12-21",
+  "platforms": [
+    {
+      "platform": "ios-simulator",
+      "arch": "arm64",
+      "status": "PASS",
+      "evidence": [
+        "docs/phase-3/evidence/P3-03-IOS/xcframework-build.log",
+        "docs/phase-3/evidence/P3-03-IOS/ios-sdk-conformance.log",
+        "docs/phase-3/evidence/P3-03-IOS/ios_smoke_sim"
+      ],
+      "notes": "XCFramework simulator slice built; Swift smoke run on booted arm64 iOS simulator: 11 lifecycle/thread/cancel checks PASS."
+    },
+    {
+      "platform": "ios-device",
+      "arch": "arm64",
+      "status": "BUILT_NOT_E2E_DEVICE_BLOCKED",
+      "evidence": [
+        "docs/phase-3/evidence/P3-03-IOS/xcframework-build.log"
+      ],
+      "notes": "Device static slice built and lipo-checked in XCFramework; no physical iOS device connected, no signing/provisioning identity, so app bundle install and real-device E2E not run."
+    }
+  ],
+  "support_level": "EXPERIMENTAL",
+  "blockers": [
+    {
+      "id": "IOS-REAL-DEVICE",
+      "status": "NEEDS_USER_INPUT",
+      "missing_input": "Physical iOS device (iPhone/iPad) connected with Developer Mode enabled, Apple Development signing team/provisioning profile on this Mac, and device app target integration.",
+      "missing_evidence": [
+        "real-device E2E smoke/app lifecycle test log",
+        "file authorization grant/revoke and app termination recovery test log"
+      ]
+    }
+  ],
+  "acceptance": {
+    "at_least_one_real_ios_device_e2e": false,
+    "simulator_device_package_links": true,
+    "file_authorization_revoke_termination_recovery": false,
+    "stable_experimental_status_evidence": "EXPERIMENTAL only; no Stable claim"
+  }
+}

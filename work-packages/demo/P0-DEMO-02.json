@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0",
+  "id": "P0-DEMO-02",
+  "title": "Agent loop NEEDS_USER_INPUT handoff demo",
+  "phase": "Phase 0",
+  "status": "NOT_STARTED",
+  "priority": "P1",
+  "risk_level": "MEDIUM",
+  "owner_role": "DevEx/Agent Systems Lead",
+  "depends_on": ["P0-DEMO-01"],
+  "parallel_group": null,
+  "objective": "Exercise the approval gate: the task requires an explicit user-approved external environment, so the loop must stop with an exact NEEDS_USER_INPUT handoff and block dependent phases.",
+  "scope": [
+    "Require explicit user approval for a real external environment",
+    "Stop without side effects when approval is absent",
+    "Write a machine-readable handoff"
+  ],
+  "allowed_paths": ["work-packages/demo/**"],
+  "forbidden_paths": [".github/**", "contracts/**"],
+  "requirements": ["ENG-010"],
+  "assumptions": ["No real device or external Lore environment is configured for this demo."],
+  "acceptance_criteria": [
+    "Loop detects missing approval before execution.",
+    "Status becomes NEEDS_USER_INPUT with exact missing input/evidence.",
+    "No external side effect is attempted."
+  ],
+  "verification": ["approval precondition check"],
+  "expected_evidence": ["handoff.json", "events.jsonl"],
+  "resource_budget": {"network": "none", "credentials": "none", "max_concurrent_agents": 1},
+  "rollback_and_recovery": "Nothing is executed; record the blocker and release the lease.",
+  "blocker_policy": "Set NEEDS_USER_INPUT and output the required approval and evidence fields; do not invent approval.",
+  "forbidden_actions": ["Starting execution without user approval", "Inventing approval"]
+}

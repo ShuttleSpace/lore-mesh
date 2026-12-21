@@ -1,0 +1,2412 @@
+use crate::json::{self, Json};
+use crate::model::*;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+pub const CONTRACT_VERSION: &str = "1.0.0";
+pub const MAX_FRAME_PAYLOAD: usize = 1024 * 1024;
+const SSE_MAX_SECONDS: u64 = 30;
+
+#[derive(Clone, Debug)]
+pub struct ServerConfig {
+    pub bind: String,
+    pub state_dir: PathBuf,
+    pub allow_public: bool,
+    pub trusted_proxies: Vec<String>,
+    pub tls_cert: Option<PathBuf>,
+    pub tls_key: Option<PathBuf>,
+    pub max_body: usize,
+}
+impl ServerConfig {
+    pub fn loopback(bind: &str, state_dir: PathBuf) -> Self {
+        Self {
+            bind: bind.to_string(),
+            state_dir,
+            allow_public: false,
+            trusted_proxies: vec![],
+            tls_cert: None,
+            tls_key: None,
+            max_body: 8 * 1024 * 1024,
+        }
+    }
+    /// Default listen safety: loopback unless public binding is explicit, and a
+    /// public listener must terminate TLS or sit behind an explicit trusted proxy.
+    pub fn validate(&self) -> Result<(), String> {
+        let addr: SocketAddr = self
+            .bind
+            .parse()
+            .map_err(|_| format!("invalid bind address {}", self.bind))?;
+        if !addr.ip().is_loopback() {
+            if !self.allow_public {
+                return Err("non-loopback bind requires explicit --allow-public".into());
+            }
+            let tls_configured = self.tls_cert.is_some() && self.tls_key.is_some();
+            if !tls_configured && self.trusted_proxies.is_empty() {
+                return Err(
+                    "public bind requires TLS certificate/key or explicit trusted reverse proxies"
+                        .into(),
+                );
+            }
+        }
+        if self.tls_cert.is_some() != self.tls_key.is_some() {
+            return Err("--tls-cert and --tls-key must be provided together".into());
+        }
+        if let (Some(cert), Some(key)) = (&self.tls_cert, &self.tls_key) {
+            validate_pem_file(cert, "CERTIFICATE")?;
+            validate_pem_file(key, "PRIVATE KEY")?;
+            return Err("direct TLS termination is not compiled in; terminate TLS at a reverse proxy and pass --trusted-proxy".into());
+        }
+        for p in &self.trusted_proxies {
+            if p.parse::<IpAddr>().is_err() && !p.contains('/') {
+                return Err(format!("invalid trusted proxy address {p}"));
+            }
+            if let Some(cidr) = p.split('/').nth(1) {
+                let n: u8 = cidr
+                    .parse()
+                    .map_err(|_| format!("invalid trusted proxy CIDR {p}"))?;
+                if n > 32 {
+                    return Err(format!("invalid trusted proxy CIDR {p}"));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+fn validate_pem_file(path: &Path, marker: &str) -> Result<(), String> {
+    let data =
+        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    if !data.contains(&format!("-----BEGIN {marker}-----"))
+        || !data.contains(&format!("-----END {marker}-----"))
+    {
+        return Err(format!("{} is not a PEM {marker} file", path.display()));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug)]
+pub struct HttpRequest {
+    pub method: String,
+    pub path: String,
+    pub query: BTreeMap<String, String>,
+    pub headers: BTreeMap<String, String>,
+    pub body: Vec<u8>,
+    pub peer: Option<IpAddr>,
+}
+impl HttpRequest {
+    pub fn new(method: &str, path: &str) -> Self {
+        Self {
+            method: method.to_string(),
+            path: path.to_string(),
+            query: BTreeMap::new(),
+            headers: BTreeMap::new(),
+            body: vec![],
+            peer: None,
+        }
+    }
+    pub fn with_header(mut self, k: &str, v: &str) -> Self {
+        self.headers.insert(k.to_ascii_lowercase(), v.to_string());
+        self
+    }
+    pub fn with_body(mut self, body: impl Into<Vec<u8>>) -> Self {
+        self.body = body.into();
+        self
+    }
+    pub fn bearer(&self) -> Option<&str> {
+        let h = self.headers.get("authorization")?;
+        h.strip_prefix("Bearer ")
+            .or_else(|| h.strip_prefix("bearer "))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HttpResponse {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+    pub sse_since: Option<u64>,
+}
+impl HttpResponse {
+    pub fn json(status: u16, body: Json) -> Self {
+        Self {
+            status,
+            headers: vec![("content-type".into(), "application/json".into())],
+            body: body.dump().into_bytes(),
+            sse_since: None,
+        }
+    }
+    pub fn text(status: u16, body: &str) -> Self {
+        Self {
+            status,
+            headers: vec![("content-type".into(), "text/plain; charset=utf-8".into())],
+            body: body.as_bytes().to_vec(),
+            sse_since: None,
+        }
+    }
+    pub fn body_json(&self) -> Json {
+        json::parse(std::str::from_utf8(&self.body).unwrap_or("null")).unwrap_or(Json::Null)
+    }
+}
+
+#[derive(Debug)]
+pub struct ApiError {
+    pub status: u16,
+    pub code: &'static str,
+    pub message: String,
+    pub retryable: bool,
+}
+impl ApiError {
+    pub fn new(status: u16, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+            retryable: false,
+        }
+    }
+    pub fn retryable(mut self) -> Self {
+        self.retryable = true;
+        self
+    }
+    pub fn to_response(&self, operation_id: &str) -> HttpResponse {
+        let body = Json::obj(vec![(
+            "error",
+            Json::obj(vec![
+                ("code", Json::Str(self.code.into())),
+                (
+                    "category",
+                    Json::Str(
+                        if self.status >= 500 {
+                            "SERVER"
+                        } else if self.status == 401 {
+                            "AUTHENTICATION"
+                        } else if self.status == 403 {
+                            "AUTHORIZATION"
+                        } else if self.status == 409 {
+                            "CONFLICT"
+                        } else {
+                            "VALIDATION"
+                        }
+                        .into(),
+                    ),
+                ),
+                ("message", Json::Str(self.message.clone())),
+                ("retryability", Json::Bool(self.retryable)),
+                ("operation_id", Json::Str(operation_id.into())),
+                ("correlation_id", Json::Str(operation_id.into())),
+            ]),
+        )]);
+        HttpResponse::json(self.status, body)
+    }
+}
+type ApiResult<T> = Result<T, ApiError>;
+
+#[derive(Clone, Debug)]
+pub struct WebState {
+    pub identities: BTreeMap<String, Identity>,
+    pub tokens: BTreeMap<String, String>, // sha256(token) -> identity_id
+    pub devices: BTreeMap<String, Device>,
+    pub orgs: BTreeMap<String, Org>,
+    pub teams: BTreeMap<String, Team>,
+    pub repos: BTreeMap<String, Repo>,
+    pub policies: BTreeMap<String, BranchPolicy>, // repo_id\nbranch
+    pub approvals: BTreeMap<String, Approval>,
+    pub refs: BTreeMap<String, String>, // repo_id\nbranch -> head
+    pub capabilities: BTreeMap<String, Capability>,
+    pub cap_tokens: BTreeMap<String, String>, // sha256(token) -> cap_id
+    pub sessions: BTreeMap<String, TransferSession>,
+    pub events: Vec<EventRec>,
+    pub audit: Vec<AuditRecord>,
+    pub secret: Vec<u8>,
+    pub next_id: u64,
+    pub next_event_seq: u64,
+    pub next_audit_seq: u64,
+}
+impl WebState {
+    fn new(secret: Vec<u8>) -> Self {
+        Self {
+            identities: BTreeMap::new(),
+            tokens: BTreeMap::new(),
+            devices: BTreeMap::new(),
+            orgs: BTreeMap::new(),
+            teams: BTreeMap::new(),
+            repos: BTreeMap::new(),
+            policies: BTreeMap::new(),
+            approvals: BTreeMap::new(),
+            refs: BTreeMap::new(),
+            capabilities: BTreeMap::new(),
+            cap_tokens: BTreeMap::new(),
+            sessions: BTreeMap::new(),
+            events: Vec::new(),
+            audit: Vec::new(),
+            secret,
+            next_id: 1,
+            next_event_seq: 1,
+            next_audit_seq: 1,
+        }
+    }
+    fn id(&mut self, prefix: &str) -> String {
+        let n = self.next_id;
+        self.next_id += 1;
+        format!("{prefix}-{n}")
+    }
+    fn to_json(&self) -> Json {
+        let entries =
+            |m: &BTreeMap<String, Identity>| Json::Arr(m.values().map(|x| x.to_json()).collect());
+        Json::obj(vec![
+            ("identities", entries(&self.identities)),
+            (
+                "tokens",
+                Json::Obj(self.tokens.iter().map(|(k, v)| (k.clone(), s(v))).collect()),
+            ),
+            (
+                "devices",
+                Json::Arr(self.devices.values().map(|x| x.to_json()).collect()),
+            ),
+            (
+                "orgs",
+                Json::Arr(self.orgs.values().map(|x| x.to_json()).collect()),
+            ),
+            (
+                "teams",
+                Json::Arr(self.teams.values().map(|x| x.to_json()).collect()),
+            ),
+            (
+                "repos",
+                Json::Arr(self.repos.values().map(|x| x.to_json()).collect()),
+            ),
+            (
+                "policies",
+                Json::Arr(self.policies.values().map(|x| x.to_json()).collect()),
+            ),
+            (
+                "approvals",
+                Json::Arr(self.approvals.values().map(|x| x.to_json()).collect()),
+            ),
+            (
+                "refs",
+                Json::Obj(self.refs.iter().map(|(k, v)| (k.clone(), s(v))).collect()),
+            ),
+            (
+                "capabilities",
+                Json::Arr(self.capabilities.values().map(|x| x.to_json()).collect()),
+            ),
+            (
+                "cap_tokens",
+                Json::Obj(
+                    self.cap_tokens
+                        .iter()
+                        .map(|(k, v)| (k.clone(), s(v)))
+                        .collect(),
+                ),
+            ),
+            (
+                "sessions",
+                Json::Arr(self.sessions.values().map(|x| x.to_json()).collect()),
+            ),
+            (
+                "events",
+                Json::Arr(self.events.iter().map(|x| x.to_json()).collect()),
+            ),
+            ("secret", s(hex(&self.secret))),
+            ("next_id", Json::Num(self.next_id as i64)),
+            ("next_event_seq", Json::Num(self.next_event_seq as i64)),
+            ("next_audit_seq", Json::Num(self.next_audit_seq as i64)),
+        ])
+    }
+    fn from_json(v: &Json) -> Result<Self, String> {
+        let mut st = WebState::new(vec![]);
+        if let Some(arr) = v.get_arr("identities") {
+            for x in arr {
+                let i = Identity::from_json(x);
+                st.identities.insert(i.identity_id.clone(), i);
+            }
+        }
+        if let Some(Json::Obj(o)) = v.get("tokens") {
+            for (k, x) in o {
+                if let Some(sv) = x.as_str() {
+                    st.tokens.insert(k.clone(), sv.to_string());
+                }
+            }
+        }
+        if let Some(arr) = v.get_arr("devices") {
+            for x in arr {
+                let d = Device::from_json(x);
+                st.devices.insert(d.device_id.clone(), d);
+            }
+        }
+        if let Some(arr) = v.get_arr("orgs") {
+            for x in arr {
+                let o = Org::from_json(x);
+                st.orgs.insert(o.org_id.clone(), o);
+            }
+        }
+        if let Some(arr) = v.get_arr("teams") {
+            for x in arr {
+                let t = Team::from_json(x);
+                st.teams.insert(t.team_id.clone(), t);
+            }
+        }
+        if let Some(arr) = v.get_arr("repos") {
+            for x in arr {
+                let r = Repo::from_json(x);
+                st.repos.insert(r.repo_id.clone(), r);
+            }
+        }
+        if let Some(arr) = v.get_arr("policies") {
+            for x in arr {
+                let p = BranchPolicy::from_json(x);
+                st.policies
+                    .insert(format!("{}\n{}", p.repo_id, p.branch), p);
+            }
+        }
+        if let Some(arr) = v.get_arr("approvals") {
+            for x in arr {
+                let a = Approval::from_json(x);
+                st.approvals.insert(a.approval_id.clone(), a);
+            }
+        }
+        if let Some(Json::Obj(o)) = v.get("refs") {
+            for (k, x) in o {
+                if let Some(sv) = x.as_str() {
+                    st.refs.insert(k.clone(), sv.to_string());
+                }
+            }
+        }
+        if let Some(arr) = v.get_arr("capabilities") {
+            for x in arr {
+                let c = Capability::from_json(x);
+                st.capabilities.insert(c.cap_id.clone(), c);
+            }
+        }
+        if let Some(Json::Obj(o)) = v.get("cap_tokens") {
+            for (k, x) in o {
+                if let Some(sv) = x.as_str() {
+                    st.cap_tokens.insert(k.clone(), sv.to_string());
+                }
+            }
+        }
+        if let Some(arr) = v.get_arr("sessions") {
+            for x in arr {
+                let s = TransferSession::from_json(x);
+                st.sessions.insert(s.session_id.clone(), s);
+            }
+        }
+        if let Some(arr) = v.get_arr("events") {
+            for x in arr {
+                st.events.push(EventRec::from_json(x));
+            }
+        }
+        st.secret =
+            unhex(v.get_str("secret").unwrap_or("")).ok_or_else(|| "bad secret".to_string())?;
+        st.next_id = v.get_i64("next_id").unwrap_or(1).max(1) as u64;
+        st.next_event_seq = v.get_i64("next_event_seq").unwrap_or(1).max(1) as u64;
+        st.next_audit_seq = v.get_i64("next_audit_seq").unwrap_or(1).max(1) as u64;
+        Ok(st)
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for b in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{b:02x}");
+    }
+    out
+}
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::new();
+    let b = s.as_bytes();
+    for i in (0..b.len()).step_by(2) {
+        let hi = (b[i] as char).to_digit(16)?;
+        let lo = (b[i + 1] as char).to_digit(16)?;
+        out.push((hi * 16 + lo) as u8);
+    }
+    Some(out)
+}
+
+pub struct Server {
+    pub config: ServerConfig,
+    state: Arc<Mutex<WebState>>,
+    admin_token: String,
+}
+
+impl Server {
+    pub fn new(config: ServerConfig) -> Result<Self, String> {
+        config.validate()?;
+        fs::create_dir_all(&config.state_dir).map_err(|e| format!("create state dir: {e}"))?;
+        let state_path = config.state_dir.join("state.json");
+        let audit_path = config.state_dir.join("audit.jsonl");
+        let admin_path = config.state_dir.join("admin.token");
+        let state_exists = state_path.exists();
+        let (mut st, fresh) = if state_exists {
+            let raw = fs::read_to_string(&state_path).map_err(|e| format!("read state: {e}"))?;
+            let v = json::parse(&raw)?;
+            (WebState::from_json(&v)?, false)
+        } else {
+            let mut secret = [0u8; 32];
+            let seed = format!(
+                "{}-{}-{}",
+                now_secs(),
+                std::process::id(),
+                state_path.display()
+            );
+            secret.copy_from_slice(&Sha256::digest(seed.as_bytes()));
+            let token = std::env::var("LO_ADMIN_TOKEN")
+                .ok()
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| {
+                    let mut h = Sha256::new();
+                    h.update(&secret);
+                    h.update(b"admin");
+                    {
+                        let hx = hex(&h.finalize());
+                        format!("lo_admin_{}", &hx[..32])
+                    }
+                });
+            let mut ws = WebState::new(secret.to_vec());
+            let admin = Identity {
+                identity_id: ws.id("id"),
+                issuer: "local".into(),
+                subject: "admin".into(),
+                kind: "user".into(),
+                display_name: "bootstrap admin".into(),
+                scopes: vec!["admin".into(), "audit:read".into()],
+                status: "ACTIVE".into(),
+                expires_at: None,
+            };
+            ws.tokens
+                .insert(sha256_hex(token.as_bytes()), admin.identity_id.clone());
+            ws.identities.insert(admin.identity_id.clone(), admin);
+            ws.next_audit_seq = 1;
+            fs::write(&admin_path, &token).map_err(|e| format!("write admin token: {e}"))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&admin_path, fs::Permissions::from_mode(0o600));
+            }
+            (ws, true)
+        };
+        let _ = fresh;
+        let admin_token = if state_exists {
+            fs::read_to_string(&admin_path)
+                .map_err(|e| format!("read admin token: {e}"))?
+                .trim()
+                .to_string()
+        } else {
+            fs::read_to_string(&admin_path)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        };
+        // Load and verify audit chain (independent append-only ledger).
+        if audit_path.exists() {
+            let raw = fs::read_to_string(&audit_path).map_err(|e| format!("read audit: {e}"))?;
+            let mut prev = String::new();
+            let mut seq = 1u64;
+            for (idx, line) in raw.lines().enumerate() {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let v = json::parse(line).map_err(|e| format!("audit line {}: {e}", idx + 1))?;
+                let rec = AuditRecord::from_json(&v);
+                if rec.seq != seq || rec.prev_hash != prev {
+                    return Err(format!("audit chain break at line {}", idx + 1));
+                }
+                let expect = hash_audit(&rec);
+                if rec.hash != expect {
+                    return Err(format!("audit hash mismatch at line {}", idx + 1));
+                }
+                prev = rec.hash.clone();
+                seq += 1;
+                st.audit.push(rec);
+            }
+            st.next_audit_seq = seq;
+        }
+        Ok(Self {
+            config,
+            state: Arc::new(Mutex::new(st)),
+            admin_token,
+        })
+    }
+    pub fn admin_token(&self) -> &str {
+        &self.admin_token
+    }
+
+    fn persist(&self, st: &WebState) -> Result<(), String> {
+        let path = self.config.state_dir.join("state.json");
+        let tmp = self.config.state_dir.join("state.json.tmp");
+        fs::write(&tmp, st.to_json().dump()).map_err(|e| format!("write state: {e}"))?;
+        #[cfg(windows)]
+        if path.exists() {
+            let _ = fs::remove_file(&path);
+        }
+        fs::rename(&tmp, &path).map_err(|e| format!("commit state: {e}"))?;
+        Ok(())
+    }
+    fn append_audit(
+        &self,
+        st: &mut WebState,
+        actor: &str,
+        actor_kind: &str,
+        device_id: &str,
+        operation: &str,
+        resource: &str,
+        policy_version: Option<u32>,
+        result: &str,
+        trace_id: &str,
+    ) -> Result<AuditRecord, String> {
+        let prev = st.audit.last().map(|r| r.hash.clone()).unwrap_or_default();
+        let mut rec = AuditRecord {
+            seq: st.next_audit_seq,
+            timestamp: now_secs(),
+            actor: actor.into(),
+            actor_kind: actor_kind.into(),
+            device_id: device_id.into(),
+            operation: operation.into(),
+            resource: resource.into(),
+            policy_version,
+            result: result.into(),
+            trace_id: trace_id.into(),
+            prev_hash: prev,
+            hash: String::new(),
+        };
+        rec.hash = hash_audit(&rec);
+        let path = self.config.state_dir.join("audit.jsonl");
+        let line = rec.to_json().dump() + "\n";
+        let mut f = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|e| format!("audit unavailable: {e}"))?;
+        f.write_all(line.as_bytes())
+            .map_err(|e| format!("audit unavailable: {e}"))?;
+        f.flush().map_err(|e| format!("audit unavailable: {e}"))?;
+        let _ = f.sync_data();
+        st.next_audit_seq += 1;
+        st.audit.push(rec.clone());
+        Ok(rec)
+    }
+
+    fn add_event(
+        &self,
+        st: &mut WebState,
+        event_type: &str,
+        operation_id: &str,
+        repo_id: Option<&str>,
+        session_id: Option<&str>,
+        payload: Json,
+    ) -> Result<EventRec, String> {
+        let seq = st.next_event_seq;
+        st.next_event_seq += 1;
+        let rec = EventRec {
+            seq,
+            event_id: format!("evt-{seq}"),
+            event_type: event_type.into(),
+            operation_id: operation_id.into(),
+            repo_id: repo_id.map(str::to_string),
+            session_id: session_id.map(str::to_string),
+            timestamp: now_secs(),
+            payload,
+        };
+        st.events.push(rec.clone());
+        self.persist(st)?;
+        Ok(rec)
+    }
+}
+
+fn hash_audit(rec: &AuditRecord) -> String {
+    sha256_hex(rec.canonical().as_bytes())
+}
+
+fn authenticate(st: &WebState, req: &HttpRequest) -> ApiResult<Identity> {
+    let token = req
+        .bearer()
+        .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "missing bearer token"))?;
+    let hash = sha256_hex(token.as_bytes());
+    let id = st
+        .tokens
+        .get(&hash)
+        .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "invalid token"))?;
+    let ident = st
+        .identities
+        .get(id)
+        .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "unknown identity"))?
+        .clone();
+    if let Some(exp) = ident.expires_at {
+        if exp <= now_secs() {
+            return Err(ApiError::new(
+                401,
+                "TOKEN_EXPIRED",
+                "identity credential expired",
+            ));
+        }
+    }
+    if ident.kind == "device" {
+        let did = ident.subject.rsplit('#').next().unwrap_or("");
+        match st.devices.get(did) {
+            Some(d) if d.status == "ACTIVE" => {}
+            _ => return Err(ApiError::new(403, "DEVICE_REVOKED", "device is not active")),
+        }
+    }
+    if ident.status != "ACTIVE" {
+        return Err(ApiError::new(
+            403,
+            "ACCOUNT_REVOKED",
+            format!("identity status {}", ident.status),
+        ));
+    }
+    Ok(ident)
+}
+fn is_admin(i: &Identity) -> bool {
+    i.scopes.iter().any(|s| s == "admin" || s == "org:admin")
+}
+fn has_scope(i: &Identity, scope: &str) -> bool {
+    is_admin(i) || i.scopes.iter().any(|s| s == scope)
+}
+fn can_write_repo(i: &Identity, repo_id: &str) -> bool {
+    has_scope(i, &format!("repo:write:{repo_id}"))
+}
+fn can_read_repo(i: &Identity, repo_id: &str) -> bool {
+    has_scope(i, &format!("repo:read:{repo_id}")) || has_scope(i, &format!("repo:write:{repo_id}"))
+}
+fn body_json(req: &HttpRequest) -> ApiResult<Json> {
+    if req.body.is_empty() {
+        return Ok(Json::Obj(vec![]));
+    }
+    let raw = std::str::from_utf8(&req.body)
+        .map_err(|_| ApiError::new(400, "INVALID_JSON", "body is not utf-8"))?;
+    let v = json::parse(raw).map_err(|e| ApiError::new(400, "INVALID_JSON", e))?;
+    if v.as_obj().is_none() {
+        return Err(ApiError::new(
+            400,
+            "INVALID_JSON",
+            "body must be a JSON object",
+        ));
+    }
+    Ok(v)
+}
+fn need_str<'a>(v: &'a Json, key: &str) -> ApiResult<&'a str> {
+    v.get_str(key)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ApiError::new(400, "VALIDATION", format!("field '{key}' is required")))
+}
+fn optional_str(v: &Json, key: &str) -> Option<String> {
+    v.get_str(key).map(str::to_string)
+}
+fn now() -> i64 {
+    now_secs()
+}
+fn ref_key(repo: &str, branch: &str) -> String {
+    format!("{repo}\n{branch}")
+}
+fn new_token(st: &mut WebState, prefix: &str) -> String {
+    let n = st.id("tok");
+    let mut h = Sha256::new();
+    h.update(&st.secret);
+    h.update(n.as_bytes());
+    h.update(now().to_string().as_bytes());
+    let digest = hex(&h.finalize());
+    format!("lo_{prefix}_{}", &digest[..32])
+}
+
+impl Server {
+    fn require_admin(i: &Identity) -> ApiResult<()> {
+        if is_admin(i) {
+            Ok(())
+        } else {
+            Err(ApiError::new(403, "FORBIDDEN", "admin scope required"))
+        }
+    }
+
+    pub fn handle(&self, req: &HttpRequest) -> HttpResponse {
+        let op = req
+            .headers
+            .get("x-operation-id")
+            .cloned()
+            .unwrap_or_default();
+        let op = if op.is_empty() { "".to_string() } else { op };
+        match self.route(req) {
+            Ok(r) => r,
+            Err(e) => e.to_response(&op),
+        }
+    }
+
+    fn route(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let path = req.path.split('?').next().unwrap_or(&req.path);
+        let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+        let method = req.method.as_str();
+        match (method, segs.as_slice()) {
+            ("GET", ["health"]) => Ok(HttpResponse::json(
+                200,
+                Json::obj(vec![
+                    ("status", s("ok")),
+                    ("contract_version", s(CONTRACT_VERSION)),
+                ]),
+            )),
+            ("GET", ["version"]) => Ok(HttpResponse::json(
+                200,
+                Json::obj(vec![
+                    ("name", s("lo-server")),
+                    ("version", s(env!("CARGO_PKG_VERSION"))),
+                    ("contract_version", s(CONTRACT_VERSION)),
+                ]),
+            )),
+            ("GET", ["openapi.json"]) | ("GET", ["v1", "openapi.json"]) => {
+                fn op(methods: &[&str]) -> Json {
+                    Json::obj(methods.iter().map(|m| (*m, Json::obj(vec![]))).collect())
+                }
+                Ok(HttpResponse::json(
+                    200,
+                    Json::obj(vec![
+                        ("openapi", s("3.0.3")),
+                        (
+                            "info",
+                            Json::obj(vec![
+                                ("title", s("Lo Control Plane API")),
+                                ("version", s(CONTRACT_VERSION)),
+                            ]),
+                        ),
+                        (
+                            "paths",
+                            Json::obj(vec![
+                                ("/health", op(&["get"])),
+                                ("/version", op(&["get"])),
+                                ("/openapi.json", op(&["get"])),
+                                ("/v1/openapi.json", op(&["get"])),
+                                ("/v1/identities", op(&["get", "post"])),
+                                ("/v1/identities/{id}/revoke", op(&["post"])),
+                                ("/v1/whoami", op(&["get"])),
+                                ("/v1/devices", op(&["get", "post"])),
+                                ("/v1/devices/{id}/revoke", op(&["post"])),
+                                ("/v1/orgs", op(&["get", "post"])),
+                                ("/v1/teams", op(&["get", "post"])),
+                                ("/v1/repositories", op(&["get", "post"])),
+                                ("/v1/repositories/{repo_id}", op(&["get"])),
+                                ("/v1/repositories/{repo_id}/branches", op(&["get"])),
+                                (
+                                    "/v1/repositories/{repo_id}/policies/{branch}",
+                                    op(&["get", "put"]),
+                                ),
+                                ("/v1/repositories/{repo_id}/approvals", op(&["post"])),
+                                ("/v1/approvals/{id}/revoke", op(&["post"])),
+                                ("/v1/repositories/{repo_id}/publish", op(&["post"])),
+                                ("/v1/repositories/{repo_id}/capabilities", op(&["post"])),
+                                ("/v1/transfer/sessions", op(&["post"])),
+                                ("/v1/transfer/sessions/{id}", op(&["get"])),
+                                ("/v1/transfer/sessions/{id}/frames", op(&["post"])),
+                                ("/v1/transfer/sessions/{id}/complete", op(&["post"])),
+                                ("/v1/events", op(&["get"])),
+                                ("/v1/events/stream", op(&["get"])),
+                                ("/v1/audit/events", op(&["get"])),
+                                ("/v1/audit/verify", op(&["get"])),
+                                ("/v1/tasks/{task_id}", op(&["get"])),
+                            ]),
+                        ),
+                    ]),
+                ))
+            }
+            ("POST", ["v1", "identities"]) => self.create_identity(req),
+            ("GET", ["v1", "identities"]) => {
+                let st = self.state.lock().unwrap();
+                let who = authenticate(&st, req)?;
+                Self::require_admin(&who)?;
+                Ok(HttpResponse::json(
+                    200,
+                    Json::obj(vec![(
+                        "items",
+                        Json::Arr(st.identities.values().map(|i| i.to_json()).collect()),
+                    )]),
+                ))
+            }
+            ("POST", ["v1", "identities", id, "revoke"]) if segs.len() == 4 => {
+                self.revoke_identity(req, id)
+            }
+            ("GET", ["v1", "whoami"]) => {
+                let st = self.state.lock().unwrap();
+                let who = authenticate(&st, req)?;
+                Ok(HttpResponse::json(200, who.to_json()))
+            }
+            ("POST", ["v1", "devices"]) => self.create_device(req),
+            ("GET", ["v1", "devices"]) => {
+                let st = self.state.lock().unwrap();
+                let who = authenticate(&st, req)?;
+                Self::require_admin(&who)?;
+                Ok(HttpResponse::json(
+                    200,
+                    Json::obj(vec![(
+                        "items",
+                        Json::Arr(st.devices.values().map(|d| d.to_json()).collect()),
+                    )]),
+                ))
+            }
+            ("POST", ["v1", "devices", id, "revoke"]) if segs.len() == 4 => {
+                self.revoke_device(req, id)
+            }
+            ("POST", ["v1", "orgs"]) => self.create_org(req),
+            ("GET", ["v1", "orgs"]) => {
+                let st = self.state.lock().unwrap();
+                let who = authenticate(&st, req)?;
+                Self::require_admin(&who)?;
+                Ok(HttpResponse::json(
+                    200,
+                    Json::obj(vec![(
+                        "items",
+                        Json::Arr(st.orgs.values().map(|o| o.to_json()).collect()),
+                    )]),
+                ))
+            }
+            ("POST", ["v1", "teams"]) => self.create_team(req),
+            ("GET", ["v1", "teams"]) => {
+                let st = self.state.lock().unwrap();
+                let who = authenticate(&st, req)?;
+                Self::require_admin(&who)?;
+                Ok(HttpResponse::json(
+                    200,
+                    Json::obj(vec![(
+                        "items",
+                        Json::Arr(st.teams.values().map(|t| t.to_json()).collect()),
+                    )]),
+                ))
+            }
+            ("POST", ["v1", "repositories"]) => self.create_repo(req),
+            ("GET", ["v1", "repositories"]) => self.list_repos(req),
+            ("GET", ["v1", "repositories", id]) if segs.len() == 3 => self.get_repo(req, id),
+            ("GET", ["v1", "repositories", id, "branches"]) if segs.len() == 4 => {
+                self.list_branches(req, id)
+            }
+            ("PUT", ["v1", "repositories", id, "policies", branch]) if segs.len() == 5 => {
+                self.put_policy(req, id, branch)
+            }
+            ("GET", ["v1", "repositories", id, "policies", branch]) if segs.len() == 5 => {
+                self.get_policy(req, id, branch)
+            }
+            ("POST", ["v1", "repositories", id, "approvals"]) if segs.len() == 4 => {
+                self.create_approval(req, id)
+            }
+            ("POST", ["v1", "approvals", id, "revoke"]) if segs.len() == 4 => {
+                self.revoke_approval(req, id)
+            }
+            ("POST", ["v1", "repositories", id, "publish"]) if segs.len() == 4 => {
+                self.publish(req, id)
+            }
+            ("POST", ["v1", "repositories", id, "capabilities"]) if segs.len() == 4 => {
+                self.create_capability(req, id)
+            }
+            ("POST", ["v1", "transfer", "sessions"]) => self.create_transfer_session(req),
+            ("GET", ["v1", "transfer", "sessions", id]) if segs.len() == 4 => {
+                self.get_transfer_session(req, id)
+            }
+            ("POST", ["v1", "transfer", "sessions", id, "frames"]) if segs.len() == 5 => {
+                self.post_frame(req, id)
+            }
+            ("POST", ["v1", "transfer", "sessions", id, "complete"]) if segs.len() == 5 => {
+                self.complete_transfer(req, id)
+            }
+            ("GET", ["v1", "events"]) => self.list_events(req),
+            ("GET", ["v1", "events", "stream"]) => self.sse_ticket(req),
+            ("GET", ["v1", "audit", "events"]) => self.list_audit(req),
+            ("GET", ["v1", "audit", "verify"]) => self.verify_audit(req),
+            ("GET", ["v1", "tasks", id]) if segs.len() == 3 => self.get_task(req, id),
+            _ => Err(ApiError::new(
+                404,
+                "NOT_FOUND",
+                format!("{} {}", method, path),
+            )),
+        }
+    }
+}
+
+impl Server {
+    fn create_identity(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        Self::require_admin(&who)?;
+        let issuer = need_str(&body, "issuer")?.to_string();
+        let subject = need_str(&body, "subject")?.to_string();
+        let kind = optional_str(&body, "kind").unwrap_or_else(|| "user".into());
+        if !["user", "service_account", "device"].contains(&kind.as_str()) {
+            return Err(ApiError::new(400, "VALIDATION", "invalid identity kind"));
+        }
+        if st
+            .identities
+            .values()
+            .any(|i| i.issuer == issuer && i.subject == subject)
+        {
+            return Err(ApiError::new(
+                409,
+                "DUPLICATE_IDENTITY",
+                "issuer+subject already exists",
+            ));
+        }
+        let display = optional_str(&body, "display_name").unwrap_or_else(|| subject.clone());
+        let scopes = body.get("scopes").map(|v| v.str_list()).unwrap_or_default();
+        let expires_at = body.get_i64("expires_at");
+        if let Some(e) = expires_at {
+            if e <= now() {
+                return Err(ApiError::new(
+                    400,
+                    "VALIDATION",
+                    "expires_at must be in the future",
+                ));
+            }
+        }
+        let id = st.id("id");
+        let token = new_token(&mut st, "id");
+        let ident = Identity {
+            identity_id: id.clone(),
+            issuer,
+            subject,
+            kind,
+            display_name: display,
+            scopes,
+            status: "ACTIVE".into(),
+            expires_at,
+        };
+        let trace = optional_str(&body, "operation_id")
+            .or_else(|| req.headers.get("x-operation-id").cloned())
+            .unwrap_or_else(|| id.clone());
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "identity.create",
+            &id,
+            None,
+            "OK",
+            &trace,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        st.tokens.insert(sha256_hex(token.as_bytes()), id.clone());
+        st.identities.insert(id.clone(), ident.clone());
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(
+            201,
+            Json::obj(vec![("identity", ident.to_json()), ("token", s(token))]),
+        ))
+    }
+
+    fn revoke_identity(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        Self::require_admin(&who)?;
+        let Some(ident) = st.identities.get(id).cloned() else {
+            return Err(ApiError::new(404, "NOT_FOUND", "identity not found"));
+        };
+        if ident.identity_id == who.identity_id {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "cannot revoke own identity",
+            ));
+        }
+        if ident.scopes.iter().any(|s| s == "admin")
+            && st
+                .identities
+                .values()
+                .filter(|i| i.status == "ACTIVE" && i.scopes.iter().any(|s| s == "admin"))
+                .count()
+                <= 1
+        {
+            return Err(ApiError::new(
+                409,
+                "LAST_ADMIN",
+                "cannot revoke last active admin",
+            ));
+        }
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "identity.revoke",
+            id,
+            None,
+            "OK",
+            id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        if let Some(x) = st.identities.get_mut(id) {
+            x.status = "REVOKED".into();
+        }
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![("identity_id", s(id)), ("status", s("REVOKED"))]),
+        ))
+    }
+
+    fn create_device(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let subject = need_str(&body, "subject")?.to_string();
+        if !is_admin(&who) && who.subject != subject {
+            return Err(ApiError::new(
+                403,
+                "FORBIDDEN",
+                "cannot pair device for another subject",
+            ));
+        }
+        let base_scopes: Vec<String> = st
+            .identities
+            .values()
+            .filter(|i| i.status == "ACTIVE" && i.subject == subject && i.kind != "device")
+            .flat_map(|i| i.scopes.clone())
+            .collect();
+        let device_id = optional_str(&body, "device_id").unwrap_or_else(|| st.id("dev"));
+        if st.devices.contains_key(&device_id) {
+            return Err(ApiError::new(409, "DUPLICATE_DEVICE", "device exists"));
+        }
+        let device = Device {
+            device_id: device_id.clone(),
+            subject: subject.clone(),
+            status: "ACTIVE".into(),
+            created_at: now(),
+        };
+        let id = st.id("id");
+        let token = new_token(&mut st, "dev");
+        let ident = Identity {
+            identity_id: id.clone(),
+            issuer: "device".into(),
+            subject: format!("{subject}#{device_id}"),
+            kind: "device".into(),
+            display_name: device_id.clone(),
+            scopes: base_scopes,
+            status: "ACTIVE".into(),
+            expires_at: None,
+        };
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            &device_id,
+            "device.pair",
+            &device_id,
+            None,
+            "OK",
+            &device_id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        st.tokens.insert(sha256_hex(token.as_bytes()), id.clone());
+        st.identities.insert(id, ident);
+        st.devices.insert(device_id.clone(), device.clone());
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(
+            201,
+            Json::obj(vec![
+                ("device", device.to_json()),
+                ("device_token", s(token)),
+            ]),
+        ))
+    }
+
+    fn revoke_device(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let Some(dev) = st.devices.get(id).cloned() else {
+            return Err(ApiError::new(404, "NOT_FOUND", "device not found"));
+        };
+        if !is_admin(&who) && who.subject != dev.subject {
+            return Err(ApiError::new(
+                403,
+                "FORBIDDEN",
+                "cannot revoke another subject's device",
+            ));
+        }
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            id,
+            "device.revoke",
+            id,
+            None,
+            "OK",
+            id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        if let Some(d) = st.devices.get_mut(id) {
+            d.status = "REVOKED".into();
+        }
+        let suffix = format!("#{id}");
+        for i in st.identities.values_mut() {
+            if i.kind == "device" && i.subject.ends_with(&suffix) {
+                i.status = "REVOKED".into();
+            }
+        }
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![("device_id", s(id)), ("status", s("REVOKED"))]),
+        ))
+    }
+
+    fn create_org(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        Self::require_admin(&who)?;
+        let name = need_str(&body, "name")?.to_string();
+        let org_id = optional_str(&body, "org_id").unwrap_or_else(|| st.id("org"));
+        if st.orgs.contains_key(&org_id) {
+            return Err(ApiError::new(409, "DUPLICATE_ORG", "org exists"));
+        }
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "org.create",
+            &org_id,
+            None,
+            "OK",
+            &org_id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        let org = Org {
+            org_id: org_id.clone(),
+            name,
+        };
+        st.orgs.insert(org_id.clone(), org.clone());
+        self.add_event(&mut st, "org.created", &org_id, None, None, org.to_json())
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(201, org.to_json()))
+    }
+
+    fn create_team(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        Self::require_admin(&who)?;
+        let name = need_str(&body, "name")?.to_string();
+        let org_id = need_str(&body, "org_id")?.to_string();
+        if !st.orgs.contains_key(&org_id) {
+            return Err(ApiError::new(404, "NOT_FOUND", "org not found"));
+        }
+        let team_id = st.id("team");
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "team.create",
+            &team_id,
+            None,
+            "OK",
+            &team_id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        let team = Team {
+            team_id: team_id.clone(),
+            org_id,
+            name,
+        };
+        st.teams.insert(team_id, team.clone());
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(201, team.to_json()))
+    }
+
+    fn create_repo(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        if !has_scope(&who, "repo:create") {
+            return Err(ApiError::new(
+                403,
+                "FORBIDDEN",
+                "repo:create scope required",
+            ));
+        }
+        let name = need_str(&body, "name")?.to_string();
+        if st.repos.values().any(|r| r.name == name) {
+            return Err(ApiError::new(
+                409,
+                "DUPLICATE_REPO",
+                "repository name exists",
+            ));
+        }
+        let org_id = optional_str(&body, "org_id").unwrap_or_else(|| "org-default".into());
+        let repo_id = st.id("repo");
+        let repo = Repo {
+            repo_id: repo_id.clone(),
+            name,
+            org_id,
+            owner_subject: who.subject.clone(),
+            created_at: now(),
+        };
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "repository.create",
+            &repo_id,
+            None,
+            "OK",
+            &repo_id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        st.repos.insert(repo_id.clone(), repo.clone());
+        self.add_event(
+            &mut st,
+            "repository.created",
+            &repo_id,
+            Some(&repo_id),
+            None,
+            repo.to_json(),
+        )
+        .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(201, repo.to_json()))
+    }
+
+    fn list_repos(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let items: Vec<Json> = st
+            .repos
+            .values()
+            .filter(|r| {
+                is_admin(&who) || r.owner_subject == who.subject || can_read_repo(&who, &r.repo_id)
+            })
+            .map(|r| r.to_json())
+            .collect();
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![("items", Json::Arr(items))]),
+        ))
+    }
+
+    fn get_repo(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let repo = st
+            .repos
+            .get(id)
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "repository not found"))?;
+        if !(is_admin(&who) || repo.owner_subject == who.subject || can_read_repo(&who, id)) {
+            return Err(ApiError::new(403, "FORBIDDEN", "repository read denied"));
+        }
+        Ok(HttpResponse::json(200, repo.to_json()))
+    }
+
+    fn list_branches(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        if !st.repos.contains_key(id) {
+            return Err(ApiError::new(404, "NOT_FOUND", "repository not found"));
+        }
+        if !(is_admin(&who) || can_read_repo(&who, id)) {
+            return Err(ApiError::new(403, "FORBIDDEN", "repository read denied"));
+        }
+        let prefix = format!("{id}\n");
+        let mut items = Vec::new();
+        for (k, head) in &st.refs {
+            if let Some(branch) = k.strip_prefix(&prefix) {
+                items.push(Json::obj(vec![
+                    ("branch_id", s(format!("{id}:{branch}"))),
+                    ("name", s(branch)),
+                    ("state", s("ACTIVE")),
+                    ("head", s(head)),
+                ]));
+            }
+        }
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![("items", Json::Arr(items))]),
+        ))
+    }
+
+    fn put_policy(&self, req: &HttpRequest, id: &str, branch: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        if !st.repos.contains_key(id) {
+            return Err(ApiError::new(404, "NOT_FOUND", "repository not found"));
+        }
+        let repo = st.repos.get(id).unwrap().clone();
+        if !(is_admin(&who) || repo.owner_subject == who.subject || can_write_repo(&who, id)) {
+            return Err(ApiError::new(403, "FORBIDDEN", "policy write denied"));
+        }
+        let required = body.get_i64("required_approvals").unwrap_or(1);
+        if !(0..=10).contains(&required) {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "required_approvals must be 0..=10",
+            ));
+        }
+        let allowed = body
+            .get("allowed_scopes")
+            .map(|v| v.str_list())
+            .unwrap_or_default();
+        let require_cas = body.get_bool("require_cas").unwrap_or(true);
+        let key = ref_key(id, branch);
+        let old_ver = st.policies.get(&key).map(|p| p.policy_version).unwrap_or(0);
+        let policy = BranchPolicy {
+            repo_id: id.to_string(),
+            branch: branch.to_string(),
+            required_approvals: required as u32,
+            allowed_scopes: allowed,
+            policy_version: old_ver + 1,
+            require_cas,
+        };
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "policy.update",
+            &format!("{id}/{branch}"),
+            Some(policy.policy_version),
+            "OK",
+            &key,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        st.policies.insert(key.clone(), policy.clone());
+        self.add_event(
+            &mut st,
+            "policy.updated",
+            &key,
+            Some(id),
+            None,
+            policy.to_json(),
+        )
+        .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(200, policy.to_json()))
+    }
+
+    fn get_policy(&self, req: &HttpRequest, id: &str, branch: &str) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        if !(is_admin(&who) || can_read_repo(&who, id)) {
+            return Err(ApiError::new(403, "FORBIDDEN", "repository read denied"));
+        }
+        let p = st
+            .policies
+            .get(&ref_key(id, branch))
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "policy not found"))?;
+        Ok(HttpResponse::json(200, p.to_json()))
+    }
+
+    fn create_approval(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        if !st.repos.contains_key(id) {
+            return Err(ApiError::new(404, "NOT_FOUND", "repository not found"));
+        }
+        if !can_write_repo(&who, id) {
+            return Err(ApiError::new(403, "FORBIDDEN", "repository write denied"));
+        }
+        let branch = need_str(&body, "branch")?.to_string();
+        let revision = need_str(&body, "revision")?.to_string();
+        let expires_at = body
+            .get_i64("expires_at")
+            .ok_or_else(|| ApiError::new(400, "VALIDATION", "field 'expires_at' is required"))?;
+        if expires_at <= now() {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "approval expires_at must be in the future",
+            ));
+        }
+        let policy = st
+            .policies
+            .get(&ref_key(id, &branch))
+            .cloned()
+            .ok_or_else(|| {
+                ApiError::new(
+                    409,
+                    "POLICY_REQUIRED",
+                    "branch policy must exist before approval",
+                )
+            })?;
+        let approval_id = st.id("apr");
+        let approval = Approval {
+            approval_id: approval_id.clone(),
+            repo_id: id.to_string(),
+            branch,
+            revision,
+            policy_version: policy.policy_version,
+            actor: who.identity_id.clone(),
+            expires_at,
+            state: "ACTIVE".into(),
+        };
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "approval.create",
+            &approval_id,
+            Some(policy.policy_version),
+            "OK",
+            &approval_id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        st.approvals.insert(approval_id, approval.clone());
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(201, approval.to_json()))
+    }
+
+    fn revoke_approval(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let Some(apr) = st.approvals.get(id).cloned() else {
+            return Err(ApiError::new(404, "NOT_FOUND", "approval not found"));
+        };
+        if !(is_admin(&who) || apr.actor == who.identity_id) {
+            return Err(ApiError::new(
+                403,
+                "FORBIDDEN",
+                "only approver or admin may revoke",
+            ));
+        }
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "approval.revoke",
+            id,
+            Some(apr.policy_version),
+            "OK",
+            id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        if let Some(a) = st.approvals.get_mut(id) {
+            a.state = "REVOKED".into();
+        }
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![("approval_id", s(id)), ("state", s("REVOKED"))]),
+        ))
+    }
+
+    fn publish(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let repo = st
+            .repos
+            .get(id)
+            .cloned()
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "repository not found"))?;
+        if !(is_admin(&who) || repo.owner_subject == who.subject || can_write_repo(&who, id)) {
+            return Err(ApiError::new(403, "FORBIDDEN", "repository write denied"));
+        }
+        let branch = need_str(&body, "branch")?.to_string();
+        let new_head = need_str(&body, "new_head")?.to_string();
+        let key = ref_key(id, &branch);
+        let policy = st.policies.get(&key).cloned();
+        let current = st.refs.get(&key).cloned().unwrap_or_default();
+        let expected_present = body.get("expected_head").is_some();
+        if !expected_present {
+            return Err(ApiError::new(
+                428,
+                "CAS_REQUIRED",
+                "expected_head is required for CAS publish",
+            ));
+        }
+        let expected = body.get_str("expected_head").unwrap_or("").to_string();
+        if expected != current {
+            return Err(ApiError::new(
+                409,
+                "CAS_CONFLICT",
+                format!("expected head '{expected}' does not match current '{current}'"),
+            ));
+        }
+        let mut policy_version = None;
+        if let Some(p) = &policy {
+            policy_version = Some(p.policy_version);
+            if let Some(v) = body.get_i64("policy_version") {
+                if v as u32 != p.policy_version {
+                    return Err(ApiError::new(
+                        409,
+                        "STALE_POLICY",
+                        "policy_version is stale",
+                    ));
+                }
+            }
+            if !p.allowed_scopes.is_empty()
+                && !is_admin(&who)
+                && !p.allowed_scopes.iter().any(|s| who.scopes.contains(s))
+            {
+                return Err(ApiError::new(
+                    403,
+                    "FORBIDDEN",
+                    "actor scope not allowed by branch policy",
+                ));
+            }
+            let ids = body
+                .get("approval_ids")
+                .map(|v| v.str_list())
+                .unwrap_or_default();
+            let mut valid_actors = Vec::new();
+            for aid in &ids {
+                let Some(a) = st.approvals.get(aid) else {
+                    return Err(ApiError::new(
+                        409,
+                        "APPROVAL_INVALID",
+                        format!("approval {aid} not found"),
+                    ));
+                };
+                if a.repo_id != id || a.branch != branch || a.revision != new_head {
+                    return Err(ApiError::new(
+                        409,
+                        "APPROVAL_INVALID",
+                        format!("approval {aid} is not bound to this revision/ref"),
+                    ));
+                }
+                if a.policy_version != p.policy_version {
+                    return Err(ApiError::new(
+                        409,
+                        "APPROVAL_INVALID",
+                        format!("approval {aid} bound to stale policy version"),
+                    ));
+                }
+                if a.state != "ACTIVE" || a.expires_at <= now() {
+                    return Err(ApiError::new(
+                        409,
+                        "APPROVAL_INVALID",
+                        format!("approval {aid} is not active or expired"),
+                    ));
+                }
+                let actor = st.identities.get(&a.actor).ok_or_else(|| {
+                    ApiError::new(
+                        409,
+                        "APPROVAL_INVALID",
+                        format!("approval {aid} actor missing"),
+                    )
+                })?;
+                if actor.status != "ACTIVE" {
+                    return Err(ApiError::new(
+                        409,
+                        "APPROVAL_INVALID",
+                        format!("approval {aid} actor is not active"),
+                    ));
+                }
+                if actor.kind == "device" {
+                    let did = actor.subject.rsplit('#').next().unwrap_or("");
+                    match st.devices.get(did) {
+                        Some(d) if d.status == "ACTIVE" => {}
+                        _ => {
+                            return Err(ApiError::new(
+                                409,
+                                "APPROVAL_INVALID",
+                                format!("approval {aid} device revoked"),
+                            ))
+                        }
+                    }
+                }
+                if !valid_actors.contains(&a.actor) {
+                    valid_actors.push(a.actor.clone());
+                }
+            }
+            if valid_actors.len() < p.required_approvals as usize {
+                return Err(ApiError::new(
+                    403,
+                    "APPROVAL_REQUIRED",
+                    format!(
+                        "requires {} distinct valid approvals, got {}",
+                        p.required_approvals,
+                        valid_actors.len()
+                    ),
+                ));
+            }
+        } else if body
+            .get("approval_ids")
+            .map(|v| !v.str_list().is_empty())
+            .unwrap_or(false)
+        {
+            return Err(ApiError::new(
+                409,
+                "POLICY_REQUIRED",
+                "approvals provided but no branch policy exists",
+            ));
+        }
+        let trace = body
+            .get_str("operation_id")
+            .or_else(|| req.headers.get("x-operation-id").map(|x| x.as_str()))
+            .unwrap_or(&new_head)
+            .to_string();
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "ref.publish",
+            &format!("{id}/{branch}"),
+            policy_version,
+            "OK",
+            &trace,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        st.refs.insert(key.clone(), new_head.clone());
+        self.add_event(
+            &mut st,
+            "ref.updated",
+            &trace,
+            Some(id),
+            None,
+            Json::obj(vec![
+                ("repo_id", s(id)),
+                ("branch", s(&branch)),
+                ("old_head", s(&current)),
+                ("new_head", s(&new_head)),
+                (
+                    "policy_version",
+                    policy_version
+                        .map(|v| Json::Num(v as i64))
+                        .unwrap_or(Json::Null),
+                ),
+            ]),
+        )
+        .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![
+                ("repo_id", s(id)),
+                ("branch", s(&branch)),
+                ("head", s(&new_head)),
+                ("previous_head", s(&current)),
+                (
+                    "policy_version",
+                    policy_version
+                        .map(|v| Json::Num(v as i64))
+                        .unwrap_or(Json::Null),
+                ),
+            ]),
+        ))
+    }
+
+    fn create_capability(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let repo = st
+            .repos
+            .get(id)
+            .cloned()
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "repository not found"))?;
+        if !(is_admin(&who) || repo.owner_subject == who.subject || can_write_repo(&who, id)) {
+            return Err(ApiError::new(403, "FORBIDDEN", "capability issue denied"));
+        }
+        let direction = optional_str(&body, "direction").unwrap_or_else(|| "upload".into());
+        if !["upload", "download"].contains(&direction.as_str()) {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "direction must be upload or download",
+            ));
+        }
+        let objects = body
+            .get("objects")
+            .map(|v| v.str_list())
+            .unwrap_or_default();
+        if objects.is_empty() {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "objects must not be empty",
+            ));
+        }
+        let max_bytes = body.get_i64("max_bytes").unwrap_or(1024 * 1024);
+        if max_bytes <= 0 || max_bytes > 1024 * 1024 * 1024 {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "max_bytes must be 1..=1GiB",
+            ));
+        }
+        let ttl = body.get_i64("ttl_seconds").unwrap_or(60);
+        if !(1..=3600).contains(&ttl) {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "ttl_seconds must be 1..=3600",
+            ));
+        }
+        let operation_id = need_str(&body, "operation_id")?.to_string();
+        let cap_id = st.id("cap");
+        let token = new_token(&mut st, "cap");
+        let cap = Capability {
+            cap_id: cap_id.clone(),
+            token_hash: sha256_hex(token.as_bytes()),
+            subject: who.subject.clone(),
+            repo_id: id.to_string(),
+            direction,
+            objects,
+            max_bytes: max_bytes as u64,
+            operation_id: operation_id.clone(),
+            issued_at: now(),
+            expires_at: now() + ttl,
+        };
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "capability.issue",
+            &cap_id,
+            None,
+            "OK",
+            &operation_id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        st.cap_tokens
+            .insert(sha256_hex(token.as_bytes()), cap_id.clone());
+        st.capabilities.insert(cap_id.clone(), cap.clone());
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        let mut out = cap.to_json();
+        if let Json::Obj(pairs) = &mut out {
+            pairs.retain(|(k, _)| k != "token_hash");
+            pairs.push(("capability_token".into(), Json::Str(token)));
+        }
+        Ok(HttpResponse::json(201, out))
+    }
+
+    fn create_transfer_session(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let token = need_str(&body, "capability_token")?;
+        let cap_id = st
+            .cap_tokens
+            .get(&sha256_hex(token.as_bytes()))
+            .cloned()
+            .ok_or_else(|| ApiError::new(403, "CAPABILITY_DENIED", "invalid capability token"))?;
+        let cap = st
+            .capabilities
+            .get(&cap_id)
+            .cloned()
+            .ok_or_else(|| ApiError::new(403, "CAPABILITY_DENIED", "capability not found"))?;
+        if cap.subject != who.subject {
+            return Err(ApiError::new(
+                403,
+                "CAPABILITY_DENIED",
+                "capability is bound to another subject",
+            ));
+        }
+        if cap.expires_at <= now() {
+            return Err(ApiError::new(
+                403,
+                "CAPABILITY_EXPIRED",
+                "capability expired",
+            ));
+        }
+        if let Some(x) = body.get_str("repo_id") {
+            if x != cap.repo_id {
+                return Err(ApiError::new(
+                    403,
+                    "CAPABILITY_DENIED",
+                    "capability is bound to another repository",
+                ));
+            }
+        }
+        if let Some(d) = body.get_str("direction") {
+            if d != cap.direction {
+                return Err(ApiError::new(
+                    403,
+                    "CAPABILITY_DENIED",
+                    "capability is bound to another direction",
+                ));
+            }
+        }
+        let sid = st.id("ts");
+        let session = TransferSession {
+            session_id: sid.clone(),
+            cap_id: cap.cap_id.clone(),
+            subject: cap.subject.clone(),
+            repo_id: cap.repo_id.clone(),
+            state: "QUEUED".into(),
+            window: 8,
+            total_bytes: cap.max_bytes,
+            received_bytes: 0,
+            frame_ids: BTreeMap::new(),
+            objects_verified: BTreeMap::new(),
+        };
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "transfer.session.create",
+            &sid,
+            None,
+            "OK",
+            &cap.operation_id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        st.sessions.insert(sid.clone(), session.clone());
+        self.add_event(
+            &mut st,
+            "transfer.session.created",
+            &cap.operation_id,
+            Some(&cap.repo_id),
+            Some(&sid),
+            session.to_json(),
+        )
+        .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(201, session.to_json()))
+    }
+
+    fn get_transfer_session(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let s = st
+            .sessions
+            .get(id)
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "session not found"))?;
+        if !is_admin(&who) && who.subject != s.subject {
+            return Err(ApiError::new(
+                403,
+                "FORBIDDEN",
+                "session belongs to another subject",
+            ));
+        }
+        Ok(HttpResponse::json(200, s.to_json()))
+    }
+
+    fn post_frame(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let session = st
+            .sessions
+            .get(id)
+            .cloned()
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "session not found"))?;
+        if session.subject != who.subject {
+            return Err(ApiError::new(
+                403,
+                "CAPABILITY_DENIED",
+                "session belongs to another subject",
+            ));
+        }
+        let cap = st
+            .capabilities
+            .get(&session.cap_id)
+            .cloned()
+            .ok_or_else(|| ApiError::new(403, "CAPABILITY_DENIED", "capability missing"))?;
+        if cap.direction != "upload" {
+            return Err(ApiError::new(
+                403,
+                "CAPABILITY_DENIED",
+                "capability is not upload",
+            ));
+        }
+        if cap.expires_at <= now() {
+            return Err(ApiError::new(
+                403,
+                "CAPABILITY_EXPIRED",
+                "capability expired",
+            ));
+        }
+        if session.state == "REGISTERED" || session.state == "REMOTE_CONFIRMED" {
+            return Err(ApiError::new(
+                409,
+                "SESSION_COMPLETE",
+                "session already complete",
+            ));
+        }
+        if req.body.len() > MAX_FRAME_PAYLOAD {
+            return Err(ApiError::new(
+                413,
+                "PAYLOAD_TOO_LARGE",
+                "frame payload exceeds maximum",
+            ));
+        }
+        let object_id = req
+            .headers
+            .get("x-object-id")
+            .cloned()
+            .ok_or_else(|| ApiError::new(400, "VALIDATION", "x-object-id header required"))?;
+        if !cap.objects.iter().any(|o| o == &object_id) {
+            return Err(ApiError::new(
+                403,
+                "CAPABILITY_DENIED",
+                "object outside capability scope",
+            ));
+        }
+        let expected_hash = req
+            .headers
+            .get("x-sha256")
+            .cloned()
+            .ok_or_else(|| ApiError::new(400, "VALIDATION", "x-sha256 header required"))?;
+        let frame_id = req
+            .headers
+            .get("x-frame-id")
+            .cloned()
+            .ok_or_else(|| ApiError::new(400, "VALIDATION", "x-frame-id header required"))?;
+        let seq: u64 = req
+            .headers
+            .get("x-sequence-no")
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(|| ApiError::new(400, "VALIDATION", "x-sequence-no header required"))?;
+        if seq == 0 {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "x-sequence-no must be >= 1",
+            ));
+        }
+        if let Some(existing_seq) = session.frame_ids.get(&frame_id) {
+            return Ok(HttpResponse::json(
+                200,
+                Json::obj(vec![
+                    ("accepted", Json::Bool(true)),
+                    ("duplicate", Json::Bool(true)),
+                    ("sequence_no", Json::Num(*existing_seq as i64)),
+                    ("frame_id", s(&frame_id)),
+                ]),
+            ));
+        }
+        let highest = session.frame_ids.values().copied().max().unwrap_or(0);
+        if seq > highest + session.window {
+            return Err(ApiError::new(
+                429,
+                "BACKPRESSURE",
+                format!(
+                    "sequence {seq} exceeds credit window (highest {highest}, window {})",
+                    session.window
+                ),
+            )
+            .retryable());
+        }
+        if session.received_bytes + req.body.len() as u64 > session.total_bytes {
+            return Err(ApiError::new(
+                413,
+                "BYTE_LIMIT",
+                "transfer exceeds capability max_bytes",
+            ));
+        }
+        let actual_hash = sha256_hex(&req.body);
+        if actual_hash != expected_hash {
+            return Err(ApiError::new(
+                400,
+                "HASH_MISMATCH",
+                "frame content hash does not match",
+            ));
+        }
+        let sess = st.sessions.get_mut(id).unwrap();
+        sess.frame_ids.insert(frame_id.clone(), seq);
+        sess.received_bytes += req.body.len() as u64;
+        sess.objects_verified
+            .insert(object_id.clone(), actual_hash.clone());
+        sess.state = "HASH_VERIFIED".into();
+        let out = Json::obj(vec![
+            ("accepted", Json::Bool(true)),
+            ("duplicate", Json::Bool(false)),
+            ("sequence_no", Json::Num(seq as i64)),
+            ("frame_id", s(&frame_id)),
+            ("object_id", s(&object_id)),
+            ("hash", s(&actual_hash)),
+            ("received_bytes", Json::Num(sess.received_bytes as i64)),
+            ("state", s(&sess.state)),
+        ]);
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(200, out))
+    }
+
+    fn complete_transfer(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let session = st
+            .sessions
+            .get(id)
+            .cloned()
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "session not found"))?;
+        if session.subject != who.subject {
+            return Err(ApiError::new(
+                403,
+                "CAPABILITY_DENIED",
+                "session belongs to another subject",
+            ));
+        }
+        let cap = st
+            .capabilities
+            .get(&session.cap_id)
+            .cloned()
+            .ok_or_else(|| ApiError::new(403, "CAPABILITY_DENIED", "capability missing"))?;
+        let missing: Vec<&String> = cap
+            .objects
+            .iter()
+            .filter(|o| !session.objects_verified.contains_key(*o))
+            .collect();
+        if !missing.is_empty() {
+            return Err(ApiError::new(
+                409,
+                "TRANSFER_INCOMPLETE",
+                format!("objects not verified: {missing:?}"),
+            ));
+        }
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "transfer.session.complete",
+            id,
+            None,
+            "OK",
+            &cap.operation_id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        if let Some(s) = st.sessions.get_mut(id) {
+            s.state = "REGISTERED".into();
+        }
+        let updated = st.sessions.get(id).unwrap().clone();
+        self.add_event(
+            &mut st,
+            "transfer.session.completed",
+            &cap.operation_id,
+            Some(&cap.repo_id),
+            Some(id),
+            updated.to_json(),
+        )
+        .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(200, updated.to_json()))
+    }
+
+    fn list_events(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        if !has_scope(&who, "events:read") {
+            return Err(ApiError::new(
+                403,
+                "FORBIDDEN",
+                "events:read scope required",
+            ));
+        }
+        let since: u64 = req
+            .query
+            .get("since")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        let items: Vec<Json> = st
+            .events
+            .iter()
+            .filter(|e| e.seq > since)
+            .map(|e| e.to_json())
+            .collect();
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![("items", Json::Arr(items))]),
+        ))
+    }
+
+    fn sse_ticket(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        if !has_scope(&who, "events:read") {
+            return Err(ApiError::new(
+                403,
+                "FORBIDDEN",
+                "events:read scope required",
+            ));
+        }
+        let header_since = req
+            .headers
+            .get("last-event-id")
+            .and_then(|v| v.trim().parse::<u64>().ok());
+        let query_since = req.query.get("since").and_then(|v| v.parse::<u64>().ok());
+        let since = header_since.or(query_since).unwrap_or(0);
+        Ok(HttpResponse {
+            status: 200,
+            headers: vec![
+                ("content-type".into(), "text/event-stream".into()),
+                ("cache-control".into(), "no-cache".into()),
+                ("x-accel-buffering".into(), "no".into()),
+            ],
+            body: vec![],
+            sse_since: Some(since),
+        })
+    }
+
+    fn list_audit(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        if !has_scope(&who, "audit:read") {
+            return Err(ApiError::new(403, "FORBIDDEN", "audit:read scope required"));
+        }
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![(
+                "items",
+                Json::Arr(st.audit.iter().map(|a| a.to_json()).collect()),
+            )]),
+        ))
+    }
+
+    fn verify_audit(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        if !has_scope(&who, "audit:read") {
+            return Err(ApiError::new(403, "FORBIDDEN", "audit:read scope required"));
+        }
+        let mut valid = true;
+        let mut prev = String::new();
+        for (i, rec) in st.audit.iter().enumerate() {
+            if rec.seq != (i as u64 + 1) || rec.prev_hash != prev || rec.hash != hash_audit(rec) {
+                valid = false;
+                break;
+            }
+            prev = rec.hash.clone();
+        }
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![
+                ("valid", Json::Bool(valid)),
+                ("count", Json::Num(st.audit.len() as i64)),
+                ("head", s(prev)),
+            ]),
+        ))
+    }
+
+    fn get_task(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        Self::require_admin(&who)?;
+        let event = st
+            .events
+            .iter()
+            .find(|e| e.operation_id == id || e.event_id == id)
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "task not found"))?;
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![
+                ("task_id", s(id)),
+                ("state", s("COMPLETED")),
+                ("correlation_id", s(&event.operation_id)),
+            ]),
+        ))
+    }
+}
+
+impl Server {
+    pub fn bind(&self) -> Result<TcpListener, String> {
+        TcpListener::bind(&self.config.bind).map_err(|e| format!("bind {}: {e}", self.config.bind))
+    }
+    pub fn serve(self: Arc<Self>, listener: TcpListener) {
+        for stream in listener.incoming() {
+            match stream {
+                Ok(s) => {
+                    let srv = Arc::clone(&self);
+                    thread::spawn(move || {
+                        let _ = handle_connection(srv, s);
+                    });
+                }
+                Err(_) => thread::sleep(Duration::from_millis(10)),
+            }
+        }
+    }
+    pub fn serve_blocking(self: Arc<Self>) -> Result<(), String> {
+        let l = self.bind()?;
+        self.serve(l);
+        Ok(())
+    }
+}
+
+fn status_text(code: u16) -> &'static str {
+    match code {
+        200 => "OK",
+        201 => "Created",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        409 => "Conflict",
+        413 => "Payload Too Large",
+        428 => "Precondition Required",
+        429 => "Too Many Requests",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
+        _ => "Status",
+    }
+}
+
+fn handle_connection(server: Arc<Server>, mut stream: TcpStream) -> std::io::Result<()> {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let peer_ip = stream.peer_addr().ok().map(|a| a.ip());
+    let mut buf: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let header_end = loop {
+        if let Some(pos) = find_headers_end(&buf) {
+            break pos;
+        }
+        if buf.len() > 16 * 1024 {
+            write_response(
+                &mut stream,
+                &ApiError::new(400, "HEADER_TOO_LARGE", "request headers too large")
+                    .to_response(""),
+            )?;
+            return Ok(());
+        }
+        let n = stream.read(&mut chunk)?;
+        if n == 0 {
+            return Ok(());
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    };
+    let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
+    let mut lines = head.split("\r\n");
+    let first = lines.next().unwrap_or("");
+    let mut parts = first.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let raw_target = parts.next().unwrap_or("/").to_string();
+    let mut headers = BTreeMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+    let content_len: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    if content_len > server.config.max_body {
+        write_response(
+            &mut stream,
+            &ApiError::new(413, "PAYLOAD_TOO_LARGE", "request body exceeds max_body")
+                .to_response(""),
+        )?;
+        return Ok(());
+    }
+    let body_start = header_end + 4;
+    let mut body = buf[body_start..].to_vec();
+    while body.len() < content_len {
+        let n = stream.read(&mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    body.truncate(content_len);
+    let (path, query) = split_target(&raw_target);
+    let req = HttpRequest {
+        method,
+        path,
+        query,
+        headers,
+        body,
+        peer: peer_ip,
+    };
+    let resp = server.handle(&req);
+    if let Some(since) = resp.sse_since {
+        let mut head = format!("HTTP/1.1 200 OK\r\n");
+        for (k, v) in &resp.headers {
+            head.push_str(&format!("{k}: {v}\r\n"));
+        }
+        head.push_str("connection: close\r\n\r\n");
+        stream.write_all(head.as_bytes())?;
+        stream.flush()?;
+        return stream_sse(&server, &mut stream, since);
+    }
+    write_response(&mut stream, &resp)
+}
+
+fn write_response(stream: &mut TcpStream, resp: &HttpResponse) -> std::io::Result<()> {
+    let mut head = format!("HTTP/1.1 {} {}\r\n", resp.status, status_text(resp.status));
+    for (k, v) in &resp.headers {
+        head.push_str(&format!("{k}: {v}\r\n"));
+    }
+    head.push_str(&format!(
+        "content-length: {}\r\nconnection: close\r\n\r\n",
+        resp.body.len()
+    ));
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(&resp.body)?;
+    stream.flush()
+}
+
+fn stream_sse(server: &Server, stream: &mut TcpStream, since: u64) -> std::io::Result<()> {
+    let mut last = since;
+    let started = std::time::Instant::now();
+    let mut last_beat = std::time::Instant::now();
+    loop {
+        if started.elapsed() > Duration::from_secs(SSE_MAX_SECONDS) {
+            return Ok(());
+        }
+        let pending: Vec<EventRec> = {
+            let st = server.state.lock().unwrap();
+            st.events.iter().filter(|e| e.seq > last).cloned().collect()
+        };
+        for e in pending {
+            stream.write_all(e.sse().as_bytes())?;
+            last = e.seq;
+        }
+        stream.flush()?;
+        if last_beat.elapsed() >= Duration::from_secs(1) {
+            stream.write_all(b": heartbeat\n\n")?;
+            stream.flush()?;
+            last_beat = std::time::Instant::now();
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn find_headers_end(buf: &[u8]) -> Option<usize> {
+    buf.windows(4).position(|w| w == b"\r\n\r\n")
+}
+
+fn split_target(target: &str) -> (String, BTreeMap<String, String>) {
+    let mut it = target.splitn(2, '?');
+    let path = it.next().unwrap_or("/").to_string();
+    let mut query = BTreeMap::new();
+    if let Some(q) = it.next() {
+        for pair in q.split('&') {
+            if pair.is_empty() {
+                continue;
+            }
+            let mut kv = pair.splitn(2, '=');
+            let k = kv.next().unwrap_or("").to_string();
+            let v = kv.next().unwrap_or("").to_string();
+            query.insert(k, percent_decode(&v));
+        }
+    }
+    (path, query)
+}
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        if b[i] == b'+' {
+            out.push(b' ');
+        } else {
+            out.push(b[i]);
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}

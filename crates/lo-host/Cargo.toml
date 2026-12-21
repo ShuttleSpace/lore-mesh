@@ -1,0 +1,7 @@
+[package]
+name = "lo-host"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lo-domain = { path = "../lo-domain" }

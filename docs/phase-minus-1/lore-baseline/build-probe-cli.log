@@ -1,0 +1,490 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+ Downloading crates ...
+  Downloaded ureq v3.5.0 (registry `rsproxy-sparse`)
+  Downloaded slog-scope v4.4.1 (registry `rsproxy-sparse`)
+  Downloaded clap-markdown v0.1.5 (registry `rsproxy-sparse`)
+  Downloaded smart-default v0.7.1 (registry `rsproxy-sparse`)
+  Downloaded pathdiff v0.2.3 (registry `rsproxy-sparse`)
+  Downloaded downcast v0.11.0 (registry `rsproxy-sparse`)
+  Downloaded predicates-core v1.0.10 (registry `rsproxy-sparse`)
+  Downloaded bon v3.10.3 (registry `rsproxy-sparse`)
+  Downloaded mockall v0.13.1 (registry `rsproxy-sparse`)
+  Downloaded opentelemetry-otlp v0.31.1 (registry `rsproxy-sparse`)
+  Downloaded config v0.15.27 (registry `rsproxy-sparse`)
+  Downloaded opentelemetry-proto v0.31.0 (registry `rsproxy-sparse`)
+  Downloaded opentelemetry-appender-tracing v0.31.1 (registry `rsproxy-sparse`)
+  Downloaded ureq-proto v0.6.5 (registry `rsproxy-sparse`)
+  Downloaded toml v1.1.8+spec-1.1.0 (registry `rsproxy-sparse`)
+  Downloaded termtree v0.5.1 (registry `rsproxy-sparse`)
+  Downloaded opentelemetry-http v0.31.0 (registry `rsproxy-sparse`)
+  Downloaded bon-macros v3.10.3 (registry `rsproxy-sparse`)
+  Downloaded tonic-types v0.14.6 (registry `rsproxy-sparse`)
+  Downloaded tracing-ecs v0.5.0 (registry `rsproxy-sparse`)
+  Downloaded slog v2.8.2 (registry `rsproxy-sparse`)
+  Downloaded enum_dispatch v0.3.13 (registry `rsproxy-sparse`)
+  Downloaded tracing-serde v0.2.0 (registry `rsproxy-sparse`)
+  Downloaded erased-serde v0.3.31 (registry `rsproxy-sparse`)
+  Downloaded tokio-metrics v0.4.9 (registry `rsproxy-sparse`)
+  Downloaded crc32fast v1.5.3 (registry `rsproxy-sparse`)
+  Downloaded predicates v3.1.4 (registry `rsproxy-sparse`)
+  Downloaded rs-consul v0.13.0 (registry `rsproxy-sparse`)
+  Downloaded symlink v0.1.0 (registry `rsproxy-sparse`)
+  Downloaded tracing-appender v0.2.5 (registry `rsproxy-sparse`)
+  Downloaded predicates-tree v1.0.13 (registry `rsproxy-sparse`)
+  Downloaded mockall_derive v0.13.1 (registry `rsproxy-sparse`)
+  Downloaded prettyplease v0.3.0 (registry `rsproxy-sparse`)
+  Downloaded tracing-opentelemetry v0.32.1 (registry `rsproxy-sparse`)
+  Downloaded fragile v2.1.0 (registry `rsproxy-sparse`)
+  Downloaded winresource v0.1.34 (registry `rsproxy-sparse`)
+  Downloaded clap_complete v4.6.11 (registry `rsproxy-sparse`)
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.191
+   Compiling serde_core v1.0.229
+   Compiling cfg-if v1.0.5
+   Compiling serde v1.0.229
+   Compiling memchr v2.8.3
+   Compiling pin-project-lite v0.2.19
+   Compiling smallvec v1.16.4
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.15
+   Compiling log v0.4.34
+   Compiling futures-core v0.3.34
+   Compiling once_cell v1.21.4
+   Compiling itoa v1.0.18
+   Compiling scopeguard v1.2.0
+   Compiling parking_lot_core v0.9.12
+   Compiling futures-sink v0.3.34
+   Compiling lock_api v0.4.14
+   Compiling slab v0.4.12
+   Compiling tracing-core v0.1.36
+   Compiling futures-channel v0.3.34
+   Compiling futures-task v0.3.34
+   Compiling futures-io v0.3.34
+   Compiling foldhash v0.2.0
+   Compiling core-foundation-sys v0.8.7
+   Compiling bitflags v2.13.2
+   Compiling thiserror v2.0.21
+   Compiling zeroize v1.9.1
+   Compiling anyhow v1.0.104
+   Compiling zmij v1.0.23
+   Compiling percent-encoding v2.3.2
+   Compiling equivalent v1.0.3
+   Compiling untrusted v0.9.0
+   Compiling rustls-pki-types v1.15.1
+   Compiling hashbrown v0.17.1
+   Compiling serde_json v1.0.157
+   Compiling httparse v1.10.1
+   Compiling indexmap v2.14.2
+   Compiling fnv v1.0.7
+   Compiling either v1.19.0
+   Compiling base64 v0.23.1
+   Compiling itertools v0.14.0
+   Compiling system-configuration-sys v0.6.0
+   Compiling stable_deref_trait v1.2.1
+   Compiling rustls v0.23.46
+   Compiling tower-service v0.3.3
+   Compiling atomic-waker v1.1.2
+   Compiling try-lock v0.2.5
+   Compiling syn v3.0.9
+   Compiling syn v2.0.119
+   Compiling jobserver v0.1.35
+   Compiling socket2 v0.6.5
+   Compiling cc v1.10.0
+   Compiling errno v0.3.14
+   Compiling signal-hook-registry v1.4.8
+   Compiling parking_lot v0.12.5
+   Compiling mio v1.2.4
+   Compiling getrandom v0.2.17
+   Compiling ring v0.17.14
+   Compiling tracing-attributes v0.1.31
+   Compiling synstructure v0.14.0
+   Compiling subtle v2.6.1
+   Compiling serde_derive v1.0.229
+   Compiling futures-macro v0.3.34
+   Compiling tokio-macros v2.7.2
+   Compiling thiserror-impl v2.0.21
+   Compiling zerofrom-derive v0.1.8
+   Compiling futures-util v0.3.34
+   Compiling displaydoc v0.2.7
+   Compiling yoke-derive v0.8.4
+   Compiling tracing v0.1.44
+   Compiling zerocopy v0.8.63
+   Compiling zerofrom v0.1.8
+   Compiling zerovec-derive v0.11.7
+   Compiling zerocopy-derive v0.8.63
+   Compiling security-framework-sys v2.17.0
+   Compiling core-foundation v0.9.4
+   Compiling core-foundation v0.10.1
+   Compiling want v0.3.2
+   Compiling httpdate v1.0.3
+   Compiling security-framework v3.7.0
+   Compiling form_urlencoded v1.2.3
+   Compiling ipnet v2.12.2
+   Compiling crossbeam-utils v0.8.23
+   Compiling sync_wrapper v1.0.2
+   Compiling rand_core v0.10.1
+   Compiling rustversion v1.0.23
+   Compiling prost-derive v0.14.4
+   Compiling time-core v0.1.9
+   Compiling getrandom v0.3.4
+   Compiling tower-layer v0.3.3
+   Compiling num-conv v0.2.2
+   Compiling time-macros v0.2.32
+   Compiling webpki-roots v1.0.11
+   Compiling base64 v0.22.1
+   Compiling system-configuration v0.7.0
+   Compiling getrandom v0.4.3
+   Compiling heck v0.5.0
+   Compiling powerfmt v0.2.1
+   Compiling deranged v0.5.9
+   Compiling time v0.3.55
+   Compiling rustls-native-certs v0.8.5
+   Compiling pin-project-internal v1.1.13
+   Compiling rustls-webpki v0.103.16
+   Compiling writeable v0.6.4
+   Compiling ryu v1.0.23
+   Compiling litemap v0.8.3
+   Compiling prettyplease v0.2.37
+   Compiling pulldown-cmark v0.13.6
+   Compiling yoke v0.8.4
+   Compiling rustix v1.1.5
+   Compiling bytes v1.12.1
+   Compiling tokio v1.54.1
+   Compiling http v1.5.0
+   Compiling http-body v1.1.0
+   Compiling http-body-util v0.1.5
+   Compiling rand_core v0.9.5
+   Compiling serde_urlencoded v0.7.1
+   Compiling pin-project v1.1.13
+   Compiling regex-syntax v0.8.11
+   Compiling utf8_iter v1.0.4
+   Compiling icu_normalizer_data v2.4.0
+   Compiling foldhash v0.1.5
+   Compiling icu_properties_data v2.4.0
+   Compiling strsim v0.11.1
+   Compiling ident_case v1.0.1
+   Compiling mime v0.3.17
+   Compiling unicase v2.10.0
+   Compiling axum-core v0.5.6
+   Compiling darling_core v0.24.1
+   Compiling prost v0.14.4
+   Compiling hashbrown v0.15.5
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling regex-automata v0.4.18
+   Compiling serde_path_to_error v0.1.20
+   Compiling ppv-lite86 v0.2.21
+   Compiling async-trait v0.1.92
+   Compiling rand_chacha v0.9.0
+   Compiling aho-corasick v1.1.5
+   Compiling matchit v0.8.4
+   Compiling simd-adler32 v0.3.10
+   Compiling fastrand v2.5.0
+   Compiling fixedbitset v0.5.7
+   Compiling adler2 v2.0.1
+   Compiling tempfile v3.27.0
+   Compiling petgraph v0.8.3
+   Compiling miniz_oxide v0.8.9
+   Compiling rand v0.9.5
+   Compiling regex v1.13.1
+   Compiling pulldown-cmark-to-cmark v22.0.3
+   Compiling darling_macro v0.24.1
+   Compiling multimap v0.10.1
+   Compiling darling v0.24.1
+   Compiling tonic-build v0.14.6
+   Compiling arc-swap v1.9.3
+   Compiling opentelemetry v0.31.0
+   Compiling prost-types v0.14.4
+   Compiling cfg_aliases v0.2.2
+   Compiling object v0.37.3
+   Compiling portable-atomic v1.15.0
+   Compiling tokio-util v0.7.20
+   Compiling tokio-rustls v0.26.6
+   Compiling prost-build v0.14.4
+   Compiling h2 v0.4.20
+   Compiling tower v0.5.3
+   Compiling tokio-stream v0.1.19
+   Compiling tonic-prost-build v0.14.6
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_collections v2.4.0
+   Compiling icu_locale_core v2.4.0
+   Compiling uuid v1.29.0
+   Compiling futures-executor v0.3.34
+   Compiling lore-error-set-macro v0.1.0 (/private/tmp/lore-upstream/lore-error-set-macro)
+   Compiling blake3 v1.8.7
+   Compiling gimli v0.32.3
+   Compiling option-ext v0.2.0
+   Compiling libm v0.2.16
+   Compiling icu_provider v2.4.0
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[15828]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <0CD2A5EB-71C0-36E9-A5D6-21645D10A1A1> /Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lore-error-set-macro` (lib) generated 1 warning
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling winnow v1.0.4
+   Compiling lore-error-set v0.1.0 (/private/tmp/lore-upstream/lore-error-set)
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling dirs-sys v0.5.0
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling addr2line v0.25.1
+   Compiling crossbeam-queue v0.3.14
+   Compiling serde_spanned v1.1.2
+   Compiling lore-macro v0.16.2-nightly (/private/tmp/lore-upstream/lore-macro)
+   Compiling bitcode_derive v0.6.9
+   Compiling lore-base v0.16.2-nightly (/private/tmp/lore-upstream/lore-base)
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[16012]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <0CD2A5EB-71C0-36E9-A5D6-21645D10A1A1> /Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lore-base` (build script) generated 1 warning
+   Compiling constant_time_eq v0.4.2
+   Compiling rustc-demangle v0.1.28
+   Compiling arrayvec v0.7.8
+   Compiling bytemuck v1.25.2
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[16050]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <0CD2A5EB-71C0-36E9-A5D6-21645D10A1A1> /Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lore-macro` (lib) generated 1 warning
+   Compiling lore-io v0.16.2-nightly (/private/tmp/lore-upstream/lore-io)
+   Compiling hyper v1.12.0
+   Compiling bitcode v0.6.9
+   Compiling directories v6.0.0
+   Compiling url v2.5.9
+   Compiling hyper-util v0.1.21
+   Compiling quinn-udp v0.5.16
+   Compiling chacha20 v0.10.2
+   Compiling axum v0.8.9
+   Compiling hyper-timeout v0.5.2
+   Compiling siphasher v1.0.4
+   Compiling hex v0.4.3
+   Compiling pkg-config v0.3.34
+   Compiling rand v0.10.3
+   Compiling zstd-sys v2.1.2+zstd.1.5.7
+   Compiling hyper-rustls v0.27.10
+   Compiling serde_with_macros v3.24.0
+   Compiling opentelemetry_sdk v0.31.0
+   Compiling lore-proto v0.1.74 (/private/tmp/lore-upstream/lore-proto)
+   Compiling quinn v0.11.12 (/private/tmp/lore-upstream/vendor/quinn)
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[16567]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <0CD2A5EB-71C0-36E9-A5D6-21645D10A1A1> /Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lore-proto` (build script) generated 1 warning
+   Compiling tonic v0.14.6
+   Compiling backtrace v0.3.76
+   Compiling rand_pcg v0.10.2
+   Compiling toml_datetime v0.7.5+spec-1.1.0
+   Compiling lz4-sys v1.11.1+lz4-1.10.0
+   Compiling keyring-core v1.0.1
+   Compiling crossbeam-epoch v0.9.21
+   Compiling winnow v0.7.15
+   Compiling rustc-hash v2.1.3
+   Compiling tinyvec v1.13.3
+   Compiling toml_writer v1.1.3+spec-1.1.0
+   Compiling lru-slab v0.1.3
+   Compiling autocfg v1.5.1
+   Compiling toml v0.9.12+spec-1.1.0
+   Compiling num-traits v0.2.19
+   Compiling apple-native-keyring-store v1.0.2
+   Compiling serde_with v3.24.0
+   Compiling fastbloom v0.17.0
+   Compiling quinn-proto v0.11.19 (/private/tmp/lore-upstream/vendor/quinn-proto)
+   Compiling tower-http v0.6.11
+   Compiling yasna v0.6.0
+   Compiling jsonwebtoken v9.3.1
+   Compiling async-stream-impl v0.3.6
+   Compiling pem v4.0.0
+   Compiling lazy_static v1.5.1
+   Compiling hashbrown v0.14.5
+   Compiling rcgen v0.14.10
+   Compiling dashmap v6.2.1
+   Compiling async-stream v0.3.6
+   Compiling reqwest v0.12.28
+   Compiling futures v0.3.34
+   Compiling opentelemetry-semantic-conventions v0.31.0
+   Compiling byteorder v1.5.0
+   Compiling allocator-api2 v0.2.21
+   Compiling lore-storage v0.16.2-nightly (/private/tmp/lore-upstream/lore-storage)
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[17498]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <0CD2A5EB-71C0-36E9-A5D6-21645D10A1A1> /Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lore-storage` (build script) generated 1 warning
+   Compiling hashbrown v0.16.1
+   Compiling tonic-prost v0.14.6
+   Compiling lore-telemetry v0.16.2-nightly (/private/tmp/lore-upstream/lore-telemetry)
+   Compiling cfb v0.7.3
+   Compiling spinning_top v0.3.0
+   Compiling nonzero_ext v0.3.0
+   Compiling fastcdc v3.2.1
+   Compiling xxhash-rust v0.8.19
+   Compiling web-time v1.1.0
+   Compiling lore-revision v0.16.2-nightly (/private/tmp/lore-upstream/lore-revision)
+   Compiling utf8parse v0.2.2
+   Compiling futures-timer v3.0.4
+   Compiling anstyle-parse v1.0.0
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[17698]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <0CD2A5EB-71C0-36E9-A5D6-21645D10A1A1> /Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lore-revision` (build script) generated 1 warning
+   Compiling governor v0.10.4
+   Compiling infer v0.19.0
+   Compiling open v5.4.5
+   Compiling diffy v0.5.2
+   Compiling lore-credential v0.16.2-nightly (/private/tmp/lore-upstream/lore-credential)
+   Compiling crc32fast v1.5.3
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling anstyle v1.0.14
+   Compiling glob-match v0.2.1 (/private/tmp/lore-upstream/vendor/glob-match)
+   Compiling anstyle-query v1.1.5
+   Compiling colorchoice v1.0.5
+   Compiling anstream v1.0.0
+   Compiling clap_lex v1.1.1
+   Compiling unicode-width v0.2.2
+   Compiling prettyplease v0.3.0
+   Compiling minimal-lexical v0.2.1
+   Compiling nom v7.1.3
+   Compiling clap_builder v4.6.7
+   Compiling sharded-slab v0.1.7
+   Compiling matchers v0.2.0
+   Compiling slog v2.8.2
+   Compiling tracing-serde v0.2.0
+   Compiling clap_derive v4.6.7
+   Compiling synstructure v0.13.2
+   Compiling lore-transport v0.16.2-nightly (/private/tmp/lore-upstream/lore-transport)
+   Compiling tracing-log v0.2.0
+   Compiling thread_local v1.1.10
+   Compiling nu-ansi-term v0.50.3
+   Compiling tracing-subscriber v0.3.23
+   Compiling rusticata-macros v4.1.0
+   Compiling clap v4.6.7
+   Compiling asn1-rs-derive v0.6.0
+   Compiling erased-serde v0.3.31
+   Compiling toml_datetime v1.1.2+spec-1.1.0
+   Compiling asn1-rs-impl v0.2.0
+   Compiling toml v1.1.8+spec-1.1.0
+   Compiling bon-macros v3.10.3
+   Compiling asn1-rs v0.7.2
+   Compiling flate2 v1.1.9
+   Compiling num-integer v0.1.47
+   Compiling ureq-proto v0.6.5
+   Compiling version_check v0.9.5
+   Compiling parking v2.2.1
+   Compiling oid-registry v0.8.1
+   Compiling utf8-zero v0.8.1
+   Compiling ureq v3.5.0
+   Compiling num-bigint v0.4.8
+   Compiling slog-scope v4.4.1
+   Compiling winresource v0.1.34
+   Compiling event-listener v5.4.2
+   Compiling smart-default v0.7.1
+   Compiling objc2-core-foundation v0.3.2
+   Compiling iana-time-zone v0.1.65
+   Compiling objc2-io-kit v0.3.2
+   Compiling chrono v0.4.45
+   Compiling lore-client v0.16.2-nightly (/private/tmp/lore-upstream/lore-client)
+   Compiling event-listener-strategy v0.5.4
+   Compiling opentelemetry-proto v0.31.0
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[18287]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <0CD2A5EB-71C0-36E9-A5D6-21645D10A1A1> /Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lore-client` (build script) generated 1 warning
+   Compiling lore-server v0.16.2-nightly (/private/tmp/lore-upstream/lore-server)
+   Compiling opentelemetry-http v0.31.0
+   Compiling bon v3.10.3
+   Compiling concurrent-queue v2.5.0
+   Compiling crossbeam-channel v0.5.17
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[18355]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <0CD2A5EB-71C0-36E9-A5D6-21645D10A1A1> /Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+   Compiling serde_bytes v0.11.19
+warning: `lore-server` (build script) generated 1 warning
+   Compiling symlink v0.1.0
+   Compiling data-encoding v2.11.1
+   Compiling pathdiff v0.2.3
+   Compiling opentelemetry-otlp v0.31.1
+   Compiling config v0.15.27
+   Compiling tracing-appender v0.2.5
+   Compiling rs-consul v0.13.0
+   Compiling der-parser v10.0.0
+   Compiling x509-parser v0.18.1
+   Compiling async-channel v2.5.0
+   Compiling tracing-ecs v0.5.0
+   Compiling sysinfo v0.39.6
+   Compiling tracing-opentelemetry v0.32.1
+   Compiling opentelemetry-appender-tracing v0.31.1
+   Compiling clap-markdown v0.1.5
+   Compiling clap_complete v4.6.11
+   Compiling tonic-types v0.14.6
+   Compiling tokio-metrics v0.4.9
+   Compiling enum_dispatch v0.3.13
+warning: method `depth_of` is never used
+     --> lore-revision/src/state.rs:14473:8
+      |
+14387 | impl ListsSeen {
+      | -------------- method in this implementation
+...
+14473 |     fn depth_of(&self, address: Address) -> Option<u8> {
+      |        ^^^^^^^^
+      |
+      = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling lore-notification v0.16.2-nightly (/private/tmp/lore-upstream/lore-notification)
+   Compiling lore-hashicorp v0.16.2-nightly (/private/tmp/lore-upstream/lore-hashicorp)
+   Compiling lore-aws v0.16.2-nightly (/private/tmp/lore-upstream/lore-aws)
+   Compiling lore v0.16.2-nightly (/private/tmp/lore-upstream/lore)
+warning: `lore-revision` (lib) generated 1 warning
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[24651]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <0CD2A5EB-71C0-36E9-A5D6-21645D10A1A1> /Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lore-server` (bin "loreserver") generated 1 warning
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[24655]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <0CD2A5EB-71C0-36E9-A5D6-21645D10A1A1> /Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lore-client` (bin "lore") generated 1 warning
+    Finished `release` profile [optimized + debuginfo] target(s) in 7m 09s

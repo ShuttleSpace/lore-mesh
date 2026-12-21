@@ -1,0 +1,10 @@
+lease duplicate claim rejected: LEASE_HELD
+stale lease blocked until observed outcome recorded, then reclaimed
+self-approval and empty evidence rejected
+P0-DEMO-01 PASSED with independent verifier and non-empty evidence
+P0-DEMO-02 NEEDS_USER_INPUT handoff written
+gate negative test passed: task not PASS
+gate negative test passed: missing evidence
+gate negative test passed: gate blocked
+gate negative test passed: task acceptance FAIL
+agent loop demo passed

@@ -1,0 +1,9 @@
+[package]
+name = "lo-state-store"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lo-domain = { path = "../lo-domain" }
+rusqlite = { version = "0.32.1", features = ["bundled"] }
+sha2 = "0.10.9"

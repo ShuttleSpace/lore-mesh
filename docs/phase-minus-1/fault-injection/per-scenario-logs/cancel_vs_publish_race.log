@@ -1,0 +1,6 @@
+cooperative_cancel_on_branch_push=UNSUPPORTED (lore_branch_push header: This call does not take a cancel yet)
+surrogate=SIGKILL mid-push (see kill_during_push.log)
+killed_push_sigkill=True
+outcome_unknown_resolved_by_remote_reread=PASS
+retry_push_idempotent=PASS
+status=PASS (SIGKILL surrogate in flight)

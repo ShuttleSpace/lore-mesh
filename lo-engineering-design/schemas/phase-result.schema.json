@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lo.invalid/schemas/phase-result.schema.json",
+  "title": "Lo Phase Result",
+  "type": "object",
+  "required": ["schema_version", "phase_id", "terminal_state", "tasks", "gate_decision", "evidence_root"],
+  "properties": {
+    "schema_version": {"type": "string"},
+    "phase_id": {"type": "string"},
+    "terminal_state": {"enum": ["passed", "needs_user_input", "in_progress", "failed"]},
+    "commit": {"type": ["string", "null"]},
+    "lore_commit": {"type": ["string", "null"]},
+    "toolchain_manifest": {"type": ["string", "null"]},
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["task_id", "status", "acceptance", "evidence"],
+        "properties": {
+          "task_id": {"type": "string"},
+          "status": {"enum": ["PASS", "FAIL", "NOT_RUN", "BLOCKED", "SKIPPED"]},
+          "acceptance": {"type": "array", "items": {"type": "object", "required": ["criterion", "status"], "properties": {"criterion": {"type": "string"}, "status": {"enum": ["PASS", "FAIL", "NOT_RUN", "BLOCKED", "SKIPPED"]}, "note": {"type": "string"}}}},
+          "tests": {"type": "array", "items": {"type": "object", "required": ["command", "exit_code", "status"], "properties": {"command": {"type": "string"}, "exit_code": {"type": ["integer", "null"]}, "status": {"enum": ["PASS", "FAIL", "NOT_RUN", "BLOCKED", "SKIPPED"]}, "log": {"type": ["string", "null"]}}}},
+          "evidence": {"type": "array", "items": {"type": "string"}},
+          "blockers": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": false
+      }
+    },
+    "gate_decision": {"enum": ["PASS", "BLOCKED", "NEEDS_USER_INPUT", "FAIL"]},
+    "approved_scope_adjustments": {"type": "array", "items": {"type": "string"}},
+    "evidence_root": {"type": "string"},
+    "independent_review": {"type": ["string", "null"]},
+    "notes": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": false
+}

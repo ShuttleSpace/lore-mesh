@@ -1,0 +1,94 @@
+Usage: lore [OPTIONS] [COMMAND]
+
+Commands:
+  repository    Repository commands
+  branch        Branch commands
+  revision      Revision commands
+  file          File commands
+  auth          Authentication commands
+  layer         Layer commands
+  logfile       Logfile commands
+  login         Authenticate the CLI
+  link          Link commands
+  status        Show current repository status
+  clone         Clone a remote repository into the given path
+  stage         Stage changes for commit
+  dirty         Mark files as dirty so they show up in `lore status` and get picked up by `lore stage` (no content is read or staged)
+  unstage       Unstage changes to a file or directory
+  reset         Reset changes to a file or directory
+  diff          Show differences between two revisions of a file
+  history       List revisions of a repository
+  commit        Commit the staged revision
+  sync          Synchronize to a repository state [alias: synchronize]
+  push          Push commits to remote
+  lock          Lock file
+  scope         Manage the scopes of the repository
+  service       Manage the repository in a service process
+  notification  Notifications
+  completions   Generate terminal autocompletions
+  shared-store  Manage the shared store
+  help          Print this message or the help of the given subcommand(s)
+
+Options:
+      --repository <path>
+          Use given path as repository path
+      --log-level <level>
+          Set the logging level
+  -d, --debug
+          Enable debug output
+  -f, --force
+          Force the operation if possible
+      --dry-run
+          Dry run mode, only report what would have been changed and perform no changes, locally or on the remote
+  -j, --json
+          Write the command's events as JSON instead of formatted text: one object per line, with the event's name in `tagName` and its fields in `data`. Turns off pagination. `lore completions` and `lore logfile info` always write text
+  -P, --no-pager
+          Disable pagination
+      --offline
+          Force offline mode
+      --no-block
+          Fail at once with exit code 55 where opening the instance would wait for another command or process using it; retry later. Once the instance is open, the command runs as without it
+      --remote
+          Use remote data
+      --local
+          Use local data
+      --identity <IDENTITY>
+          Use given identity
+      --identity-token <token>
+          Use given authentication token instead of one from the secure store. Acts as the identity the token was issued to. Read from `LORE_IDENTITY_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --access-token <token>
+          Use given authorization token instead of exchanging one with the authentication service. Read from `LORE_ACCESS_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --max-connections <MAX_CONNECTIONS>
+          Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+      --file-count-limit <count>
+          Set maximum number of parallel files opened
+      --file-size-limit <size>
+          Set maximum total size in bytes of parallel files opened
+      --compress-limit <count>
+          Set maximum number of parallel compress operations
+      --search-limit <SEARCH_LIMIT>
+          Set maximum number of revisions to search when matching or finding revisions
+      --search-nearest
+          Set to search for nearest match when matching revisions
+      --no-gc
+          Prevent automatic incremental garbage collection for this command; it otherwise runs in the background on writes. `lore repository gc` always runs a full pass regardless
+      --no-background-flush
+          Leave the local stores' background index writes, eviction's included, until the command ends. In the Lore service, the background writes of every other command on the same store wait as well
+      --sync-data
+          Force sync data to storage media during flush
+      --fast-flush
+          Have the command's flushes write the local stores' index in place rather than replacing each of its files through a temporary file. Faster where creating files is slow, but if the process stops or a write fails while a file is being written, the store drops every entry that file held, including those of revisions and branches not yet pushed
+      --cache
+          Cache fragment payloads fetched from remote in the local store
+      --trust-remote
+          Trust the remote as part of this machine's infrastructure: data fetched from it is not hash verified. For machines where performance comes first, such as a build server streaming from a server in its own backend
+      --non-interactive
+          Disable interactive prompts (e.g., per-link commit messages)
+      --stats[=<level>]
+          Report what the operation cost: `--stats` for totals, `--stats=2` to add per-fragment detail [default: 0]
+      --event-interval <milliseconds>
+          How often to emit progress events, in milliseconds
+  -h, --help
+          Print help
+  -V, --version
+          Print version

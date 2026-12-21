@@ -1,0 +1,13 @@
+source_kind=real_lore; two repositories lib and app on one isolated server
+address_from_lib=68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff-01a2939a52c2772bb698cf84714f5f0d
+app-query-lib-addr-local exit=0
+{"tagName":"repositoryStoreImmutableQuery","data":{"address":"68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff-01a2939a52c2772bb698cf84714f5f0d","remote":false,"status":2,"payload":false,"subfragment":false,"flags":262145,"payloadSize":320,"contentSize":2097152}}
+{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":"","traceLocations":[]}}}
+app-query-lib-addr-remote exit=0
+{"tagName":"repositoryStoreImmutableQuery","data":{"address":"68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff-01a2939a52c2772bb698cf84714f5f0d","remote":false,"status":2,"payload":false,"subfragment":false,"flags":262145,"payloadSize":320,"contentSize":2097152}}
+{"tagName":"repositoryStoreImmutableQuery","data":{"address":"68491e4b1801e11488d50922433ef2a109259515831aca9b5bf1cfd29df968ff-01a2939a52c2772bb698cf84714f5f0d","remote":true,"status":3,"payload":false,"subfragment":false,"flags":0,"payloadSize":0,"contentSize":0}}
+{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":"","traceLocations":[]}}}
+query_bogus exit=0
+{"tagName":"repositoryStoreImmutableQuery","data":{"address":"0000000000000000000000000000000000000000000000000000000000000000-01a2939a52c2772bb698cf84714f5f0d","remote":false,"status":3,"payload":false,"subfragment":false,"flags":0,"payloadSize":0,"contentSize":0}}
+{"tagName":"repositoryStoreImmutableQuery","data":{"address":"0000000000000000000000000000000000000000000000000000000000000000-01a2939a52c2772bb698cf84714f5f0d","remote":true,"status":3,"payload":false,"subfragment":false,"flags":0,"payloadSize":0,"contentSize":0}}
+{"tagName":"complete","data":{"status":0,"error":{"errorCode":0,"message":"","traceLocations":[]}}}

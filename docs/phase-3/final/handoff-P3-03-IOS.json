@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P3-03-IOS",
+  "status": "NEEDS_USER_INPUT",
+  "missing_input": [
+    "Physical iOS device connected with Developer Mode",
+    "Apple Development signing team/provisioning profile",
+    "device app target/lifecycle test harness for file authorization revoke and termination recovery"
+  ],
+  "missing_evidence": [
+    "real iOS device E2E log",
+    "file authorization grant/revoke and app termination recovery device test log"
+  ],
+  "owner": "iOS Platform Lead / user",
+  "next_action": "Connect a physical iOS device, provide signing credentials/provisioning, and run device app E2E/lifecycle tests.",
+  "blocked_tasks": [
+    "P4-02-FAULT-PERFORMANCE",
+    "P4-04-RC-RELEASE"
+  ],
+  "side_effects_started": false
+}

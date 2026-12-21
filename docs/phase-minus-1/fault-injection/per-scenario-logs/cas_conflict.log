@@ -1,0 +1,15 @@
+push_B_exit=41
+[Error] The branch's latest revision has moved on; sync to bring in its new revisions
+  at lore-revision/src/branch/push.rs:2904:5
+  at lore-revision/src/branch/push.rs:2904 - Branch has diverged, sync to merge remote changes
+
+cas_conflict_rejected=True
+B_history_preserved
+5 cas B
+4 offline commit
+3 push race commit
+2 retry after kill
+1 base commit
+
+conflict_outcome_known=PASS
+cas_conflict_recovery_repo_verify=PASS

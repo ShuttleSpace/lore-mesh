@@ -1,0 +1,76 @@
+{
+  "result": "PASS",
+  "schemas": [
+    "contracts/json-schema/errors/cli-envelope.schema.json",
+    "contracts/json-schema/cli/cli-data.schema.json",
+    "contracts/json-schema/errors/exit-codes.json"
+  ],
+  "exit_codes_verified": {
+    "success": 0,
+    "usage": 2,
+    "validation": 3,
+    "unsupported": 7
+  },
+  "jsonl_verified": true,
+  "non_interactive_safe": true,
+  "force_does_not_bypass_confirmation": true,
+  "validations": [
+    {
+      "check": "version",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json version",
+      "data_schema": "version",
+      "exit_code": 0,
+      "valid": true
+    },
+    {
+      "check": "doctor",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json doctor",
+      "data_schema": "doctor",
+      "exit_code": 0,
+      "valid": true
+    },
+    {
+      "check": "task-status RUNNING",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json task-status RUNNING",
+      "data_schema": "task_status",
+      "exit_code": 0,
+      "valid": true
+    },
+    {
+      "check": "task-status OUTCOME_UNKNOWN",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json task-status OUTCOME_UNKNOWN",
+      "data_schema": "task_status",
+      "exit_code": 0,
+      "valid": true
+    },
+    {
+      "check": "capabilities",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json capabilities",
+      "data_schema": "capabilities",
+      "exit_code": 0,
+      "valid": true
+    },
+    {
+      "check": "scan",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ntt27dzm/ws scan",
+      "data_schema": "scan",
+      "exit_code": 0,
+      "valid": true
+    },
+    {
+      "check": "branch archive --dry-run",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ntt27dzm/ws branch archive feature --dry-run",
+      "data_schema": "archive_preview",
+      "exit_code": 0,
+      "valid": true
+    },
+    {
+      "check": "jsonl version",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --jsonl version",
+      "data_schema": "version",
+      "exit_code": 0,
+      "valid": true
+    }
+  ],
+  "checks_passed": 46
+}

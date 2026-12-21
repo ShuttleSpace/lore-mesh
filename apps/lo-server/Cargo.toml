@@ -1,0 +1,8 @@
+[package]
+name = "lo-server"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lo-server-core = { path = "../../crates/lo-server-core" }
+lo-domain = { path = "../../crates/lo-domain" }

@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "source_kind": "real_lore",
+  "lore_version": "lore 0.16.2-nightly+local",
+  "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+  "observed": {
+    "fragment_query_immutable": {
+      "surface": "lore repository store immutable query <ADDRESS> [--recurse] [--local|--remote] --json",
+      "status": "PUBLIC_STABLE",
+      "evidence": "store-api-trace + partition-boundary-test.log"
+    },
+    "fragment_verify": {
+      "surface": "lore repository verify fragment <HASH> [--context <CONTEXT>]",
+      "status": "PUBLIC_STABLE",
+      "evidence": "store-api-trace"
+    },
+    "link_add_list_info_update": {
+      "surface": "lore link add/remove/update/list/info",
+      "status": "PUBLIC_STABLE",
+      "evidence": "link-closure-report.md"
+    },
+    "prefetch_all": {
+      "surface": "lore repository prefetch --all",
+      "status": "PUBLIC_STABLE",
+      "evidence": "transfer-resume-test.log"
+    },
+    "storage_copy_upload_capi": {
+      "surface": "lore_storage_copy/upload/get/put in lore.h + liblore exports",
+      "status": "PUBLIC_STABLE_SYMBOL_ONLY",
+      "evidence": "../api-inventory/public-api-inventory.json; not exercised at runtime"
+    },
+    "mutable_cas_capi": {
+      "surface": "lore_storage_mutable_compare_and_swap",
+      "status": "PUBLIC_STABLE_SYMBOL_ONLY",
+      "evidence": "../api-inventory/public-api-inventory.json; not lifecycle-exercised"
+    }
+  },
+  "semantic_states": {
+    "SENT": {
+      "status": "OBSERVABLE_INDIRECTLY",
+      "detail": "CLI progress/--stats reports transfer progress; no per-fragment SENT state query"
+    },
+    "RECEIVED": {
+      "status": "API_GAP",
+      "detail": "No public query for received-but-unverified fragment; not exposed in CLI/C API"
+    },
+    "HASH_VERIFIED": {
+      "status": "OBSERVABLE_INDIRECTLY",
+      "detail": "repository verify fragment reports success; no enumeration of verified set"
+    },
+    "REGISTERED": {
+      "status": "OBSERVABLE_INDIRECTLY",
+      "detail": "store immutable query status Stored/Stored (metadata) after fetch"
+    },
+    "REMOTE_CONFIRMED": {
+      "status": "OBSERVABLE_INDIRECTLY",
+      "detail": "branch push success/refusal and clone history; no explicit remote-confirm token"
+    }
+  },
+  "checkpoint_support": {
+    "stable_subfragment_checkpoint": "BLOCKED/API_GAP",
+    "fragment_level_checkpoint": "SUPPORTED_VIA_SYNC_RETRY",
+    "evidence": "transfer-resume-test.log"
+  },
+  "cas_support": {
+    "branch_push_cas": "PASS",
+    "evidence": "cas-race-test.log",
+    "note": "local commit allows parallel children of same parent; CAS enforced at push"
+  },
+  "api_gaps": [
+    "No public fragment transfer state machine exposing SENT/RECEIVED/HASH_VERIFIED/REGISTERED/REMOTE_CONFIRMED as discrete queryable states",
+    "No stable sub-fragment checkpoint API; only fragment-level retryable sync/prefetch",
+    "No public API to register a remote-confirmed ref separately from branch push; CAS is implicit in push",
+    "Local store query from another repo reports status=2 (hash exists in other repository) with payload=false; remote query for the other repo partition reports status=3 and no payload"
+  ]
+}

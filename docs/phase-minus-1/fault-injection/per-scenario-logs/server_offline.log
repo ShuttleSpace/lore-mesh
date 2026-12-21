@@ -1,0 +1,24 @@
+server_stopped
+push_exit=28
+[Error] Disconnected from server
+  at lore-transport/src/grpc/mod.rs:903:28
+  at lore-transport/src/grpc/mod.rs:904 - gRPC connection to http://127.0.0.1:42503/ failed: transport error
+  at lore-transport/src/connection.rs:633 - connect: lore://127.0.0.1:42503
+  at lore/src/branch.rs:1072 - acquiring remote
+
+local_commit_retained=PASS
+restart_push_exit=0
+Local branch is 1 revision(s) ahead of remote, pushing all revisions
+Repository 01a296486c3e773ea08de276344e0ff0
+Pushing 10 fragment(s)
+Pushed 10 fragment(s), 1.04 KiB
+Pushing fabe807032dd07c62c65718fd9d1bf8b149d620c20e0711641463dcb34f493f6 to branch main
+Pushed revision 4 -> fabe807032dd07c62c65718fd9d1bf8b149d620c20e0711641463dcb34f493f6 to branch main
+
+remote_history
+4 offline commit
+3 push race commit
+2 retry after kill
+1 base commit
+
+network_interruption_retry=PASS

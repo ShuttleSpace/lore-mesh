@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0",
+  "id": "P-1-03",
+  "title": "真实 Lore Store 与 Repository 生命周期 Spike",
+  "phase": "Phase -1",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "HIGH",
+  "owner_role": "Lore Adapter Engineer",
+  "depends_on": [
+    "P-1-01",
+    "P-1-02"
+  ],
+  "parallel_group": null,
+  "objective": "用固定 Lore Commit 和公开接口验证真实 Store、Repository、Instance、Stage、Revision、Branch 与恢复生命周期。",
+  "scope": [
+    "建立完全临时的测试目录与真实 Lore Store。",
+    "验证 create/open/close、Repo Info、Instance、文件导入、Stage、Revision、Branch、History、Verify。",
+    "验证两个 Instance 共享 Store 但独立工作树/Stage。",
+    "注入进程终止、重复操作和并发分支更新。"
+  ],
+  "allowed_paths": [
+    "tools/spikes/lore-store-lifecycle/**",
+    "tests/spikes/lore-store/**",
+    "docs/phase-minus-1/store-lifecycle/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "FEAS-003"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "生命周期操作全部通过记录的公开 API。",
+    "多 Instance Stage/Workspace 不互相污染。",
+    "并发 Ref 更新能识别 CAS 竞争或明确 BLOCKED。",
+    "关闭/重启后数据一致且可重新打开。"
+  ],
+  "verification": [
+    "运行真实 Store lifecycle integration tests。",
+    "运行双 Instance 并发测试。",
+    "运行进程终止恢复测试并保存原始日志。"
+  ],
+  "expected_evidence": [
+    "store-lifecycle-report.md",
+    "store-api-trace.json",
+    "multi-instance-test.log",
+    "crash-recovery-test.log",
+    "test-fixtures/"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "生产/用户 Repo",
+    "直接编辑 .lore 私有文件",
+    "私有 Store key 或内部序列化解析"
+  ]
+}

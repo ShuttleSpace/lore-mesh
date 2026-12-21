@@ -1,0 +1,910 @@
+===== repository create
+Create a repository in the given directory
+
+Usage: lore repository create [OPTIONS] [url]
+
+Arguments:
+  [url]
+          URL of repository. With --offline this is the repository name instead, and may be omitted to name it after the current directory
+
+Options:
+      --description <description>
+          Optional description of repository
+
+      --id <id>
+          Optional ID of repository
+
+      --vfs <VFS>
+          Virtual File System type. When not 'none', creates a VFS as the repository directory, over a shared store as if --use-shared-store were given
+
+          Possible values:
+          - none:    No virtual file system; files are materialized directly on disk
+          - default: Use whichever VFS system is preferred based on the user's system
+          - swfs:    Use Epic's Split Write File System as the Virtual File System. An SWFS instance keeps its content in the shared store of its remote. Creating the instance makes that store if it doesn't exist
+          - fuse:    A writable virtual instance: a Linux FUSE mount served by the Lore service
+          
+          [default: none]
+
+      --use-shared-store
+          Use the shared store rather than create a local immutable store. A VFS always does
+
+      --shared-store-path <SHARED_STORE_PATH>
+          Use this path rather than the system default as the shared store location
+
+      --repository <path>
+          Use given path as repository path
+
+      --log-level <level>
+          Set the logging level
+
+  -d, --debug
+          Enable debug output
+
+  -f, --force
+          Force the operation if possible
+
+      --dry-run
+          Dry run mode, only report what would have been changed and perform no changes, locally or on the remote
+
+  -j, --json
+          Write the command's events as JSON instead of formatted text: one object per line, with the event's name in `tagName` and its fields in `data`. Turns off pagination. `lore completions` and `lore logfile info` always write text
+
+  -P, --no-pager
+          Disable pagination
+
+      --offline
+          Force offline mode
+
+      --no-block
+          Fail at once with exit code 55 where opening the instance would wait for another command or process using it; retry later. Once the instance is open, the command runs as without it
+
+      --remote
+          Use remote data
+
+      --local
+          Use local data
+
+      --identity <IDENTITY>
+          Use given identity
+
+      --identity-token <token>
+          Use given authentication token instead of one from the secure store. Acts as the identity the token was issued to. Read from `LORE_IDENTITY_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+
+      --access-token <token>
+          Use given authorization token instead of exchanging one with the authentication service. Read from `LORE_ACCESS_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+
+      --max-connections <MAX_CONNECTIONS>
+          Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+
+      --file-count-limit <count>
+          Set maximum number of parallel files opened
+
+===== file write
+Write data to a specific location
+
+Usage: lore file write [OPTIONS] --output <OUTPUT>
+
+Options:
+      --address <ADDRESS>
+          Address of a blob
+      --path <PATH>
+          Path to a file
+      --revision <REVISION>
+          Revision specifier
+      --output <OUTPUT>
+          Path to a destination
+      --repository <path>
+          Use given path as repository path
+      --log-level <level>
+          Set the logging level
+  -d, --debug
+          Enable debug output
+  -f, --force
+          Force the operation if possible
+      --dry-run
+          Dry run mode, only report what would have been changed and perform no changes, locally or on the remote
+  -j, --json
+          Write the command's events as JSON instead of formatted text: one object per line, with the event's name in `tagName` and its fields in `data`. Turns off pagination. `lore completions` and `lore logfile info` always write text
+  -P, --no-pager
+          Disable pagination
+      --offline
+          Force offline mode
+      --no-block
+          Fail at once with exit code 55 where opening the instance would wait for another command or process using it; retry later. Once the instance is open, the command runs as without it
+      --remote
+          Use remote data
+      --local
+          Use local data
+      --identity <IDENTITY>
+          Use given identity
+      --identity-token <token>
+          Use given authentication token instead of one from the secure store. Acts as the identity the token was issued to. Read from `LORE_IDENTITY_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --access-token <token>
+          Use given authorization token instead of exchanging one with the authentication service. Read from `LORE_ACCESS_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --max-connections <MAX_CONNECTIONS>
+          Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+      --file-count-limit <count>
+          Set maximum number of parallel files opened
+      --file-size-limit <size>
+          Set maximum total size in bytes of parallel files opened
+      --compress-limit <count>
+          Set maximum number of parallel compress operations
+      --search-limit <SEARCH_LIMIT>
+          Set maximum number of revisions to search when matching or finding revisions
+      --search-nearest
+          Set to search for nearest match when matching revisions
+      --no-gc
+          Prevent automatic incremental garbage collection for this command; it otherwise runs in the background on writes. `lore repository gc` always runs a full pass regardless
+      --no-background-flush
+          Leave the local stores' background index writes, eviction's included, until the command ends. In the Lore service, the background writes of every other command on the same store wait as well
+      --sync-data
+          Force sync data to storage media during flush
+      --fast-flush
+          Have the command's flushes write the local stores' index in place rather than replacing each of its files through a temporary file. Faster where creating files is slow, but if the process stops or a write fails while a file is being written, the store drops every entry that file held, including those of revisions and branches not yet pushed
+      --cache
+          Cache fragment payloads fetched from remote in the local store
+      --trust-remote
+          Trust the remote as part of this machine's infrastructure: data fetched from it is not hash verified. For machines where performance comes first, such as a build server streaming from a server in its own backend
+      --non-interactive
+          Disable interactive prompts (e.g., per-link commit messages)
+      --stats[=<level>]
+          Report what the operation cost: `--stats` for totals, `--stats=2` to add per-fragment detail [default: 0]
+      --event-interval <milliseconds>
+          How often to emit progress events, in milliseconds
+  -h, --help
+          Print help
+===== file hash
+Hash a local file
+
+Usage: lore file hash [OPTIONS] [paths]...
+
+Arguments:
+  [paths]...  Any number of paths or files to unstage
+
+Options:
+      --targets <file>
+          Path to a targets file. Relative entries are resolved from the directory containing the targets file
+      --repository <path>
+          Use given path as repository path
+      --log-level <level>
+          Set the logging level
+  -d, --debug
+          Enable debug output
+  -f, --force
+          Force the operation if possible
+      --dry-run
+          Dry run mode, only report what would have been changed and perform no changes, locally or on the remote
+  -j, --json
+          Write the command's events as JSON instead of formatted text: one object per line, with the event's name in `tagName` and its fields in `data`. Turns off pagination. `lore completions` and `lore logfile info` always write text
+  -P, --no-pager
+          Disable pagination
+      --offline
+          Force offline mode
+      --no-block
+          Fail at once with exit code 55 where opening the instance would wait for another command or process using it; retry later. Once the instance is open, the command runs as without it
+      --remote
+          Use remote data
+      --local
+          Use local data
+      --identity <IDENTITY>
+          Use given identity
+      --identity-token <token>
+          Use given authentication token instead of one from the secure store. Acts as the identity the token was issued to. Read from `LORE_IDENTITY_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --access-token <token>
+          Use given authorization token instead of exchanging one with the authentication service. Read from `LORE_ACCESS_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --max-connections <MAX_CONNECTIONS>
+          Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+      --file-count-limit <count>
+          Set maximum number of parallel files opened
+      --file-size-limit <size>
+          Set maximum total size in bytes of parallel files opened
+      --compress-limit <count>
+          Set maximum number of parallel compress operations
+      --search-limit <SEARCH_LIMIT>
+          Set maximum number of revisions to search when matching or finding revisions
+      --search-nearest
+          Set to search for nearest match when matching revisions
+      --no-gc
+          Prevent automatic incremental garbage collection for this command; it otherwise runs in the background on writes. `lore repository gc` always runs a full pass regardless
+      --no-background-flush
+          Leave the local stores' background index writes, eviction's included, until the command ends. In the Lore service, the background writes of every other command on the same store wait as well
+      --sync-data
+          Force sync data to storage media during flush
+      --fast-flush
+          Have the command's flushes write the local stores' index in place rather than replacing each of its files through a temporary file. Faster where creating files is slow, but if the process stops or a write fails while a file is being written, the store drops every entry that file held, including those of revisions and branches not yet pushed
+      --cache
+          Cache fragment payloads fetched from remote in the local store
+      --trust-remote
+          Trust the remote as part of this machine's infrastructure: data fetched from it is not hash verified. For machines where performance comes first, such as a build server streaming from a server in its own backend
+      --non-interactive
+          Disable interactive prompts (e.g., per-link commit messages)
+      --stats[=<level>]
+          Report what the operation cost: `--stats` for totals, `--stats=2` to add per-fragment detail [default: 0]
+      --event-interval <milliseconds>
+          How often to emit progress events, in milliseconds
+  -h, --help
+          Print help
+===== file info
+Get info about the given file or directory
+
+Usage: lore file info [OPTIONS] <paths|--targets <file>>
+
+Arguments:
+  [paths]...  Any number of paths or files
+
+Options:
+      --targets <file>
+          Path to a targets file containing all the paths to all files. Relative entries are resolved from the directory containing the targets file
+      --revision <revision>
+          Revision to get info from
+      --local
+          If given, calculate the local file system size and hash based on the current local filter
+      --filtered
+          If given, calculate the repository size based on the current local filter
+      --repository <path>
+          Use given path as repository path
+      --log-level <level>
+          Set the logging level
+  -d, --debug
+          Enable debug output
+  -f, --force
+          Force the operation if possible
+      --dry-run
+          Dry run mode, only report what would have been changed and perform no changes, locally or on the remote
+  -j, --json
+          Write the command's events as JSON instead of formatted text: one object per line, with the event's name in `tagName` and its fields in `data`. Turns off pagination. `lore completions` and `lore logfile info` always write text
+  -P, --no-pager
+          Disable pagination
+      --offline
+          Force offline mode
+      --no-block
+          Fail at once with exit code 55 where opening the instance would wait for another command or process using it; retry later. Once the instance is open, the command runs as without it
+      --remote
+          Use remote data
+      --identity <IDENTITY>
+          Use given identity
+      --identity-token <token>
+          Use given authentication token instead of one from the secure store. Acts as the identity the token was issued to. Read from `LORE_IDENTITY_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --access-token <token>
+          Use given authorization token instead of exchanging one with the authentication service. Read from `LORE_ACCESS_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --max-connections <MAX_CONNECTIONS>
+          Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+      --file-count-limit <count>
+          Set maximum number of parallel files opened
+      --file-size-limit <size>
+          Set maximum total size in bytes of parallel files opened
+      --compress-limit <count>
+          Set maximum number of parallel compress operations
+      --search-limit <SEARCH_LIMIT>
+          Set maximum number of revisions to search when matching or finding revisions
+      --search-nearest
+          Set to search for nearest match when matching revisions
+      --no-gc
+          Prevent automatic incremental garbage collection for this command; it otherwise runs in the background on writes. `lore repository gc` always runs a full pass regardless
+      --no-background-flush
+          Leave the local stores' background index writes, eviction's included, until the command ends. In the Lore service, the background writes of every other command on the same store wait as well
+      --sync-data
+          Force sync data to storage media during flush
+      --fast-flush
+          Have the command's flushes write the local stores' index in place rather than replacing each of its files through a temporary file. Faster where creating files is slow, but if the process stops or a write fails while a file is being written, the store drops every entry that file held, including those of revisions and branches not yet pushed
+      --cache
+          Cache fragment payloads fetched from remote in the local store
+      --trust-remote
+          Trust the remote as part of this machine's infrastructure: data fetched from it is not hash verified. For machines where performance comes first, such as a build server streaming from a server in its own backend
+      --non-interactive
+          Disable interactive prompts (e.g., per-link commit messages)
+      --stats[=<level>]
+          Report what the operation cost: `--stats` for totals, `--stats=2` to add per-fragment detail [default: 0]
+      --event-interval <milliseconds>
+          How often to emit progress events, in milliseconds
+  -h, --help
+          Print help
+===== revision
+Revision commands
+
+Usage: lore revision [OPTIONS] <COMMAND>
+
+Commands:
+  history      List revisions of a repository
+  info         Get info about a revision
+  commit       Commit the staged state
+  amend        Amend the latest commit's message
+  sync         Synchronize to a given state of a repository [alias: synchronize]
+  bisect       Binary search for a change introduced between start (exclusive) and end (inclusive.)
+  diff         Diff two revisions
+  find         Find revision
+  restore      Restore current revision as latest revision
+  cherry-pick  Cherry-pick a revision onto the currently synced revision
+  revert       Revert a revision from the currently synced revision
+  metadata     Manage metadata of a given revision
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+      --repository <path>
+          Use given path as repository path
+      --log-level <level>
+          Set the logging level
+  -d, --debug
+          Enable debug output
+  -f, --force
+          Force the operation if possible
+      --dry-run
+          Dry run mode, only report what would have been changed and perform no changes, locally or on the remote
+  -j, --json
+          Write the command's events as JSON instead of formatted text: one object per line, with the event's name in `tagName` and its fields in `data`. Turns off pagination. `lore completions` and `lore logfile info` always write text
+  -P, --no-pager
+          Disable pagination
+      --offline
+          Force offline mode
+      --no-block
+          Fail at once with exit code 55 where opening the instance would wait for another command or process using it; retry later. Once the instance is open, the command runs as without it
+      --remote
+          Use remote data
+      --local
+          Use local data
+      --identity <IDENTITY>
+          Use given identity
+      --identity-token <token>
+          Use given authentication token instead of one from the secure store. Acts as the identity the token was issued to. Read from `LORE_IDENTITY_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --access-token <token>
+          Use given authorization token instead of exchanging one with the authentication service. Read from `LORE_ACCESS_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --max-connections <MAX_CONNECTIONS>
+          Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+      --file-count-limit <count>
+          Set maximum number of parallel files opened
+      --file-size-limit <size>
+          Set maximum total size in bytes of parallel files opened
+      --compress-limit <count>
+          Set maximum number of parallel compress operations
+      --search-limit <SEARCH_LIMIT>
+          Set maximum number of revisions to search when matching or finding revisions
+      --search-nearest
+          Set to search for nearest match when matching revisions
+      --no-gc
+          Prevent automatic incremental garbage collection for this command; it otherwise runs in the background on writes. `lore repository gc` always runs a full pass regardless
+      --no-background-flush
+          Leave the local stores' background index writes, eviction's included, until the command ends. In the Lore service, the background writes of every other command on the same store wait as well
+      --sync-data
+          Force sync data to storage media during flush
+      --fast-flush
+          Have the command's flushes write the local stores' index in place rather than replacing each of its files through a temporary file. Faster where creating files is slow, but if the process stops or a write fails while a file is being written, the store drops every entry that file held, including those of revisions and branches not yet pushed
+      --cache
+          Cache fragment payloads fetched from remote in the local store
+      --trust-remote
+          Trust the remote as part of this machine's infrastructure: data fetched from it is not hash verified. For machines where performance comes first, such as a build server streaming from a server in its own backend
+      --non-interactive
+          Disable interactive prompts (e.g., per-link commit messages)
+      --stats[=<level>]
+          Report what the operation cost: `--stats` for totals, `--stats=2` to add per-fragment detail [default: 0]
+      --event-interval <milliseconds>
+          How often to emit progress events, in milliseconds
+  -h, --help
+          Print help
+===== revision find
+Find revision
+
+Usage: lore revision find [OPTIONS] <COMMAND>
+
+Commands:
+  metadata  Find revision by metadata
+  number    Find revision by number
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+      --repository <path>
+          Use given path as repository path
+      --log-level <level>
+          Set the logging level
+  -d, --debug
+          Enable debug output
+  -f, --force
+          Force the operation if possible
+      --dry-run
+          Dry run mode, only report what would have been changed and perform no changes, locally or on the remote
+  -j, --json
+          Write the command's events as JSON instead of formatted text: one object per line, with the event's name in `tagName` and its fields in `data`. Turns off pagination. `lore completions` and `lore logfile info` always write text
+  -P, --no-pager
+          Disable pagination
+      --offline
+          Force offline mode
+      --no-block
+          Fail at once with exit code 55 where opening the instance would wait for another command or process using it; retry later. Once the instance is open, the command runs as without it
+      --remote
+          Use remote data
+      --local
+          Use local data
+      --identity <IDENTITY>
+          Use given identity
+      --identity-token <token>
+          Use given authentication token instead of one from the secure store. Acts as the identity the token was issued to. Read from `LORE_IDENTITY_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --access-token <token>
+          Use given authorization token instead of exchanging one with the authentication service. Read from `LORE_ACCESS_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --max-connections <MAX_CONNECTIONS>
+          Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+      --file-count-limit <count>
+          Set maximum number of parallel files opened
+      --file-size-limit <size>
+          Set maximum total size in bytes of parallel files opened
+      --compress-limit <count>
+          Set maximum number of parallel compress operations
+      --search-limit <SEARCH_LIMIT>
+          Set maximum number of revisions to search when matching or finding revisions
+      --search-nearest
+          Set to search for nearest match when matching revisions
+      --no-gc
+          Prevent automatic incremental garbage collection for this command; it otherwise runs in the background on writes. `lore repository gc` always runs a full pass regardless
+      --no-background-flush
+          Leave the local stores' background index writes, eviction's included, until the command ends. In the Lore service, the background writes of every other command on the same store wait as well
+      --sync-data
+          Force sync data to storage media during flush
+      --fast-flush
+          Have the command's flushes write the local stores' index in place rather than replacing each of its files through a temporary file. Faster where creating files is slow, but if the process stops or a write fails while a file is being written, the store drops every entry that file held, including those of revisions and branches not yet pushed
+      --cache
+          Cache fragment payloads fetched from remote in the local store
+      --trust-remote
+          Trust the remote as part of this machine's infrastructure: data fetched from it is not hash verified. For machines where performance comes first, such as a build server streaming from a server in its own backend
+      --non-interactive
+          Disable interactive prompts (e.g., per-link commit messages)
+      --stats[=<level>]
+          Report what the operation cost: `--stats` for totals, `--stats=2` to add per-fragment detail [default: 0]
+      --event-interval <milliseconds>
+          How often to emit progress events, in milliseconds
+  -h, --help
+          Print help
+===== revision info
+Get info about a revision
+
+Usage: lore revision info [OPTIONS] [revision]
+
+Arguments:
+  [revision]  Revision to get info for
+
+Options:
+      --delta
+          Show delta information
+      --metadata
+          Show file metadata information
+      --repository-id <id>
+          Read the revision in the repository with this ID, through this instance. In another repository, a revision that names no branch, or no revision, is taken on its default branch
+      --repository <path>
+          Use given path as repository path
+      --log-level <level>
+          Set the logging level
+  -d, --debug
+          Enable debug output
+  -f, --force
+          Force the operation if possible
+      --dry-run
+          Dry run mode, only report what would have been changed and perform no changes, locally or on the remote
+  -j, --json
+          Write the command's events as JSON instead of formatted text: one object per line, with the event's name in `tagName` and its fields in `data`. Turns off pagination. `lore completions` and `lore logfile info` always write text
+  -P, --no-pager
+          Disable pagination
+      --offline
+          Force offline mode
+      --no-block
+          Fail at once with exit code 55 where opening the instance would wait for another command or process using it; retry later. Once the instance is open, the command runs as without it
+      --remote
+          Use remote data
+      --local
+          Use local data
+      --identity <IDENTITY>
+          Use given identity
+      --identity-token <token>
+          Use given authentication token instead of one from the secure store. Acts as the identity the token was issued to. Read from `LORE_IDENTITY_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --access-token <token>
+          Use given authorization token instead of exchanging one with the authentication service. Read from `LORE_ACCESS_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --max-connections <MAX_CONNECTIONS>
+          Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+      --file-count-limit <count>
+          Set maximum number of parallel files opened
+      --file-size-limit <size>
+          Set maximum total size in bytes of parallel files opened
+      --compress-limit <count>
+          Set maximum number of parallel compress operations
+      --search-limit <SEARCH_LIMIT>
+          Set maximum number of revisions to search when matching or finding revisions
+      --search-nearest
+          Set to search for nearest match when matching revisions
+      --no-gc
+          Prevent automatic incremental garbage collection for this command; it otherwise runs in the background on writes. `lore repository gc` always runs a full pass regardless
+      --no-background-flush
+          Leave the local stores' background index writes, eviction's included, until the command ends. In the Lore service, the background writes of every other command on the same store wait as well
+      --sync-data
+          Force sync data to storage media during flush
+      --fast-flush
+          Have the command's flushes write the local stores' index in place rather than replacing each of its files through a temporary file. Faster where creating files is slow, but if the process stops or a write fails while a file is being written, the store drops every entry that file held, including those of revisions and branches not yet pushed
+      --cache
+          Cache fragment payloads fetched from remote in the local store
+      --trust-remote
+          Trust the remote as part of this machine's infrastructure: data fetched from it is not hash verified. For machines where performance comes first, such as a build server streaming from a server in its own backend
+      --non-interactive
+          Disable interactive prompts (e.g., per-link commit messages)
+      --stats[=<level>]
+          Report what the operation cost: `--stats` for totals, `--stats=2` to add per-fragment detail [default: 0]
+      --event-interval <milliseconds>
+          How often to emit progress events, in milliseconds
+  -h, --help
+          Print help
+===== clone
+Clone a remote repository into the given path
+
+Cloning needs the remote, so `--offline` does not keep it from connecting: it prepares the new instance for working offline instead. With it, as with `--cache`, cloning into an instance that writes its files caches every file metadata block of the cloned revision, which staging and committing write to, so both work without the remote, and fails if it cannot. A bare or virtual instance writes no files and reads them from the remote when a command needs them.
+
+Usage: lore clone [OPTIONS] <url> [path]
+
+Arguments:
+  <url>
+          URL of repository
+
+  [path]
+          Path to clone into
+
+Options:
+      --view <view>
+          Optional client side view filter file
+
+      --revision <revision>
+          Optional revision to sync
+
+      --branch <branch>
+          Optional branch to sync (shorthand for a full revision specifier)
+
+      --bare
+          Clone without files, only fetch latest revision tree. Don't commit after merging, reverting or cherry-picking in such an instance: the commit can delete a directory the instance never had on disk, with everything in it
+
+      --direct-file-write
+          On Windows, write files past the file cache. A clone writes every file directly, with no temporary file, with or without this option. Applies to this clone only: the new instance's `[file] direct_write` setting is left as it is, and later commands follow that setting
+
+      --vfs <VFS>
+          Virtual File System type. When not 'none', creates a VFS as the repository directory, over a shared store as if --use-shared-store were given
+
+          Possible values:
+          - none:    No virtual file system; files are materialized directly on disk
+          - default: Use whichever VFS system is preferred based on the user's system
+          - swfs:    Use Epic's Split Write File System as the Virtual File System. An SWFS instance keeps its content in the shared store of its remote. Creating the instance makes that store if it doesn't exist
+          - fuse:    A writable virtual instance: a Linux FUSE mount served by the Lore service
+          
+          [default: none]
+
+      --layer <repository>
+          Layer to add
+
+      --layer-metadata <key>
+          Metadata key to link layer revisions with
+
+      --prefetch <file>
+          Access recording whose paths a virtual instance warms in the background (one path per line, directories ending with `/`)
+
+      --use-shared-store
+          Use the shared store rather than create a local immutable store. A VFS always does
+
+      --shared-store-path <SHARED_STORE_PATH>
+          Use this path rather than the system default as the shared store location
+
+      --no-tracking
+          Clone without local repository tracking (memory-only stores)
+
+      --root-file <path>
+          Root files for dependency-based selective cloning (only clone these files and their dependencies). A root file inside a link is skipped. Don't commit after merging, reverting or cherry-picking in such an instance: the commit can delete a directory the instance never had on disk, with everything in it
+
+      --dependency-tag <tag>
+          Tags to filter dependencies by during dependency-based cloning
+
+      --dependency-recursive
+          Follow transitive dependencies recursively during dependency-based cloning
+
+      --dependency-depth-limit <depth>
+          Maximum dependency traversal depth (0 means unlimited)
+          
+          [default: 0]
+
+      --max-capacity <fragments>
+          Fragments the new instance's store holds before eviction removes some, defaults to 2000000. The periodic eviction pass treats a value below 1048576 as 1048576. Ignored over a shared store and with --no-tracking
+
+      --max-size <bytes>
+          Bytes the new instance's store holds before compaction reclaims space, defaults to 10 GiB. Ignored over a shared store and with --no-tracking
+
+      --repository <path>
+          Use given path as repository path
+===== sync
+Synchronize to a repository state
+
+Usage: lore sync [OPTIONS] [revision]
+
+Arguments:
+  [revision]  Revision to synchronize to: a whole hash signature, `[branch]@<number>`, `[branch]@LATEST`, or `<branch>@<hash>`. The `@` is optional, a target given without it applying to the branch you are on. A revision identifies the branch it was created on, and syncing moves onto that branch. A branch point can also identify the child branch by naming that child branch
+
+Options:
+      --forward-changes
+          Keep local changes: where the revision changes, deletes or moves a file that is modified, added or deleted locally, leave the local file as it is and apply the rest of the revision. Without it such a sync is refused. Cannot be combined with `--force`, which overwrites local changes
+      --reset
+          Reset any local modified files to match the incoming revision
+      --root-file <path>
+          Root files for dependency-based selective sync (only sync changes for these files and their dependencies, and the whole folder that replaces a link they lie in). A root file inside a link is skipped. Don't commit after merging, reverting or cherry-picking in such an instance: the commit can delete a directory the instance never had on disk, with everything in it
+      --dependency-tag <tag>
+          Tags to filter dependencies by during dependency-based sync
+      --dependency-recursive
+          Follow transitive dependencies recursively during dependency-based sync
+      --dependency-depth-limit <depth>
+          Maximum dependency traversal depth (0 means unlimited) [default: 0]
+      --view <file>
+          View filter file to leave the working files materialized under, changing which subset of the repository is on disk. Without it the instance keeps the view it holds
+      --repository <path>
+          Use given path as repository path
+      --log-level <level>
+          Set the logging level
+  -d, --debug
+          Enable debug output
+  -f, --force
+          Force the operation if possible
+      --dry-run
+          Dry run mode, only report what would have been changed and perform no changes, locally or on the remote
+  -j, --json
+          Write the command's events as JSON instead of formatted text: one object per line, with the event's name in `tagName` and its fields in `data`. Turns off pagination. `lore completions` and `lore logfile info` always write text
+  -P, --no-pager
+          Disable pagination
+      --offline
+          Force offline mode
+      --no-block
+          Fail at once with exit code 55 where opening the instance would wait for another command or process using it; retry later. Once the instance is open, the command runs as without it
+      --remote
+          Use remote data
+      --local
+          Use local data
+      --identity <IDENTITY>
+          Use given identity
+      --identity-token <token>
+          Use given authentication token instead of one from the secure store. Acts as the identity the token was issued to. Read from `LORE_IDENTITY_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --access-token <token>
+          Use given authorization token instead of exchanging one with the authentication service. Read from `LORE_ACCESS_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --max-connections <MAX_CONNECTIONS>
+          Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+      --file-count-limit <count>
+          Set maximum number of parallel files opened
+      --file-size-limit <size>
+          Set maximum total size in bytes of parallel files opened
+      --compress-limit <count>
+          Set maximum number of parallel compress operations
+      --search-limit <SEARCH_LIMIT>
+          Set maximum number of revisions to search when matching or finding revisions
+      --search-nearest
+          Set to search for nearest match when matching revisions
+      --no-gc
+          Prevent automatic incremental garbage collection for this command; it otherwise runs in the background on writes. `lore repository gc` always runs a full pass regardless
+      --no-background-flush
+          Leave the local stores' background index writes, eviction's included, until the command ends. In the Lore service, the background writes of every other command on the same store wait as well
+      --sync-data
+          Force sync data to storage media during flush
+      --fast-flush
+          Have the command's flushes write the local stores' index in place rather than replacing each of its files through a temporary file. Faster where creating files is slow, but if the process stops or a write fails while a file is being written, the store drops every entry that file held, including those of revisions and branches not yet pushed
+      --cache
+          Cache fragment payloads fetched from remote in the local store
+      --trust-remote
+          Trust the remote as part of this machine's infrastructure: data fetched from it is not hash verified. For machines where performance comes first, such as a build server streaming from a server in its own backend
+      --non-interactive
+          Disable interactive prompts (e.g., per-link commit messages)
+      --stats[=<level>]
+          Report what the operation cost: `--stats` for totals, `--stats=2` to add per-fragment detail [default: 0]
+      --event-interval <milliseconds>
+          How often to emit progress events, in milliseconds
+===== push
+Push commits to remote
+
+Usage: lore push [OPTIONS] [branch]
+
+Arguments:
+  [branch]  Optional name or identifier of the branch, push current branch if not specified
+
+Options:
+      --fast-forward-merge
+          Allow the server to fast-forward merge if the target branch head has moved
+      --repository <path>
+          Use given path as repository path
+      --log-level <level>
+          Set the logging level
+  -d, --debug
+          Enable debug output
+  -f, --force
+          Force the operation if possible
+      --dry-run
+          Dry run mode, only report what would have been changed and perform no changes, locally or on the remote
+  -j, --json
+          Write the command's events as JSON instead of formatted text: one object per line, with the event's name in `tagName` and its fields in `data`. Turns off pagination. `lore completions` and `lore logfile info` always write text
+  -P, --no-pager
+          Disable pagination
+      --offline
+          Force offline mode
+      --no-block
+          Fail at once with exit code 55 where opening the instance would wait for another command or process using it; retry later. Once the instance is open, the command runs as without it
+      --remote
+          Use remote data
+      --local
+          Use local data
+      --identity <IDENTITY>
+          Use given identity
+      --identity-token <token>
+          Use given authentication token instead of one from the secure store. Acts as the identity the token was issued to. Read from `LORE_IDENTITY_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --access-token <token>
+          Use given authorization token instead of exchanging one with the authentication service. Read from `LORE_ACCESS_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --max-connections <MAX_CONNECTIONS>
+          Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+      --file-count-limit <count>
+          Set maximum number of parallel files opened
+      --file-size-limit <size>
+          Set maximum total size in bytes of parallel files opened
+      --compress-limit <count>
+          Set maximum number of parallel compress operations
+      --search-limit <SEARCH_LIMIT>
+          Set maximum number of revisions to search when matching or finding revisions
+      --search-nearest
+          Set to search for nearest match when matching revisions
+      --no-gc
+          Prevent automatic incremental garbage collection for this command; it otherwise runs in the background on writes. `lore repository gc` always runs a full pass regardless
+      --no-background-flush
+          Leave the local stores' background index writes, eviction's included, until the command ends. In the Lore service, the background writes of every other command on the same store wait as well
+      --sync-data
+          Force sync data to storage media during flush
+      --fast-flush
+          Have the command's flushes write the local stores' index in place rather than replacing each of its files through a temporary file. Faster where creating files is slow, but if the process stops or a write fails while a file is being written, the store drops every entry that file held, including those of revisions and branches not yet pushed
+      --cache
+          Cache fragment payloads fetched from remote in the local store
+      --trust-remote
+          Trust the remote as part of this machine's infrastructure: data fetched from it is not hash verified. For machines where performance comes first, such as a build server streaming from a server in its own backend
+      --non-interactive
+          Disable interactive prompts (e.g., per-link commit messages)
+      --stats[=<level>]
+          Report what the operation cost: `--stats` for totals, `--stats=2` to add per-fragment detail [default: 0]
+      --event-interval <milliseconds>
+          How often to emit progress events, in milliseconds
+  -h, --help
+          Print help
+===== lock
+Lock file
+
+Usage: lore lock [OPTIONS] <COMMAND>
+
+Commands:
+  acquire  Acquire lock on file(s)
+  status   Get lock status on file(s)
+  query    Query the lock status given a branch, owner or path
+  release  Release lock on file(s)
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --repository <path>
+          Use given path as repository path
+      --log-level <level>
+          Set the logging level
+  -d, --debug
+          Enable debug output
+  -f, --force
+          Force the operation if possible
+      --dry-run
+          Dry run mode, only report what would have been changed and perform no changes, locally or on the remote
+  -j, --json
+          Write the command's events as JSON instead of formatted text: one object per line, with the event's name in `tagName` and its fields in `data`. Turns off pagination. `lore completions` and `lore logfile info` always write text
+  -P, --no-pager
+          Disable pagination
+      --offline
+          Force offline mode
+      --no-block
+          Fail at once with exit code 55 where opening the instance would wait for another command or process using it; retry later. Once the instance is open, the command runs as without it
+      --remote
+          Use remote data
+      --local
+          Use local data
+      --identity <IDENTITY>
+          Use given identity
+      --identity-token <token>
+          Use given authentication token instead of one from the secure store. Acts as the identity the token was issued to. Read from `LORE_IDENTITY_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --access-token <token>
+          Use given authorization token instead of exchanging one with the authentication service. Read from `LORE_ACCESS_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --max-connections <MAX_CONNECTIONS>
+          Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+      --file-count-limit <count>
+          Set maximum number of parallel files opened
+      --file-size-limit <size>
+          Set maximum total size in bytes of parallel files opened
+      --compress-limit <count>
+          Set maximum number of parallel compress operations
+      --search-limit <SEARCH_LIMIT>
+          Set maximum number of revisions to search when matching or finding revisions
+      --search-nearest
+          Set to search for nearest match when matching revisions
+      --no-gc
+          Prevent automatic incremental garbage collection for this command; it otherwise runs in the background on writes. `lore repository gc` always runs a full pass regardless
+      --no-background-flush
+          Leave the local stores' background index writes, eviction's included, until the command ends. In the Lore service, the background writes of every other command on the same store wait as well
+      --sync-data
+          Force sync data to storage media during flush
+      --fast-flush
+          Have the command's flushes write the local stores' index in place rather than replacing each of its files through a temporary file. Faster where creating files is slow, but if the process stops or a write fails while a file is being written, the store drops every entry that file held, including those of revisions and branches not yet pushed
+      --cache
+          Cache fragment payloads fetched from remote in the local store
+      --trust-remote
+          Trust the remote as part of this machine's infrastructure: data fetched from it is not hash verified. For machines where performance comes first, such as a build server streaming from a server in its own backend
+      --non-interactive
+          Disable interactive prompts (e.g., per-link commit messages)
+      --stats[=<level>]
+          Report what the operation cost: `--stats` for totals, `--stats=2` to add per-fragment detail [default: 0]
+      --event-interval <milliseconds>
+          How often to emit progress events, in milliseconds
+  -h, --help
+          Print help
+===== service
+Manage the repository in a service process
+
+Usage: lore service [OPTIONS] <COMMAND>
+
+Commands:
+  run                     Run this process as the service
+  start                   Start the service, unless one is already running
+  stop                    Stop the running service
+  status                  Report whether the service is running, what it is doing, and where the external directories are
+  set-executable          Set which executable is started as the service
+  set-use-automatically   Set whether commands are carried out by the service
+  set-external-directory  Move every virtual instance's external directory to a new external root
+  help                    Print this message or the help of the given subcommand(s)
+
+Options:
+      --repository <path>
+          Use given path as repository path
+      --log-level <level>
+          Set the logging level
+  -d, --debug
+          Enable debug output
+  -f, --force
+          Force the operation if possible
+      --dry-run
+          Dry run mode, only report what would have been changed and perform no changes, locally or on the remote
+  -j, --json
+          Write the command's events as JSON instead of formatted text: one object per line, with the event's name in `tagName` and its fields in `data`. Turns off pagination. `lore completions` and `lore logfile info` always write text
+  -P, --no-pager
+          Disable pagination
+      --offline
+          Force offline mode
+      --no-block
+          Fail at once with exit code 55 where opening the instance would wait for another command or process using it; retry later. Once the instance is open, the command runs as without it
+      --remote
+          Use remote data
+      --local
+          Use local data
+      --identity <IDENTITY>
+          Use given identity
+      --identity-token <token>
+          Use given authentication token instead of one from the secure store. Acts as the identity the token was issued to. Read from `LORE_IDENTITY_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --access-token <token>
+          Use given authorization token instead of exchanging one with the authentication service. Read from `LORE_ACCESS_TOKEN` when omitted. Unsafe: a value given here is visible to other users in the process table and is kept in the shell history
+      --max-connections <MAX_CONNECTIONS>
+          Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+      --file-count-limit <count>
+          Set maximum number of parallel files opened
+      --file-size-limit <size>
+          Set maximum total size in bytes of parallel files opened
+      --compress-limit <count>
+          Set maximum number of parallel compress operations
+      --search-limit <SEARCH_LIMIT>
+          Set maximum number of revisions to search when matching or finding revisions
+      --search-nearest
+          Set to search for nearest match when matching revisions
+      --no-gc
+          Prevent automatic incremental garbage collection for this command; it otherwise runs in the background on writes. `lore repository gc` always runs a full pass regardless
+      --no-background-flush
+          Leave the local stores' background index writes, eviction's included, until the command ends. In the Lore service, the background writes of every other command on the same store wait as well
+      --sync-data
+          Force sync data to storage media during flush
+      --fast-flush
+          Have the command's flushes write the local stores' index in place rather than replacing each of its files through a temporary file. Faster where creating files is slow, but if the process stops or a write fails while a file is being written, the store drops every entry that file held, including those of revisions and branches not yet pushed
+      --cache
+          Cache fragment payloads fetched from remote in the local store
+      --trust-remote
+          Trust the remote as part of this machine's infrastructure: data fetched from it is not hash verified. For machines where performance comes first, such as a build server streaming from a server in its own backend
+      --non-interactive
+          Disable interactive prompts (e.g., per-link commit messages)
+      --stats[=<level>]
+          Report what the operation cost: `--stats` for totals, `--stats=2` to add per-fragment detail [default: 0]
+      --event-interval <milliseconds>
+          How often to emit progress events, in milliseconds
+  -h, --help
+          Print help

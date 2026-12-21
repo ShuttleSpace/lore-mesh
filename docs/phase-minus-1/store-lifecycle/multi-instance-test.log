@@ -1,0 +1,16 @@
+SHARED_STORE_TWO_INSTANCES stage_isolation=PASS (c1 only one.txt, c2 only two.txt)
+worktree_isolation_before_sync=PASS (c1 has no two.txt, c2 has two.txt)
+parallel_local_commit_same_parent=PASS (c2 committed revision 2 beside c1 revision 2; shared store CAS is enforced at push)
+concurrent_ref_update_cas=PASS (stale shared-store instance push refused:   at lore-revision/src/branch/push.rs:2904 - Branch has diverged, sync to merge remote changes)
+multi_instance_visibility_after_sync=PASS
+content_read_revision1=PASS
+branch_create_switch_push_clone=PASS
+close_restart_local_reopen=PASS (offline status/history/verify after server stop)
+server_store_restart_persistence=PASS
+remote_cas_race=PASS (exactly one of two concurrent pushes won; other refused)
+race_remote_history:
+4 race B
+3 instance three commit
+2 instance one commit
+1 base commit
+crash_recovery=PASS (SIGKILL mid-commit; reopen/status/verify/retry/commit/read-back all passed)

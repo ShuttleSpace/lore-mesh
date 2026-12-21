@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0",
+  "id": "P0-07",
+  "title": "SQLite Schema、迁移、Intent Journal 与恢复",
+  "phase": "Phase 0",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "HIGH",
+  "owner_role": "Persistence Engineer",
+  "depends_on": [
+    "P0-04",
+    "P0-05"
+  ],
+  "parallel_group": null,
+  "objective": "实现 Lo 控制状态 SQLite Schema、迁移框架、Intent/Operation Journal、事件日志、备份与恢复。",
+  "scope": [
+    "建立 schema version 和单 Schema Writer。",
+    "实现备份→事务迁移→验证→前向恢复。",
+    "实现 OperationId + RequestHash 幂等记录和 crash reconciliation。",
+    "实现 append-only Event Log 与 snapshot。",
+    "定义 Lore+SQLite 逻辑一致性备份 Manifest。"
+  ],
+  "allowed_paths": [
+    "crates/lo-state-store/**",
+    "tests/state-store/**",
+    "docs/persistence/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "ENG-007"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "迁移前备份并校验恢复。",
+    "崩溃恢复不重复执行发布副作用。",
+    "相同 Operation ID 不同 Request Hash 被拒绝。",
+    "控制状态可恢复，工作区索引可重建。"
+  ],
+  "verification": [
+    "`cargo test -p lo-state-store`",
+    "migration upgrade/recovery integration tests",
+    "idempotency crash tests"
+  ],
+  "expected_evidence": [
+    "schema-v1.sql",
+    "migration-manifest.json",
+    "sqlite-recovery-test.log",
+    "idempotency-test.log"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "把 Lore VCS 内容复制进 SQLite",
+    "多进程并发 schema writer",
+    "不可验证地回滚已对外发布的 Lore 引用"
+  ]
+}

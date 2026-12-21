@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""P1-04: validate CLI JSON/JSONL envelopes against JSON Schema and exit codes."""
+import json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+LO = ROOT / "target/debug/lo"
+ENVELOPE = ROOT / "contracts/json-schema/errors/cli-envelope.schema.json"
+DATA = ROOT / "contracts/json-schema/cli/cli-data.schema.json"
+EXIT_CODES = ROOT / "contracts/json-schema/errors/exit-codes.json"
+OUT = ROOT / "docs/phase-1/evidence/P1-04/json-schema-report.json"
+checks, validations = [], []
+
+def check(cond, msg):
+    checks.append((bool(cond), msg))
+    print(("PASS " if cond else "FAIL ") + msg)
+    if not cond:
+        raise AssertionError(msg)
+
+class SchemaError(Exception):
+    pass
+
+class Validator:
+    def __init__(self, schema_path):
+        self.base = Path(schema_path).parent
+        self.schema = json.loads(Path(schema_path).read_text())
+
+    def resolve(self, ref):
+        if ref.startswith("#/"):
+            node = self.schema
+            for part in ref[2:].split("/"):
+                node = node[part.replace("~1", "/").replace("~0", "~")]
+            return node, self.base, self.schema
+        file_part, _, frag = ref.partition("#")
+        target = (self.base / file_part).resolve()
+        raw = json.loads(target.read_text())
+        node = raw
+        if frag:
+            for part in frag.strip("/").split("/"):
+                node = node[part]
+        return node, target.parent, raw
+
+    def validate(self, inst, schema=None, path="$", base=None):
+        if schema is None:
+            schema = self.schema
+        if base is None:
+            base = self.base
+        if isinstance(schema, bool):
+            if not schema:
+                raise SchemaError(f"{path}: schema false")
+            return
+        if "$ref" in schema:
+            node, nbase, root = self.resolve(schema["$ref"])
+            saved = (self.schema, self.base)
+            self.schema, self.base = root, nbase
+            try:
+                self.validate(inst, node, path)
+            finally:
+                self.schema, self.base = saved
+            return
+        if "oneOf" in schema:
+            ok = 0
+            for branch in schema["oneOf"]:
+                try:
+                    self.validate(inst, branch, path)
+                    ok += 1
+                except SchemaError:
+                    pass
+            if ok != 1:
+                raise SchemaError(f"{path}: oneOf matched {ok} branches")
+        if "const" in schema and inst != schema["const"]:
+            raise SchemaError(f"{path}: expected const {schema['const']!r}, got {inst!r}")
+        if "enum" in schema and inst not in schema["enum"]:
+            raise SchemaError(f"{path}: {inst!r} not in enum")
+        t = schema.get("type")
+        if t is not None:
+            allowed = t if isinstance(t, list) else [t]
+            def is_type(v, name):
+                return {
+                    "object": isinstance(v, dict),
+                    "array": isinstance(v, list),
+                    "string": isinstance(v, str),
+                    "integer": isinstance(v, int) and not isinstance(v, bool),
+                    "number": isinstance(v, (int, float)) and not isinstance(v, bool),
+                    "boolean": isinstance(v, bool),
+                    "null": v is None,
+                }[name]
+            if not any(is_type(inst, n) for n in allowed):
+                raise SchemaError(f"{path}: type {type(inst).__name__} not in {allowed}")
+        if isinstance(inst, dict):
+            for req in schema.get("required", []):
+                if req not in inst:
+                    raise SchemaError(f"{path}: missing required {req}")
+            props = schema.get("properties", {})
+            if schema.get("additionalProperties") is False:
+                extra = set(inst) - set(props)
+                if extra:
+                    raise SchemaError(f"{path}: unexpected properties {sorted(extra)}")
+            for k, v in inst.items():
+                if k in props:
+                    self.validate(v, props[k], f"{path}.{k}")
+        if isinstance(inst, list) and "items" in schema:
+            for i, item in enumerate(inst):
+                self.validate(item, schema["items"], f"{path}[{i}]")
+        if isinstance(inst, str) and "minLength" in schema and len(inst) < schema["minLength"]:
+            raise SchemaError(f"{path}: shorter than {schema['minLength']}")
+        if isinstance(inst, (int, float)) and not isinstance(inst, bool):
+            if "minimum" in schema and inst < schema["minimum"]:
+                raise SchemaError(f"{path}: below minimum {schema['minimum']}")
+            if "maximum" in schema and inst > schema["maximum"]:
+                raise SchemaError(f"{path}: above maximum {schema['maximum']}")
+
+env_validator = Validator(ENVELOPE)
+data_validator = Validator(DATA)
+codes = json.loads(EXIT_CODES.read_text())
+
+def run(args, expect=None, env=None, timeout=20, stdin=subprocess.DEVNULL):
+    e = os.environ.copy()
+    if env:
+        e.update(env)
+    p = subprocess.run([str(LO)] + args, env=e, stdin=stdin, text=True, capture_output=True, timeout=timeout)
+    if expect is not None:
+        check(p.returncode == expect, f"exit {p.returncode} == {expect}: lo {' '.join(args)}")
+    return p
+
+def parse_envelope(p, stream="stdout"):
+    text = getattr(p, stream).strip()
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    check(len(lines) == 1, f"{stream} has exactly one JSON/JSONL envelope line for: {p.args[3:] if len(p.args) > 3 else p.args}")
+    obj = json.loads(lines[0])
+    env_validator.validate(obj)
+    return obj
+
+def record(name, obj, schema, p):
+    data_validator.validate(obj["data"], {"$ref": f"#/definitions/{schema}"})
+    validations.append({"check": name, "command": " ".join(p.args), "data_schema": schema, "exit_code": p.returncode, "valid": True})
+    print(f"PASS envelope+schema ({schema}): {name}")
+
+def main():
+    subprocess.run(["cargo", "build", "--offline", "--quiet", "-p", "lo-cli"], cwd=ROOT, check=True)
+    tmp = Path(tempfile.mkdtemp(prefix="lo-p1-cli-"))
+    ws = tmp / "ws"; ws.mkdir(); (ws / "a.txt").write_text("a\n")
+    state = tmp / "state"
+    env = {"LO_STATE_DIR": str(state)}
+
+    # Success / schema validation for data variants.
+    p = run(["--json", "version"], 0); obj = parse_envelope(p)
+    check(obj["ok"] is True and obj["error"] is None, "success envelope has ok=true, error=null")
+    record("version", obj, "version", p)
+
+    p = run(["--json", "doctor"], 0); obj = parse_envelope(p)
+    record("doctor", obj, "doctor", p)
+
+    p = run(["--json", "task-status", "RUNNING"], 0); obj = parse_envelope(p)
+    check(obj["data"]["terminal"] is False, "RUNNING task is non-terminal")
+    record("task-status RUNNING", obj, "task_status", p)
+
+    p = run(["--json", "task-status", "OUTCOME_UNKNOWN"], 0); obj = parse_envelope(p)
+    check(obj["data"]["must_query_before_retry"] is True, "OUTCOME_UNKNOWN requires query before retry")
+    record("task-status OUTCOME_UNKNOWN", obj, "task_status", p)
+
+    p = run(["--json", "capabilities"], 0); obj = parse_envelope(p)
+    record("capabilities", obj, "capabilities", p)
+
+    p = run(["--json", "--repo", str(ws), "scan"], 0, env=env); obj = parse_envelope(p)
+    record("scan", obj, "scan", p)
+
+    p = run(["--json", "--repo", str(ws), "branch", "archive", "feature", "--dry-run"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["preview"] is True and obj["data"]["mutated"] is False, "archive --dry-run is non-mutating preview")
+    record("branch archive --dry-run", obj, "archive_preview", p)
+
+    # JSONL: same envelope shape, single line on stdout.
+    p = run(["--jsonl", "version"], 0); check(p.stdout.count("\n") == 1, "jsonl stdout is one line")
+    obj = parse_envelope(p); record("jsonl version", obj, "version", p)
+    check(all(c["schema_version"] == "1.0" for c in [obj]), "envelope schema_version 1.0")
+
+    # Error envelopes and exit-code mapping.
+    p = run(["--json", "task-status", "BOGUS"], 3); obj = parse_envelope(p, "stderr")
+    check(obj["ok"] is False and obj["error"]["category"] == "VALIDATION", "validation error envelope")
+    env_validator.validate(obj)
+
+    p = run(["--json", "--repo", str(ws), "--non-interactive", "branch", "archive", "feature"], 3, env=env)
+    check(p.returncode == codes["categories"]["VALIDATION"], "non-interactive archive without confirm is exit 3")
+    obj = parse_envelope(p, "stderr")
+    check(obj["error"]["code"] == "CONFIRMATION_REQUIRED" and obj["error"]["retryable"] is False,
+          "non-interactive archive requires confirmation, no hang")
+    env_validator.validate(obj)
+
+    p = run(["--json", "--repo", str(ws), "--non-interactive", "--force", "branch", "archive", "feature"], 3, env=env)
+    obj = parse_envelope(p, "stderr")
+    check(obj["error"]["code"] == "CONFIRMATION_REQUIRED", "--force does not bypass safety confirmation")
+    env_validator.validate(obj)
+
+    p = run(["--json", "--repo", str(ws), "branch", "rename", "a", "b"], 7, env=env)
+    obj = parse_envelope(p, "stderr")
+    check(obj["error"]["category"] == "UNSUPPORTED", "unsupported capability maps to UNSUPPORTED")
+    check(p.returncode == codes["categories"]["UNSUPPORTED"], "UNSUPPORTED exit code matches contract")
+    env_validator.validate(obj)
+
+    p = run(["--json", "nonesuch"], 3)
+    obj = parse_envelope(p, "stderr")
+    check(obj["error"]["code"] == "UNKNOWN_COMMAND", "unknown command error")
+    env_validator.validate(obj)
+
+    p = run(["--json", "--definitely-unknown-option", "version"], 2)
+    lines = p.stderr.strip().splitlines(); check(len(lines) == 1, "parse error emits one JSON usage envelope on stderr")
+    obj = json.loads(lines[0]); env_validator.validate(obj)
+    check(obj["error"]["code"] == "USAGE_ERROR" and p.returncode == codes["usage"], "parse error is USAGE_ERROR exit 2")
+    env_validator.validate(obj)
+
+    # Contract file consistency and non-interactive safety.
+    check(codes["success"] == 0 and codes["usage"] == 2, "exit-codes table success=0, usage=2")
+    start = time.monotonic()
+    p = run(["--json", "--repo", str(ws), "--non-interactive", "branch", "archive", "feature"], 3, env=env, timeout=5)
+    elapsed = time.monotonic() - start
+    check(elapsed < 5, f"non-interactive refusal returns in {elapsed:.2f}s without waiting for input")
+    check(p.stdout == "", "non-interactive refusal writes nothing to stdout")
+
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(json.dumps({
+        "result": "PASS",
+        "schemas": [str(ENVELOPE.relative_to(ROOT)), str(DATA.relative_to(ROOT)), str(EXIT_CODES.relative_to(ROOT))],
+        "exit_codes_verified": {"success": 0, "usage": 2, "validation": 3, "unsupported": 7},
+        "jsonl_verified": True,
+        "non_interactive_safe": True,
+        "force_does_not_bypass_confirmation": True,
+        "validations": validations,
+        "checks_passed": len(checks),
+    }, indent=2) + "\n")
+    print(f"P1-04 CLI tests passed: {len(checks)} checks, {len(validations)} schema validations")
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        print(f"FAIL {e}", file=sys.stderr)
+        sys.exit(1)

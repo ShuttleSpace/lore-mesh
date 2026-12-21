@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "id": "P0-10",
+  "title": "CI/CD、AGENTS 分层与 Work Package 执行闭环",
+  "phase": "Phase 0",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "HIGH",
+  "owner_role": "DevEx/Agent Systems Lead",
+  "depends_on": [
+    "P0-01",
+    "P0-02",
+    "P0-03",
+    "P0-04",
+    "P0-05",
+    "P0-06",
+    "P0-07",
+    "P0-08",
+    "P0-09"
+  ],
+  "parallel_group": null,
+  "objective": "把 PR/Mainline/Nightly/Release CI、代码所有权、Agent Work Package、审批、任务状态和机器 Gate 串联起来。",
+  "scope": [
+    "建立 PR/Mainline/Nightly/Release pipeline。",
+    "建立 layered AGENTS.md、CODEOWNERS、ADR 模板和任务文件校验。",
+    "建立 Orchestrator/Executor 接口，SQLite task state、JSON-RPC、JSONL 事件和 execution lease。",
+    "建立 independent verifier 和 Phase Gate 检查器。",
+    "演练一个从领取到 PASS/NEEDS_USER_INPUT 的真实 WP。"
+  ],
+  "allowed_paths": [
+    ".github/**",
+    "AGENTS.md",
+    "CODEOWNERS",
+    "docs/agent-execution/**",
+    "work-packages/**",
+    "tools/agent/**",
+    "schemas/work-package/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "ENG-010"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "CI 可从干净环境执行分层检查。",
+    "WP 任务可领取、执行、产生证据、独立复核。",
+    "Execution Lease 可避免重复副作用。",
+    "Gate 失败阻止下一 Phase。",
+    "NEEDS_USER_INPUT 能停止阶段并输出准确交接。"
+  ],
+  "verification": [
+    "PR/Mainline/Nightly dry-run pipelines",
+    "WP lifecycle integration test",
+    "independent verifier acceptance test",
+    "phase gate negative tests"
+  ],
+  "expected_evidence": [
+    "ci-matrix.md",
+    "agent-execution-demo.log",
+    "gate-checker-test.log",
+    "codeowners-and-agent-policy.md"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "Agent 自动批准自己的高风险操作",
+    "仅靠模型声明标记 PASS",
+    "在 Gate 未通过时自动启动下阶段"
+  ]
+}

@@ -1,0 +1,23 @@
+readonly_store=/tmp/lore-fault-work/perm-server-tmp/lore-server
+push_exit=255
+Local branch is 1 revision(s) ahead of remote, pushing all revisions
+Repository 01a29648fed57101a34bd2fe88d8dbfd
+Pushing 9 fragment(s)
+[Error] putting fragment to remote: Failed to store fragments, remote error: put: Failed sending command: Server returned error code 3
+  at lore-revision/src/branch/push.rs:3349 - putting fragment to remote
+
+permission_fault_rejected=PASS
+verify_after_perm_fault=PASS
+retry_push exit=0
+Local branch is 1 revision(s) ahead of remote, pushing all revisions
+Repository 01a29648fed57101a34bd2fe88d8dbfd
+Pushing 9 fragment(s)
+Pushed 9 fragment(s), 659 bytes
+Pushing 51741946b97085b668788505d89ecd943bcc59d3c80eed552ff1c4eef199a218 to branch main
+Pushed revision 2 -> 51741946b97085b668788505d89ecd943bcc59d3c80eed552ff1c4eef199a218 to branch main
+
+remote_history_after_perm_retry
+2 perm fault commit
+1 perm base
+
+permission_fault_retry=PASS

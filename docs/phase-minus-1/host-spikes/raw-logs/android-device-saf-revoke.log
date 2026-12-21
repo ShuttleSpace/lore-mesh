@@ -1,0 +1,4 @@
+--------- beginning of main
+12-20 22:17:23.642 10720 10720 I LoSpike : START mode=safrevoke pid=10720 uid=10842
+12-20 22:17:23.645 10720 10720 I LoSpike : SAF_REVOKE released=1 uri=content://com.android.providers.downloads.documents/document/3304
+12-20 22:17:23.645 10720 10720 I LoSpike : SAF_AFTER_REVOKE result=denied SecurityException

@@ -1,0 +1,128 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:23:1
+   |
+23 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: unused import: `std::collections::BTreeMap`
+ --> apps/lo-cli/src/main.rs:1:5
+  |
+1 | use std::collections::BTreeMap;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `PathIssueKind`
+  --> apps/lo-cli/src/main.rs:10:25
+   |
+10 | use lo_api::workspace::{PathIssueKind, ScanReport, WorkspaceIndex};
+   |                         ^^^^^^^^^^^^^
+
+warning: unused import: `LorePort`
+  --> apps/lo-cli/src/main.rs:13:73
+   |
+13 | use lo_lore_adapter::{default_lore_binary, CancelToken, CliLoreAdapter, LorePort, ProgressEvent};
+   |                                                                         ^^^^^^^^
+
+warning: variable does not need to be mutable
+   --> apps/lo-cli/src/main.rs:368:13
+    |
+368 |         let mut check = Store::open(backup).map_err(map_store_error)?;
+    |             ----^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> apps/lo-cli/src/main.rs:398:9
+    |
+398 |     let mut store = open_store(p)?;
+    |         ----^^^^^
+    |         |
+    |         help: remove this `mut`
+
+warning: function `optional_str` is never used
+   --> apps/lo-cli/src/main.rs:111:4
+    |
+111 | fn optional_str(s: &Option<String>) -> String {
+    |    ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `map_path` is never used
+   --> apps/lo-cli/src/main.rs:171:4
+    |
+171 | fn map_path(err: impl std::fmt::Display) -> ApiError {
+    |    ^^^^^^^^
+
+[watcher] cargo test lo-api workspace::tests: PASS
+[watcher] PASS workspace scanner/watcher/collision/race unit tests pass
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan --full [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"scan","data":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"sub/good.txt","kind":"file","size":2,"modified_ns":1797821884801888477}],"issues":[]},"error":null}
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan --full
+[path] PASS first scan is explicit full scan and persisted
+[path] PASS relative path normalized
+[path] PASS scan cache persisted outside repository at LO_STATE_DIR/cache
+[path] PASS workspace scan does not create .lo state inside repository
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"scan","data":{"generation":1,"full_scan":false,"persisted":false,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"sub/good.txt","kind":"file","size":2,"modified_ns":1797821884801888477}],"issues":[]},"error":null}
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan
+[path] PASS no-op scan loads cache without full scan
+[path] PASS no-op scan does not rescan unchanged repository
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan --scan [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"scan","data":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"new.txt","kind":"file","size":3,"modified_ns":1797821885034414225},{"path":"sub/good.txt","kind":"file","size":2,"modified_ns":1797821884801888477}],"issues":[]},"error":null}
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan --scan
+[watcher] PASS explicit --scan refreshes workspace index
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"scan","data":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":true,"entries":[{"path":"new.txt","kind":"file","size":3,"modified_ns":1797821885034414225},{"path":"sub/good.txt","kind":"file","size":2,"modified_ns":1797821884801888477}],"issues":[]},"error":null}
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan
+[watcher] PASS corrupted cache triggers full rebuild
+[watcher] PASS rebuild recovers entries after cache corruption
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"scan","data":{"generation":1,"full_scan":false,"persisted":false,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"new.txt","kind":"file","size":3,"modified_ns":1797821885034414225},{"path":"sub/good.txt","kind":"file","size":2,"modified_ns":1797821884801888477}],"issues":[]},"error":null}
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan
+[watcher] PASS stale cached entry remains without event/full scan (lost event detected by --scan)
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan --full [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"scan","data":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"sub/good.txt","kind":"file","size":2,"modified_ns":1797821884801888477}],"issues":[]},"error":null}
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan --full
+[watcher] PASS explicit full rescan removes stale entry after lost event
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan --full [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"scan","data":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"link.txt","kind":"symlink","size":89,"modified_ns":1797821885050229074},{"path":"pipe","kind":"special","size":0,"modified_ns":0},{"path":"sub/good.txt","kind":"file","size":2,"modified_ns":1797821884801888477}],"issues":[{"path":"link.txt","kind":"Symlink","message":"symlink (not followed): /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws/sub/good.txt"},{"path":"pipe","kind":"SpecialFile","message":"special file (fifo/socket/device) is not indexed"}]},"error":null}
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan --full
+[path] PASS symlink indexed as symlink
+[path] PASS symlink reported as path issue
+[path] PASS special file indexed as special
+[path] PASS special file reported as path issue
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan --full [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"scan","data":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"Case.txt","kind":"file","size":1,"modified_ns":1797821885053503262},{"path":"link.txt","kind":"symlink","size":89,"modified_ns":1797821885050229074},{"path":"pipe","kind":"special","size":0,"modified_ns":0},{"path":"sub/good.txt","kind":"file","size":2,"modified_ns":1797821884801888477}],"issues":[{"path":"link.txt","kind":"Symlink","message":"symlink (not followed): /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws/sub/good.txt"},{"path":"pipe","kind":"SpecialFile","message":"special file (fifo/soc
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/ws scan --full
+[path] PASS case-insensitive filesystem prevents real duplicate names; collision covered by synthetic unit test
+[path] PASS collision is reported as issue, not silent entry overwrite
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo init lore://127.0.0.1:50661/workspace --description P1-03 workspace [exit=0]
+  stdout: {"stdout":"Created repository workspace in /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-workspace-nfo28eg6/r with ID 01a29688ebb673a8a50e6da7ce6dea7a\n","stderr":"","exit_code":0}
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo init lore://127.0.0.1:50661/workspace --description P1-03 workspace
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"status","data":{"workspace":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":true,"entries":[{"path":"a.txt","kind":"file","size":2,"modified_ns":1797821885463601539}],"issues":[]},"vcs":{"stdout":"{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01a29688ebb673a8a50e6da7ce6dea7a\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"branchName\":\"main\",\"revision\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionNumber\":0,\"revisionStaged\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionMerged\":\"000000000000000000000000000000000
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status
+[path] PASS first status builds and persists index
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"status","data":{"workspace":{"generation":1,"full_scan":false,"persisted":false,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"a.txt","kind":"file","size":2,"modified_ns":1797821885463601539}],"issues":[]},"vcs":{"stdout":"{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01a29688ebb673a8a50e6da7ce6dea7a\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"branchName\":\"main\",\"revision\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionNumber\":0,\"revisionStaged\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionMerged\":\"000000000000000000000000000000
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status
+[watcher] PASS repeated status no-op uses cache, does not full scan
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"status","data":{"workspace":{"generation":1,"full_scan":false,"persisted":false,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"a.txt","kind":"file","size":2,"modified_ns":1797821885463601539}],"issues":[]},"vcs":{"stdout":"{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01a29688ebb673a8a50e6da7ce6dea7a\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"branchName\":\"main\",\"revision\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionNumber\":0,\"revisionStaged\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionMerged\":\"000000000000000000000000000000
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status
+[watcher] PASS status without --scan stays cached until explicit rescan
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status --scan [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"status","data":{"workspace":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"a.txt","kind":"file","size":2,"modified_ns":1797821885463601539},{"path":"b.txt","kind":"file","size":2,"modified_ns":1797821885525460885}],"issues":[]},"vcs":{"stdout":"{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01a29688ebb673a8a50e6da7ce6dea7a\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"branchName\":\"main\",\"revision\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionNumber\":0,\"revisionStaged\":\"0000000000000000000000000000000000000000000000
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status --scan
+[watcher] PASS status --scan performs full consistency refresh
+$ /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status [exit=0]
+  stdout: {"schema_version":"1.0","ok":true,"command":"status","data":{"workspace":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":true,"entries":[{"path":"a.txt","kind":"file","size":2,"modified_ns":1797821885463601539},{"path":"b.txt","kind":"file","size":2,"modified_ns":1797821885525460885}],"issues":[]},"vcs":{"stdout":"{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01a29688ebb673a8a50e6da7ce6dea7a\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"branchName\":\"main\",\"revision\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionNumber\":0,\"revisionStaged\":\"b737270b25dc92bc2b3f24e6ee55a88ac270a3257976a3b
+[path] PASS exit 0 == 0: /Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json status
+[watcher] PASS status rebuilds corrupted cache
+P1-03 workspace tests passed: rebuild, no-op cache, path semantics, collision report, commit-race unit coverage

@@ -1,0 +1,12 @@
+[package]
+name = "host-matrix"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lo-host = { path = "../../crates/lo-host" }
+lo-host-native = { path = "../../crates/lo-host-native" }
+lo-host-apple = { path = "../../crates/lo-host-apple" }
+lo-host-android = { path = "../../crates/lo-host-android" }
+lo-host-ohos = { path = "../../crates/lo-host-ohos" }
+lo-host-web = { path = "../../crates/lo-host-web" }

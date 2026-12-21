@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0",
+  "id": "P0-01",
+  "title": "Monorepo 骨架、工具链与 lo-dev",
+  "phase": "Phase 0",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "HIGH",
+  "owner_role": "Build/Tooling Lead",
+  "depends_on": [
+    "P-1-08"
+  ],
+  "parallel_group": null,
+  "objective": "在 Gate -1 PASS 后建立单 Monorepo 最小可编译骨架、统一工具链和 lo-dev 工程入口。",
+  "scope": [
+    "创建 crates/apps/bindings/contracts/platforms/tools/tests/docs/work-packages 目录。",
+    "建立 Cargo Workspace、rust-toolchain.toml、Cargo.lock、Toolchain Manifest。",
+    "实现 lo-dev check/setup/build/test/codegen/doctor 的统一入口和结构化输出。",
+    "只创建有明确 Phase 0 用途的最小 Crate，不生成空壳模块矩阵。"
+  ],
+  "allowed_paths": [
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    ".cargo/**",
+    "tools/lo-dev/**",
+    "crates/**/Cargo.toml",
+    "apps/**/Cargo.toml",
+    "docs/toolchain/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "ENG-001"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "Clean checkout 可执行最小编译。",
+    "工具链版本有机器可读 Manifest。",
+    "lo-dev 对错误/退出码/日志输出稳定。",
+    "Lore SHA 固定且 Cargo.lock 入库。"
+  ],
+  "verification": [
+    "`./tools/lo-dev check`",
+    "`./tools/lo-dev build --profile dev`",
+    "`cargo metadata --locked --no-deps`"
+  ],
+  "expected_evidence": [
+    "workspace-layout.md",
+    "toolchain-manifest.json",
+    "clean-build.log",
+    "lo-dev-check.log"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "任何产品业务功能实现",
+    "未批准的平台最低版本或依赖",
+    "未固定版本的浮动 Lore main"
+  ]
+}

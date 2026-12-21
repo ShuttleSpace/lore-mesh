@@ -1,0 +1,569 @@
+{
+  "schema_version": "1.0",
+  "release": {
+    "schema_version": "1.0",
+    "artifact_type": "desktop-release",
+    "version": "0.1.0",
+    "target": {
+      "os": "Darwin",
+      "arch": "arm64",
+      "triple": "darwin-arm64"
+    },
+    "source": {
+      "git_commit": "uncommitted-workspace",
+      "lore": "lo-mesh workspace"
+    },
+    "toolchain": {
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "cargo": "cargo",
+      "python": "3.14.7"
+    },
+    "sbom": {
+      "format": "spdx-lite-cargo-lock",
+      "packages": 64,
+      "components": [
+        {
+          "name": "ahash",
+          "version": "0.8.17"
+        },
+        {
+          "name": "bitflags",
+          "version": "2.13.2"
+        },
+        {
+          "name": "block-buffer",
+          "version": "0.10.4"
+        },
+        {
+          "name": "bumpalo",
+          "version": "3.20.4"
+        },
+        {
+          "name": "cc",
+          "version": "1.15.0"
+        },
+        {
+          "name": "cfg-if",
+          "version": "1.0.5"
+        },
+        {
+          "name": "cpufeatures",
+          "version": "0.2.17"
+        },
+        {
+          "name": "crypto-common",
+          "version": "0.1.7"
+        },
+        {
+          "name": "digest",
+          "version": "0.10.7"
+        },
+        {
+          "name": "fallible-iterator",
+          "version": "0.3.0"
+        },
+        {
+          "name": "fallible-streaming-iterator",
+          "version": "0.1.9"
+        },
+        {
+          "name": "find-msvc-tools",
+          "version": "0.1.18"
+        },
+        {
+          "name": "generic-array",
+          "version": "0.14.7"
+        },
+        {
+          "name": "getrandom",
+          "version": "0.4.4"
+        },
+        {
+          "name": "hashbrown",
+          "version": "0.14.5"
+        },
+        {
+          "name": "hashlink",
+          "version": "0.9.1"
+        },
+        {
+          "name": "host-matrix",
+          "version": "0.1.0"
+        },
+        {
+          "name": "js-sys",
+          "version": "0.3.107"
+        },
+        {
+          "name": "libc",
+          "version": "0.2.192"
+        },
+        {
+          "name": "libsqlite3-sys",
+          "version": "0.30.1"
+        },
+        {
+          "name": "lo-api",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-bundle",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-cli",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-contracts-generated",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-diff-core",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-domain",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-extension-api",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-extension-runtime",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-ffi",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-host",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-host-android",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-host-apple",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-host-native",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-host-ohos",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-host-web",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-lore-adapter",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-merge-core",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-server",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-server-core",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-state-store",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-sync-engine",
+          "version": "0.1.0"
+        },
+        {
+          "name": "lo-testkit",
+          "version": "0.1.0"
+        },
+        {
+          "name": "once_cell",
+          "version": "1.21.4"
+        },
+        {
+          "name": "pkg-config",
+          "version": "0.3.34"
+        },
+        {
+          "name": "proc-macro2",
+          "version": "1.0.107"
+        },
+        {
+          "name": "quote",
+          "version": "1.0.47"
+        },
+        {
+          "name": "r-efi",
+          "version": "7.2.0"
+        },
+        {
+          "name": "rusqlite",
+          "version": "0.32.1"
+        },
+        {
+          "name": "rustversion",
+          "version": "1.0.23"
+        },
+        {
+          "name": "sha2",
+          "version": "0.10.9"
+        },
+        {
+          "name": "shlex",
+          "version": "2.0.1"
+        },
+        {
+          "name": "smallvec",
+          "version": "1.16.7"
+        },
+        {
+          "name": "syn",
+          "version": "2.0.119"
+        },
+        {
+          "name": "syn",
+          "version": "3.0.10"
+        },
+        {
+          "name": "typenum",
+          "version": "1.20.1"
+        },
+        {
+          "name": "unicode-ident",
+          "version": "1.0.27"
+        },
+        {
+          "name": "vcpkg",
+          "version": "0.2.15"
+        },
+        {
+          "name": "version_check",
+          "version": "0.9.5"
+        },
+        {
+          "name": "wasm-bindgen",
+          "version": "0.2.130"
+        },
+        {
+          "name": "wasm-bindgen-macro",
+          "version": "0.2.130"
+        },
+        {
+          "name": "wasm-bindgen-macro-support",
+          "version": "0.2.130"
+        },
+        {
+          "name": "wasm-bindgen-shared",
+          "version": "0.2.130"
+        },
+        {
+          "name": "zerocopy",
+          "version": "0.8.66"
+        },
+        {
+          "name": "zerocopy-derive",
+          "version": "0.8.66"
+        }
+      ]
+    },
+    "files": {
+      "bin/lo": {
+        "sha256": "9e51a0ed37230d298a55ab9904825e2aecbb6242130304a2f6e45b7459e5b429",
+        "bytes": 3001120
+      }
+    },
+    "install_strategy": "install binary to <prefix>/bin/lo; keep previous release under <prefix>/.lo/releases/<version>; upgrade atomically via symlink swap; rollback restores previous symlink target",
+    "upgrade_rollback": "release manager stores current/previous symlink targets and metadata; rollback switches active symlink to previous target; recovery reinstall from preserved artifact"
+  },
+  "artifact": {
+    "path": "docs/phase-3/evidence/P3-02-DESKTOP/lore-mesh-0.1.0-darwin-arm64.tar.gz",
+    "sha256": "64b6f6716d66e2ba3a4e584a2c105555f87c3e7a623035246f4004b82dc46374",
+    "bytes": 1376906
+  },
+  "lore": {
+    "binary": "/tmp/lore-target/release/lore",
+    "version": "0.16.2-nightly+local",
+    "sha256": "fb7100e77cc79b5c0be79630fc73c89baa5ff1b62772301bdd1278df69615c3d",
+    "source_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb"
+  },
+  "source": {
+    "git_commit": null,
+    "note": "workspace has no .git metadata; release manifest records uncommitted-workspace"
+  },
+  "sbom": {
+    "format": "spdx-lite-cargo-lock",
+    "packages": 64,
+    "components": [
+      {
+        "name": "ahash",
+        "version": "0.8.17"
+      },
+      {
+        "name": "bitflags",
+        "version": "2.13.2"
+      },
+      {
+        "name": "block-buffer",
+        "version": "0.10.4"
+      },
+      {
+        "name": "bumpalo",
+        "version": "3.20.4"
+      },
+      {
+        "name": "cc",
+        "version": "1.15.0"
+      },
+      {
+        "name": "cfg-if",
+        "version": "1.0.5"
+      },
+      {
+        "name": "cpufeatures",
+        "version": "0.2.17"
+      },
+      {
+        "name": "crypto-common",
+        "version": "0.1.7"
+      },
+      {
+        "name": "digest",
+        "version": "0.10.7"
+      },
+      {
+        "name": "fallible-iterator",
+        "version": "0.3.0"
+      },
+      {
+        "name": "fallible-streaming-iterator",
+        "version": "0.1.9"
+      },
+      {
+        "name": "find-msvc-tools",
+        "version": "0.1.18"
+      },
+      {
+        "name": "generic-array",
+        "version": "0.14.7"
+      },
+      {
+        "name": "getrandom",
+        "version": "0.4.4"
+      },
+      {
+        "name": "hashbrown",
+        "version": "0.14.5"
+      },
+      {
+        "name": "hashlink",
+        "version": "0.9.1"
+      },
+      {
+        "name": "host-matrix",
+        "version": "0.1.0"
+      },
+      {
+        "name": "js-sys",
+        "version": "0.3.107"
+      },
+      {
+        "name": "libc",
+        "version": "0.2.192"
+      },
+      {
+        "name": "libsqlite3-sys",
+        "version": "0.30.1"
+      },
+      {
+        "name": "lo-api",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-bundle",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-cli",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-contracts-generated",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-diff-core",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-domain",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-extension-api",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-extension-runtime",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-ffi",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-host",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-host-android",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-host-apple",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-host-native",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-host-ohos",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-host-web",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-lore-adapter",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-merge-core",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-server",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-server-core",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-state-store",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-sync-engine",
+        "version": "0.1.0"
+      },
+      {
+        "name": "lo-testkit",
+        "version": "0.1.0"
+      },
+      {
+        "name": "once_cell",
+        "version": "1.21.4"
+      },
+      {
+        "name": "pkg-config",
+        "version": "0.3.34"
+      },
+      {
+        "name": "proc-macro2",
+        "version": "1.0.107"
+      },
+      {
+        "name": "quote",
+        "version": "1.0.47"
+      },
+      {
+        "name": "r-efi",
+        "version": "7.2.0"
+      },
+      {
+        "name": "rusqlite",
+        "version": "0.32.1"
+      },
+      {
+        "name": "rustversion",
+        "version": "1.0.23"
+      },
+      {
+        "name": "sha2",
+        "version": "0.10.9"
+      },
+      {
+        "name": "shlex",
+        "version": "2.0.1"
+      },
+      {
+        "name": "smallvec",
+        "version": "1.16.7"
+      },
+      {
+        "name": "syn",
+        "version": "2.0.119"
+      },
+      {
+        "name": "syn",
+        "version": "3.0.10"
+      },
+      {
+        "name": "typenum",
+        "version": "1.20.1"
+      },
+      {
+        "name": "unicode-ident",
+        "version": "1.0.27"
+      },
+      {
+        "name": "vcpkg",
+        "version": "0.2.15"
+      },
+      {
+        "name": "version_check",
+        "version": "0.9.5"
+      },
+      {
+        "name": "wasm-bindgen",
+        "version": "0.2.130"
+      },
+      {
+        "name": "wasm-bindgen-macro",
+        "version": "0.2.130"
+      },
+      {
+        "name": "wasm-bindgen-macro-support",
+        "version": "0.2.130"
+      },
+      {
+        "name": "wasm-bindgen-shared",
+        "version": "0.2.130"
+      },
+      {
+        "name": "zerocopy",
+        "version": "0.8.66"
+      },
+      {
+        "name": "zerocopy-derive",
+        "version": "0.8.66"
+      }
+    ]
+  }
+}

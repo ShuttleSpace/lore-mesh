@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://lo.dev/schemas/events/event-envelope-v1.json",
+  "title": "Lo Event Envelope (Domain/Task/Audit/Progress)",
+  "type": "object",
+  "required": ["schema_version", "event_id", "sequence", "kind", "class", "occurred_at", "operation_id", "correlation_id", "payload"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "event_id": { "type": "string", "minLength": 1 },
+    "sequence": { "type": "integer", "minimum": 0 },
+    "kind": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{1,63}$" },
+    "class": { "type": "string", "enum": ["domain", "task", "audit", "progress"] },
+    "durability": { "type": "string", "enum": ["persistent", "coalescable"], "default": "persistent" },
+    "occurred_at": { "type": "string", "minLength": 1 },
+    "operation_id": { "type": ["string", "null"] },
+    "correlation_id": { "type": ["string", "null"] },
+    "payload": { "type": "object" }
+  }
+}

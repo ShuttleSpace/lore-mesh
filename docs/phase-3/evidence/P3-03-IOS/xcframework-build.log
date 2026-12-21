@@ -1,0 +1,82 @@
+== Build device slice aarch64-apple-ios ==
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+   Compiling cfg-if v1.0.5
+   Compiling typenum v1.20.1
+   Compiling once_cell v1.21.4
+   Compiling fallible-streaming-iterator v0.1.9
+   Compiling zerocopy v0.8.66
+   Compiling generic-array v0.14.7
+   Compiling ahash v0.8.17
+   Compiling libc v0.2.192
+   Compiling fallible-iterator v0.3.0
+   Compiling bitflags v2.13.2
+   Compiling smallvec v1.16.7
+   Compiling libsqlite3-sys v0.30.1
+   Compiling lo-domain v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-domain)
+   Compiling lo-lore-adapter v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-lore-adapter)
+   Compiling lo-host v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-host)
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling digest v0.10.7
+   Compiling cpufeatures v0.2.17
+   Compiling sha2 v0.10.9
+   Compiling hashbrown v0.14.5
+   Compiling hashlink v0.9.1
+   Compiling rusqlite v0.32.1
+   Compiling lo-state-store v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-state-store)
+   Compiling lo-api v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-api)
+   Compiling lo-ffi v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-ffi)
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[10322]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <D6B3C499-A2AF-3E42-8F77-C42BD658AAB5> /Users/humphrey/.rustup/toolchains/1.99.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/1.99.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/1.99.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/Project/Combine/lore-mesh/target/release/deps/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lo-ffi` (lib) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 15.42s
+== Build simulator slice aarch64-apple-ios-sim ==
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: stripping debug info with `rust-objcopy` failed: signal: 6 (SIGABRT)
+  |
+  = note: dyld[82650]: Library not loaded: @rpath/libLLVM.dylib
+            Referenced from: <D6B3C499-A2AF-3E42-8F77-C42BD658AAB5> /Users/humphrey/.rustup/toolchains/1.99.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/rust-objcopy
+            Reason: tried: '/Users/humphrey/.rustup/toolchains/1.99.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/.rustup/toolchains/1.99.1-aarch64-apple-darwin/lib/rustlib/aarch64-apple-darwin/bin/../lib/libLLVM.dylib' (no such file), '/Users/humphrey/Project/Combine/lore-mesh/target/release/deps/libLLVM.dylib' (no such file), '/Users/humphrey/lib/libLLVM.dylib' (no such file), '/usr/local/lib/libLLVM.dylib' (no such file), '/usr/lib/libLLVM.dylib' (no such file, not in dyld cache)
+          
+
+warning: `lo-ffi` (lib) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 0.04s
+== Create XCFramework ==
+xcframework successfully written out to: /Users/humphrey/Project/Combine/lore-mesh/docs/phase-3/evidence/P3-03-IOS/liblo_ffi.xcframework
+== XCFramework Info.plist ==
+{
+  "AvailableLibraries" => [
+    0 => {
+      "BinaryPath" => "liblo_ffi.a"
+      "LibraryIdentifier" => "ios-arm64"
+      "LibraryPath" => "liblo_ffi.a"
+      "SupportedArchitectures" => [
+        0 => "arm64"
+      ]
+      "SupportedPlatform" => "ios"
+    }
+    1 => {
+      "BinaryPath" => "liblo_ffi.a"
+      "LibraryIdentifier" => "ios-arm64-simulator"
+      "LibraryPath" => "liblo_ffi.a"
+      "SupportedArchitectures" => [
+        0 => "arm64"
+      ]
+      "SupportedPlatform" => "ios"
+      "SupportedPlatformVariant" => "simulator"
+    }
+  ]
+  "CFBundlePackageType" => "XFWK"
+  "XCFrameworkFormatVersion" => "1.0"
+}
+== lipo arch checks ==
+Non-fat file: docs/phase-3/evidence/P3-03-IOS/liblo_ffi.xcframework/ios-arm64/liblo_ffi.a is architecture: arm64
+Non-fat file: docs/phase-3/evidence/P3-03-IOS/liblo_ffi.xcframework/ios-arm64-simulator/liblo_ffi.a is architecture: arm64
+== Swift simulator link against liblo_ffi.a ==
+clang: warning: using sysroot for 'macOS 27.3' but targeting 'arm64-apple-ios7.0.0-simulator' [-Wincompatible-sysroot]
+XCFRAMEWORK_BUILD PASS simulator+device static slices; real-device install/signing NOT_RUN (NEEDS_USER_INPUT physical device + signing identity)

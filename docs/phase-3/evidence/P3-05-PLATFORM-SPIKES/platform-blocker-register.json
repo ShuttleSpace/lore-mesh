@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P3-05",
+  "generated_at": "2026-12-21T11:43:00Z",
+  "matrix": [
+    {
+      "platform": "harmonyos",
+      "capability": "rust-cross-compile-aarch64-unknown-linux-ohos",
+      "status": "VERIFIED_BUILD_ONLY",
+      "evidence": "liblo_ffi.so + llvm-nm ABI exports"
+    },
+    {
+      "platform": "harmonyos",
+      "capability": "device-e2e-hap",
+      "status": "BLOCKED",
+      "disposition": "NEEDS_USER_INPUT",
+      "reason": "hdc list targets returned [Empty]; no HarmonyOS device/emulator connected"
+    },
+    {
+      "platform": "web-chromium",
+      "capability": "sdk-esm-schema-crypto-fetch-smoke",
+      "status": "VERIFIED_SMOKE",
+      "evidence": "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/browser-runtime-smoke.log"
+    },
+    {
+      "platform": "web-safari",
+      "capability": "sdk-browser-smoke",
+      "status": "BLOCKED",
+      "disposition": "NEEDS_USER_INPUT",
+      "reason": "safaridriver session refused: Allow Remote Automation must be enabled in Safari Developer settings"
+    },
+    {
+      "platform": "web-firefox",
+      "capability": "sdk-browser-smoke",
+      "status": "BLOCKED",
+      "disposition": "DEFERRED",
+      "reason": "Firefox not installed"
+    },
+    {
+      "platform": "web-browser",
+      "capability": "sse-cross-origin-conformance",
+      "status": "DEFERRED",
+      "disposition": "DEFERRED",
+      "reason": "Lo Server has no CORS headers; use same-origin proxy or configure CORS"
+    },
+    {
+      "platform": "web-wasm",
+      "capability": "local-vcs-wasm",
+      "status": "BLOCKED",
+      "disposition": "DEFERRED",
+      "reason": "wasm32-unknown-unknown build of lo-ffi fails compiling bundled sqlite3.c: stdio.h not found (no wasm C sysroot)"
+    },
+    {
+      "platform": "web-wasm",
+      "capability": "opfs-indexeddb",
+      "status": "DEFERRED",
+      "disposition": "DEFERRED",
+      "reason": "depends on WASM local VCS runtime"
+    },
+    {
+      "platform": "desktop",
+      "capability": "windows-linux-runners",
+      "status": "BLOCKED",
+      "disposition": "DEFERRED",
+      "reason": "no Windows/Linux runner available; macOS host verified"
+    }
+  ],
+  "does_not_block_v0_1_gate": true,
+  "reports": {
+    "harmony": "docs/platform-spikes/harmony-capability-report.md",
+    "wasm": "docs/platform-spikes/wasm-capability-report.md",
+    "matrix": "docs/platform-spikes/platform-capability-matrix.md"
+  }
+}

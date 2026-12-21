@@ -1,0 +1,9 @@
+--------- beginning of main
+12-20 22:16:38.433  9887  9887 I LoSpike : START mode=recover pid=9887 uid=10842
+12-20 22:16:38.433  9887  9887 I LoSpike : RECOVERY result=1 state=1
+12-20 22:16:38.435  9887  9887 I LoSpike : JNI_PROBE result=1
+12-20 22:16:38.435  9887  9887 I LoSpike : SANDBOX filesDir=/data/user/0/com.loremesh.lospike/files uid=10842
+12-20 22:16:38.437  9887  9887 I LoSpike : SANDBOX_EXTERNAL_DENIED FileNotFoundException
+12-20 22:16:38.451  9887  9887 I LoSpike : KEYSTORE_REOPEN pt=keystore-secret-v1
+12-20 22:16:38.451  9887  9887 I LoSpike : KEYSTORE result=1
+12-20 22:16:38.451  9887  9887 I LoSpike : RESULT ok=1 state=2

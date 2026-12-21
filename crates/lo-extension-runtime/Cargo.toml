@@ -1,0 +1,8 @@
+[package]
+name = "lo-extension-runtime"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lo-extension-api = { path = "../lo-extension-api" }
+sha2 = "0.10.9"

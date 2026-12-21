@@ -1,0 +1,10 @@
+[package]
+name = "lo-merge-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lo-diff-core = { path = "../lo-diff-core" }
+lo-extension-api = { path = "../lo-extension-api" }
+lo-extension-runtime = { path = "../lo-extension-runtime" }
+sha2 = "0.10.9"

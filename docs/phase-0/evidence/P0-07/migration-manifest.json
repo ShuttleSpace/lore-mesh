@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "current_schema_version": 1,
+  "migration": "v0 -> v1 (crates/lo-state-store/schema/v1.sql)",
+  "tables": [
+    "schema_migrations",
+    "operations",
+    "events",
+    "snapshots",
+    "backup_manifests"
+  ],
+  "triggers": [
+    "events_no_update",
+    "events_no_delete"
+  ],
+  "backup": "VACUUM INTO backup path before migration when existing content; restore_from_backup supported",
+  "integrity": "PRAGMA integrity_check before/after; forward recovery; rollback on failed migration tested",
+  "notes": "SQLite stores control state only; Lore owns VCS content."
+}

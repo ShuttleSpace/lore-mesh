@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "phase_id": "PHASE_0",
+  "terminal_state": "in_progress",
+  "commit": null,
+  "lore_commit": null,
+  "toolchain_manifest": null,
+  "tasks": [],
+  "gate_decision": "BLOCKED",
+  "approved_scope_adjustments": [],
+  "evidence_root": "docs/phase-0/evidence",
+  "independent_review": null,
+  "notes": ["Template only. Phase 0 is not authorized until Gate -1 is PASS."]
+}

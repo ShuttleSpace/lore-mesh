@@ -1,0 +1,67 @@
+{
+  "schema_version": "1.0",
+  "id": "P2-04-SYNC-ENGINE",
+  "title": "Sync Plan、Remote 协调与 CAS 发布",
+  "phase": "Phase 2",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "CRITICAL",
+  "owner_role": "Sync Engine Lead",
+  "depends_on": [
+    "P2-02-AUTHZ-CATALOG",
+    "P2-03-DATA-TRANSFER",
+    "P1-05-LOCAL-RECOVERY"
+  ],
+  "parallel_group": null,
+  "objective": "实现按需 Sync Plan、Remote 状态比较、依赖闭包、幂等恢复和最后 CAS。",
+  "scope": [
+    "Remote/Branch/Revision/Link DAG 比较。",
+    "Plan 绑定本地/远端 Head、策略版本、能力快照。",
+    "执行前 revalidate；内容先传输验证，最后 CAS 更新 Ref。",
+    "多 Remote 独立失败；默认 integration_remote，--all 显式。",
+    "保留双方 Head 和部分成功结果；不实现 Remote-to-Remote Bridge。"
+  ],
+  "allowed_paths": [
+    "crates/lo-sync-engine/**",
+    "crates/lo-api/**",
+    "crates/lo-state-store/**",
+    "apps/lo-cli/**",
+    "tests/sync/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "SYNC-001"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "Plan 过期能识别并拒绝/重算。",
+    "CAS 竞争不会覆盖远端新 Head。",
+    "Link Closure 完整验证后才发布依赖 Ref。",
+    "断点恢复、取消、OUTCOME_UNKNOWN 和 PARTIAL_SUCCESS 语义通过。"
+  ],
+  "verification": [
+    "two-client sync E2E",
+    "divergence/concurrency tests",
+    "remote partial failure tests",
+    "CAS and link closure tests"
+  ],
+  "expected_evidence": [
+    "sync-state-matrix.md",
+    "sync-e2e.log",
+    "partial-success-report.md"
+  ],
+  "resource_budget": {
+    "network": "only via approved test endpoints",
+    "credentials": "test credentials only; secrets via Credential Broker",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Use isolated test repositories and disposable server data. Every publish-like operation must be idempotent and reconciled by OperationId/remote state before retry. Preserve artifacts and raw logs.",
+  "blocker_policy": "Do all safe independent work. Record exact missing API/credential/device/policy evidence and mark BLOCKED or NEEDS_USER_INPUT. Do not use private Lore APIs or relax security to pass tests.",
+  "forbidden_actions": [
+    "Last-Write-Wins",
+    "静默 Force Push",
+    "服务端主动 P2P 复制",
+    "过期 Plan 直接发布"
+  ]
+}

@@ -1,0 +1,128 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P-1-05",
+  "generated_at_utc": "2026-12-21T02:02:56Z",
+  "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+  "overall_status": "PASS",
+  "platforms": [
+    {
+      "platform": "desktop-macos",
+      "status": "PASS",
+      "device_or_runtime": "macOS 26.7 arm64, Darwin 25.6.0, aarch64-apple-darwin",
+      "sdk": "Xcode 27.3 / Apple clang 21.0.0",
+      "abi": "arm64",
+      "evidence": [
+        "docs/phase-minus-1/host-spikes/raw-logs/desktop-build.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/desktop-probe.log"
+      ],
+      "verified": [
+        "filesystem write/fsync/rename/read",
+        "abrupt process exit",
+        "new-process persisted state and lock recovery"
+      ],
+      "not_verified": [
+        "OS credential interface",
+        "full Lore core host loading"
+      ],
+      "owner": "Platform Integration Lead",
+      "workaround": "Use desktop host for Phase 1 local closed loop; run credential interface probe in platform task before stable promotion.",
+      "adr": "ADR-003"
+    },
+    {
+      "platform": "android",
+      "status": "PASS",
+      "device": "Xiaomi 24117RK2CC (zorn), serial 1579c88c / wireless adb-1579c88c-wxuWOz._adb-tls-connect._tcp",
+      "os": "Android 17 (API 37), security patch 2026-10-01",
+      "sdk": "Android SDK/device API 37; NDK 27.0.12077973; build-tools 36/37",
+      "abi": "arm64-v8a",
+      "evidence": [
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-info.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-native-build.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-build-recovery-fix.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-install.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-normal-fresh.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-keystore-reopen.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-kill-stage.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-recover.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-saf.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-saf-revoke.log",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/android-saf-picker.png"
+      ],
+      "verified": [
+        "arm64 JNI native roundtrip and atomic sandbox persistence",
+        "external shared-storage denial observed",
+        "AndroidKeyStore AES-GCM roundtrip and process-reopen",
+        "SAF create/write/read roundtrip and persisted-URI revoke denial",
+        "process kill and on-disk recovery without exit callback"
+      ],
+      "not_verified": [
+        "Keystore user-authentication-bound/biometric keys",
+        "full Lore core host loading beyond JNI demo"
+      ],
+      "owner": "Platform Integration Lead",
+      "workaround": "Use verified Android host behavior; keep SAF grants non-atomic and handle revocation failure explicitly.",
+      "adr": "ADR-003"
+    },
+    {
+      "platform": "ios",
+      "status": "PASS",
+      "device": "iOS Simulator iPhone 17, UDID 6D7192EF-7F90-4033-A7FC-AA70017D9C6F (no physical iOS device; Simulator scope approved for Phase -1)",
+      "os": "iOS Simulator runtime 27.0 (SDK 27.3)",
+      "sdk": "Xcode 27.3 (27C47), iOS SDK 27.3, iOS Simulator SDK 27.3",
+      "abi": "arm64 device staticlib built; arm64 simulator artifact built",
+      "evidence": [
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-native-build.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-build.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-fresh-normal.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-reopen.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-kill-stage.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-recover.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-run.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-normal-regression.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-picker.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-bookmark.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-revoke.log",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-picker-browse.png",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-picker-file.png",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-bookmark-result.png",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-revoke-result.png",
+        "docs/phase-minus-1/lore-baseline/raw/toolchain-raw.txt"
+      ],
+      "verified": [
+        "device/simulator staticlib build",
+        "Simulator file roundtrip, Keychain add/reopen, and kill/recovery",
+        "Simulator UIDocumentPicker external file selection, security-scoped access, bookmark save/reopen",
+        "Simulator file authorization revoke by removing provider app: bookmark resolve fails and read denied",
+        "Simulator normal-mode regression after picker changes"
+      ],
+      "not_verified": [
+        "physical iOS device build/run and device metadata/logs (not claimed; required before Phase 3 Stable promotion)",
+        "real-device Keychain, Document Picker/file authorization/revoke, and kill/restart recovery",
+        "same-process read denial after stopAccessingSecurityScopedResource on Simulator (observed readable=1; revocation verified via provider removal)"
+      ],
+      "blocker": "No physical iOS device or signing identity available; Phase -1 Simulator acceptance explicitly approved by user; physical device remains a Phase 3 promotion gate, not a Phase -1 Gate -1 blocker.",
+      "owner": "Platform Integration Lead",
+      "workaround": "Use Simulator evidence for Phase -1 host probe (Document Picker/bookmark/revoke + Keychain + kill/recovery); for Phase 3 Stable iOS promotion, provide a physical device + signing identity/profile and rerun on-device tests; keep real-device capability marked unverified until then.",
+      "adr": "ADR-003",
+      "scope_adjustment": "User-approved Phase -1 Simulator-only acceptance (m01414): implement and verify Document Picker/file authorization/revoke on iOS Simulator; physical device evidence is not claimed and remains required before Phase 3 Stable promotion (ADR-003/ADR-008)."
+    },
+    {
+      "platform": "harmonyos-browser-wasm",
+      "status": "DEFERRED",
+      "device": null,
+      "os": null,
+      "sdk": null,
+      "abi": null,
+      "evidence": [
+        "lo-engineering-design/docs/10-open-verifications.md"
+      ],
+      "verified": [],
+      "not_verified": [
+        "all"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Out of V0.1 stable scope; Spike/Experimental only per decision register.",
+      "adr": "ADR-003"
+    }
+  ]
+}

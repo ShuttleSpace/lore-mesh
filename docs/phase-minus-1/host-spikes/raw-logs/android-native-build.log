@@ -1,0 +1,3 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+   Compiling lospike v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/platforms/spikes/android/native)
+    Finished `release` profile [optimized] target(s) in 1.21s

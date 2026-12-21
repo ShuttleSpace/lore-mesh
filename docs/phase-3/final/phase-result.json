@@ -1,0 +1,282 @@
+{
+  "schema_version": "1.0",
+  "phase_id": "PHASE_3",
+  "terminal_state": "needs_user_input",
+  "commit": null,
+  "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+  "toolchain_manifest": "docs/phase-0/evidence/P0-01/toolchain-manifest.json",
+  "gate_decision": "NEEDS_USER_INPUT",
+  "approved_scope_adjustments": [],
+  "evidence_root": "docs/phase-3/evidence",
+  "independent_review": "docs/phase-3/final/independent-review.md",
+  "tasks": [
+    {
+      "task_id": "P3-01-C-ABI",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "C API header 是唯一源；ABI symbol tests 通过。",
+          "status": "PASS",
+          "note": "contracts/c/lo_public.h is sole ABI header; C/C++ header compile checks and symbol manifest passed; no missing/unexpected lo_ symbols."
+        },
+        {
+          "criterion": "内存/生命周期/线程/取消测试通过。",
+          "status": "PASS",
+          "note": "lo-ffi tests cover context/task retain-release, closed handles, cancel/transition, background callback thread, panic guard and last error; C ABI conformance PASS."
+        },
+        {
+          "criterion": "ABI Version Query 与兼容测试可自动化。",
+          "status": "PASS",
+          "note": "lo_abi_version=1 and lo_contract_version=1.0.0 checked from C tests and Android/iOS consumers."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/ffi/run_ffi_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-3/evidence/P3-01-C-ABI/ffi-conformance.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-3/evidence/P3-01-C-ABI/lo.h",
+        "docs/phase-3/evidence/P3-01-C-ABI/abi-manifest.json",
+        "docs/phase-3/evidence/P3-01-C-ABI/ffi-conformance.log"
+      ]
+    },
+    {
+      "task_id": "P3-02-DESKTOP",
+      "status": "BLOCKED",
+      "acceptance": [
+        {
+          "criterion": "每个标记 Stable 的 OS/Arch 均有真实测试证据。",
+          "status": "PASS",
+          "note": "Only macOS arm64 is marked STABLE and has real host test evidence; Windows x64, Linux x64 and Linux arm64 are BLOCKED and not marked Stable."
+        },
+        {
+          "criterion": "安装升级和回滚/恢复策略可用。",
+          "status": "PASS",
+          "note": "Verified on real macOS arm64 host: release artifact build, sha256 verification, atomic symlink install, upgrade, rollback and recovery reinstall PASS. Windows/Linux remain unverified/NEEDS_USER_INPUT."
+        },
+        {
+          "criterion": "Desktop Release artifact 可追溯 Source/Lore/Toolchain/SBOM。",
+          "status": "PASS",
+          "note": "RELEASE_MANIFEST and artifact-provenance.json record source (uncommitted-workspace; no .git metadata), pinned Lore version/sha256, rustc/cargo/python toolchain, artifact sha256 and 64-package Cargo.lock SBOM."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/platform/desktop/test_desktop_install.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-matrix.json",
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test.log",
+        "docs/phase-3/evidence/P3-02-DESKTOP/artifact-provenance.json",
+        "docs/phase-3/evidence/P3-02-DESKTOP/desktop-install-upgrade-rollback.log"
+      ]
+    },
+    {
+      "task_id": "P3-03-IOS",
+      "status": "BLOCKED",
+      "acceptance": [
+        {
+          "criterion": "至少一台真实 iOS 设备完成端到端。",
+          "status": "BLOCKED",
+          "note": "No physical iOS device connected and no signing/provisioning identity; device static slice builds but real-device app install/E2E cannot run."
+        },
+        {
+          "criterion": "Simulator/device 包链接正确。",
+          "status": "PASS",
+          "note": "liblo_ffi.xcframework built with ios-arm64 and ios-arm64-simulator static slices; lipo/plist verified; Swift simulator smoke links and runs 11 lifecycle/cancel checks PASS."
+        },
+        {
+          "criterion": "文件授权 revoke/应用终止恢复行为通过。",
+          "status": "BLOCKED",
+          "note": "Requires physical-device app lifecycle integration; not verified in simulator CLI smoke."
+        },
+        {
+          "criterion": "Stable 与 Experimental 状态有实际依据。",
+          "status": "PASS",
+          "note": "Support level remains EXPERIMENTAL; only simulator build/runtime and XCFramework slice build are claimed."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/platform/ios/run_ios_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-3/evidence/P3-03-IOS/ios-sdk-conformance.log"
+        },
+        {
+          "command": "xcodebuild -create-xcframework -library target/aarch64-apple-ios/release/liblo_ffi.a -library target/aarch64-apple-ios-sim/release/liblo_ffi.a -output docs/phase-3/evidence/P3-03-IOS/liblo_ffi.xcframework",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-3/evidence/P3-03-IOS/xcframework-build.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-3/evidence/P3-03-IOS/ios-device-matrix.json",
+        "docs/phase-3/evidence/P3-03-IOS/ios-sdk-conformance.log",
+        "docs/phase-3/evidence/P3-03-IOS/xcframework-build.log",
+        "docs/phase-3/evidence/P3-03-IOS/ios-capability-report.md",
+        "docs/phase-3/evidence/P3-03-IOS/ios-capability-report.json",
+        "docs/phase-3/evidence/P3-03-IOS/ios-device-probe.log",
+        "docs/phase-3/evidence/P3-03-IOS/ios_smoke_sim"
+      ]
+    },
+    {
+      "task_id": "P3-04-ANDROID",
+      "status": "BLOCKED",
+      "acceptance": [
+        {
+          "criterion": "ARM64 真机完成端到端闭环。",
+          "status": "BLOCKED",
+          "note": "Real ARM64 Redmi device PASS for JNI task lifecycle + SAF grant/force-stop persistence/revoke and AAR/APK load. Required real-device local VCS + sync + bundle loop is not implemented in current Android C ABI/JNI/app scope and is BLOCKED (needs scope/user decision or additional Android transport binding)."
+        },
+        {
+          "criterion": "JNI 生命周期/线程/异常/取消测试通过。",
+          "status": "PASS",
+          "note": "12/12 JNI checks PASS on real device: ABI/contract versions, capabilities JSON, task create/begin/cancel/cancel-confirm, background callback worker thread/completion, exception mapping to IllegalArgumentException, Java worker lifecycle, released context rejection."
+        },
+        {
+          "criterion": "SAF 授权和撤销行为通过。",
+          "status": "PASS",
+          "note": "Real device SAF picker flow: persisted read+write tree grant content://.../tree/workspace PASS; grant survives force-stop PASS; revoke releases grant PASS."
+        },
+        {
+          "criterion": "AAR 产物可追溯并可由测试 App 加载。",
+          "status": "PASS",
+          "note": "AAR/target/test APK hashes and source/toolchain traceability recorded; built artifacts installed and test App loaded JNI library and ran checks on real device."
+        }
+      ],
+      "tests": [
+        {
+          "command": "adb -s 3acc2e3b shell am instrument -w -e phase grant com.loremesh.loandroid.demo.test/com.loremesh.loandroid.demo.test.LoInstrumentation",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-3/evidence/P3-04-ANDROID/android-sdk-conformance.log"
+        },
+        {
+          "command": "adb -s 3acc2e3b shell am instrument -w -e phase verify com.loremesh.loandroid.demo.test/com.loremesh.loandroid.demo.test.LoInstrumentation",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-3/evidence/P3-04-ANDROID/android-sdk-conformance.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-3/evidence/P3-04-ANDROID/android-device-matrix.json",
+        "docs/phase-3/evidence/P3-04-ANDROID/android-sdk-conformance.log",
+        "docs/phase-3/evidence/P3-04-ANDROID/aar-build-load.log",
+        "docs/phase-3/evidence/P3-04-ANDROID/android-aar-traceability.json",
+        "docs/phase-3/evidence/P3-04-ANDROID/lo-android-sdk-0.1.0.aar",
+        "docs/phase-3/evidence/P3-04-ANDROID/lo-android-target.apk",
+        "docs/phase-3/evidence/P3-04-ANDROID/lo-android-test.apk"
+      ]
+    },
+    {
+      "task_id": "P3-05-HARMONY-WASM-SPIKES",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "输出每个平台 Capability Matrix。",
+          "status": "PASS",
+          "note": "platform-capability-matrix.md covers HarmonyOS, Chromium, Safari, Firefox, Web WASM, Desktop macOS/Windows/Linux."
+        },
+        {
+          "criterion": "所有未通过能力标 BLOCKED/DEFERRED。",
+          "status": "PASS",
+          "note": "platform-blocker-register.json marks Harmony HAP/device BLOCKED, Safari BLOCKED, Firefox BLOCKED, cross-origin SSE DEFERRED, WASM local VCS/OPFS/IndexedDB DEFERRED, Windows/Linux runners BLOCKED."
+        },
+        {
+          "criterion": "至少覆盖真实 Harmony 设备和两个浏览器引擎的测试计划/证据；不能访问时明确 NEEDS_USER_INPUT。",
+          "status": "PASS",
+          "note": "Harmony device and Safari explicitly NEEDS_USER_INPUT with exact missing prerequisites; Chromium smoke evidence recorded; Firefox BLOCKED not installed; test plan/blocker register covers both engines."
+        },
+        {
+          "criterion": "不阻断 V0.1 Gate。",
+          "status": "PASS",
+          "note": "Spike task explicitly declared non-blocking for V0.1 in task scope; unverified capabilities remain Experimental/DEFERRED."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/sdk-typescript/run_sdk_tests.py (browser smoke path shared with P3-06)",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/browser-runtime-smoke.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-3/evidence/P3-05-PLATFORM-SPIKES/harmony-capability-report.md",
+        "docs/phase-3/evidence/P3-05-PLATFORM-SPIKES/wasm-capability-report.md",
+        "docs/phase-3/evidence/P3-05-PLATFORM-SPIKES/platform-blocker-register.json",
+        "docs/phase-3/evidence/P3-05-PLATFORM-SPIKES/platform-capability-matrix.md"
+      ]
+    },
+    {
+      "task_id": "P3-06-TYPESCRIPT-SDK",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "TypeScript SDK 从 Contract 生成的 DTO/Client 与源文件无漂移。",
+          "status": "PASS",
+          "note": "check_drift reports 28 schemas, 34 operations, 4 generated files, 0 drift."
+        },
+        {
+          "criterion": "认证注入、Capability Query、Task Handle、取消、SSE 断点恢复和结构化错误通过 Conformance。",
+          "status": "PASS",
+          "note": "16 conformance checks PASS against real Lo Server: health/auth injection, structured 401/400 errors, repo/branch, capability query/guard, transfer capability, canonical event schema, legacy adapter, SSE AbortSignal and Last-Event-ID resume, Task Handle wait/cancel. One documented gap: server emits legacy SSE shape; canonical validation requires explicit adapter opt-in."
+        },
+        {
+          "criterion": "Data Plane 使用受控 Transfer Capability、边界检查和版本协商。",
+          "status": "PASS",
+          "note": "Controlled upload capability checked for direction/object/max_bytes/expiry; frames bounded/validated; protocol version negotiation and boundary checks PASS."
+        },
+        {
+          "criterion": "运行时支持矩阵有真实测试证据；未验证的 Browser/WASM 能力明确标记 Experimental/DEFERRED。",
+          "status": "PASS",
+          "note": "Node real-server conformance VERIFIED; Chromium headless ESM/schema/crypto/fetch smoke PASS; browser local VCS/WASM/OPFS/IndexedDB and cross-origin browser SSE marked DEFERRED/NOT_VERIFIED/Experimental."
+        },
+        {
+          "criterion": "SDK 版本独立发布，兼容范围、迁移说明和示例齐全。",
+          "status": "PASS",
+          "note": "@loremesh/sdk 0.1.0 release manifest records independent semver, compatibility ranges, first-release migration notes and README examples; runtime support matrix included."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/sdk-typescript/run_sdk_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/typescript-sdk-conformance.log"
+        },
+        {
+          "command": "cd bindings/typescript && node tools/check_drift.mjs",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/generated-client-drift.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/typescript-sdk-conformance.log",
+        "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/generated-client-drift.log",
+        "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/browser-runtime-smoke.log",
+        "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/typescript-runtime-capability-matrix.json",
+        "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/typescript-sdk-release-manifest.json"
+      ]
+    }
+  ],
+  "notes": [
+    "Phase 3 completed all safe independent work locally; gate is NEEDS_USER_INPUT because P3-02/P3-03/P3-04 have unresolved platform scope/access blockers.",
+    "P3-03: iOS simulator build/link/lifecycle smoke and XCFramework device+simulator slices PASS; real iOS device E2E and file authorization revoke/termination recovery require physical device + Apple signing/provisioning (user input).",
+    "P3-04: real ARM64 Redmi device JNI lifecycle/thread/cancel/exception + SAF grant/persistence/revoke + AAR load PASS. Real-device local VCS + sync + bundle loop is not exposed by current Android C ABI/JNI/app and is not claimed; user decision needed on Android scope/implementation.",
+    "P3-02: macOS arm64 Stable verified end-to-end with artifact traceability and SBOM; Windows x64 / Linux x64 / Linux arm64 have no available runners and are BLOCKED/not Stable.",
+    "P3-05 spike deliverables are complete and non-blocking for V0.1: HarmonyOS cross-compile VERIFIED_BUILD_ONLY, device E2E NEEDS_USER_INPUT (hdc empty); Chromium smoke PASS, Safari NEEDS_USER_INPUT (Allow Remote Automation), Firefox BLOCKED (not installed), cross-origin SSE DEFERRED, WASM local VCS/OPFS/IndexedDB DEFERRED.",
+    "P3-06 @loremesh/sdk 0.1.0 drift 0, 16 real-server conformance checks PASS, Chromium browser smoke PASS, release manifest/runtime matrix present. Documented gap: server emits legacy SSE event shape; canonical EventEnvelope requires explicit adapter/wireFormat opt-in.",
+    "Git repository metadata is absent, so commit is null; source traceability records workspace state. No physical iOS device, no Harmony device, and no Windows/Linux runners were available for this gate."
+  ]
+}

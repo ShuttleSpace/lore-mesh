@@ -1,0 +1,6 @@
+START mode=normal pid=74349 dir=/Users/humphrey/Library/Developer/CoreSimulator/Devices/6D7192EF-7F90-4033-A7FC-AA70017D9C6F/data/Containers/Data/Application/A759290D-06F2-4B73-A8BC-B160F9657947/Documents/lospike
+RECOVER result=-1
+ROUNDTRIP result=1
+KEYCHAIN_REOPEN pt=keychain-secret-v1
+KEYCHAIN result=1
+RESULT ok=1 rec=-1

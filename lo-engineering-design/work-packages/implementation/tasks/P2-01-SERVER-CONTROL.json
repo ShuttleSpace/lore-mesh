@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0",
+  "id": "P2-01-SERVER-CONTROL",
+  "title": "Lo Server Gateway 与 Control Plane",
+  "phase": "Phase 2",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "CRITICAL",
+  "owner_role": "Server Architect",
+  "depends_on": [
+    "P1-01-LORE-ADAPTER",
+    "P0-02"
+  ],
+  "parallel_group": null,
+  "objective": "实现单节点 Lo Server 的统一对外入口与 REST/JSON 控制面。",
+  "scope": [
+    "Gateway、Application Services、OpenAPI、错误、认证中间件。",
+    "默认安全监听，显式公网绑定/TLS/反向代理信任配置。",
+    "lo server init/start/stop/status/logs/doctor/run --foreground。",
+    "不直接向客户端暴露 Lore Server 后端。"
+  ],
+  "allowed_paths": [
+    "apps/lo-server/**",
+    "crates/lo-server-*/**",
+    "contracts/openapi/**",
+    "tests/server/control/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "SRV-001"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "真实 Lo Server 进程可启动并提供已定义 API。",
+    "OpenAPI 与实现一致。",
+    "反向代理/SSE/HTTP2 行为有测试。",
+    "服务端无后台 Mesh 复制调度。"
+  ],
+  "verification": [
+    "OpenAPI validation",
+    "server lifecycle integration tests",
+    "proxy/host header tests",
+    "TLS tests"
+  ],
+  "expected_evidence": [
+    "server-control-api.yaml",
+    "server-lifecycle.log",
+    "gateway-security-test.log"
+  ],
+  "resource_budget": {
+    "network": "only via approved test endpoints",
+    "credentials": "test credentials only; secrets via Credential Broker",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Use isolated test repositories and disposable server data. Every publish-like operation must be idempotent and reconciled by OperationId/remote state before retry. Preserve artifacts and raw logs.",
+  "blocker_policy": "Do all safe independent work. Record exact missing API/credential/device/policy evidence and mark BLOCKED or NEEDS_USER_INPUT. Do not use private Lore APIs or relax security to pass tests.",
+  "forbidden_actions": [
+    "HA/多节点共识",
+    "直接暴露私有 Lore 服务端口",
+    "未经授权的公网监听"
+  ]
+}

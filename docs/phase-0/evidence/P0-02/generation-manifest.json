@@ -1,0 +1,23 @@
+{
+  "compat_baseline": "contracts/compat/baseline-v1.json",
+  "contract_version": "1.0.0",
+  "generator": "contract-gen",
+  "generator_version": "1.0.0",
+  "outputs": [
+    "bindings/generated/contract-manifest.json",
+    "bindings/generated/catalog.json",
+    "bindings/generated/rust/src/lib.rs"
+  ],
+  "schema_version": "1.0",
+  "sources": {
+    "contracts/c/lo_public.h": "5c0fd68c8f1797caf7f7a0520590a10904811deec6b5f46f3c40448c3006a81e",
+    "contracts/events/event-envelope.schema.json": "700cd6ae4d6c735abc99280ec0b2019c350c12d50854171e427b4d7d3e3814b7",
+    "contracts/json-schema/errors/api-error.schema.json": "37ec758fb3a8e4581e2200dac5ae65323522df130b43d3c355f49c74f10312f1",
+    "contracts/json-schema/errors/cli-envelope.schema.json": "640e2e2f1846806877b1907fbe5a525fb6806c75afb1e4955c492532b1e38603",
+    "contracts/json-schema/errors/exit-codes.json": "353f14d8b9a1d4b10d5a6fb3fe679db4a59bf26813b92f06583e6e216252ed3e",
+    "contracts/lore-capability-map/requirement-api-evidence.csv": "66538d47e208184ee76035634a7a45e63f47b1a638473192f6c96097019d3e00",
+    "contracts/openapi/lo-control-plane-v1.yaml": "2a7b5ae12e94bdfb970fbcc788b0cceff05e88b575ee5fd3712d6d42144f39b9",
+    "contracts/protobuf/lo_data_plane.proto": "571d5984db63e86f85f44fcc412213d60455cfabd8fae4550c0fed845f16b27e",
+    "contracts/wit/lo-extension.wit": "682b814a9ead270b6a9c200c174a979aaed5cc59fe63c62cf06a5a869c6769e5"
+  }
+}

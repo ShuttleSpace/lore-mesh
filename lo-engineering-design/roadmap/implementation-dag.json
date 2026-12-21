@@ -1,0 +1,122 @@
+{
+  "schema_version": "1.0",
+  "project": "lo",
+  "current_gate": "PHASE_MINUS_1_NOT_STARTED",
+  "rules": [
+    "No Phase N+1 before Phase N Gate PASS.",
+    "All platform promotion decisions are independent.",
+    "V0.1 has no Remote-to-Remote Bridge, no HA, no GUI, and no required Bundle Clone."
+  ],
+  "phases": [
+    {
+      "id": "PHASE_MINUS_1",
+      "name": "Lore and Host Feasibility",
+      "gate": "GATE_MINUS_1",
+      "depends_on": [],
+      "work_packages": [
+        "P-1-01",
+        "P-1-02",
+        "P-1-03",
+        "P-1-04",
+        "P-1-05",
+        "P-1-06",
+        "P-1-07",
+        "P-1-08"
+      ]
+    },
+    {
+      "id": "PHASE_0",
+      "name": "Engineering Foundation and Contract Freeze",
+      "gate": "GATE_0",
+      "depends_on": [
+        "GATE_MINUS_1"
+      ],
+      "work_packages": [
+        "P0-01",
+        "P0-02",
+        "P0-03",
+        "P0-04",
+        "P0-05",
+        "P0-06",
+        "P0-07",
+        "P0-08",
+        "P0-09",
+        "P0-10"
+      ]
+    },
+    {
+      "id": "PHASE_1",
+      "name": "Core and Local VCS",
+      "gate": "GATE_1",
+      "depends_on": [
+        "GATE_0"
+      ],
+      "work_packages": [
+        "P1-01-LORE-ADAPTER",
+        "P1-02-LOCAL-VCS",
+        "P1-03-WORKSPACE-INDEX",
+        "P1-04-CLI-AUTOMATION",
+        "P1-05-LOCAL-RECOVERY"
+      ]
+    },
+    {
+      "id": "PHASE_2",
+      "name": "Lo Server, Remote Sync, Bundle and Conflict",
+      "gate": "GATE_2",
+      "depends_on": [
+        "GATE_1"
+      ],
+      "work_packages": [
+        "P2-01-SERVER-CONTROL",
+        "P2-02-AUTHZ-CATALOG",
+        "P2-03-DATA-TRANSFER",
+        "P2-04-SYNC-ENGINE",
+        "P2-05-BUNDLE-V1",
+        "P2-06-CONFLICT-SESSION"
+      ]
+    },
+    {
+      "id": "PHASE_3",
+      "name": "V0.1 Desktop/Android/iOS SDK Integration",
+      "gate": "GATE_3",
+      "depends_on": [
+        "GATE_0",
+        "GATE_1",
+        "GATE_2"
+      ],
+      "work_packages": [
+        "P3-01-C-ABI",
+        "P3-02-DESKTOP",
+        "P3-03-IOS",
+        "P3-04-ANDROID",
+        "P3-05-HARMONY-WASM-SPIKES",
+        "P3-06-TYPESCRIPT-SDK"
+      ]
+    },
+    {
+      "id": "PHASE_4",
+      "name": "Security, Performance, Operations and V0.1 Release",
+      "gate": "GATE_4",
+      "depends_on": [
+        "GATE_2",
+        "GATE_3"
+      ],
+      "work_packages": [
+        "P4-01-SECURITY-CONFORMANCE",
+        "P4-02-FAULT-PERFORMANCE",
+        "P4-03-BACKUP-DR",
+        "P4-04-RC-RELEASE"
+      ]
+    }
+  ],
+  "deferred": [
+    "Remote-to-Remote Bridge",
+    "Lo Server HA / multi-node coordination",
+    "GUI",
+    "Bundle Clone without formal Lore public API",
+    "full Git bidirectional bridge",
+    "third-party plugin auto-install/execute",
+    "official Flutter/RN SDK",
+    "HarmonyOS/WASM Stable promotion"
+  ]
+}

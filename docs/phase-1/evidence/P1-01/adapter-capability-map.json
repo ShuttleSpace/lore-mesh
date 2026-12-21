@@ -1,0 +1,150 @@
+{
+  "schema_version": "1.0",
+  "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+  "capabilities": [
+    {
+      "capability": "repository.init",
+      "support": "SUPPORTED",
+      "public_api": "lore repository create",
+      "evidence": "docs/phase-minus-1/api-inventory/public-api-inventory.json"
+    },
+    {
+      "capability": "repository.open",
+      "support": "SUPPORTED",
+      "public_api": "lo open validates worktree; Lore status --json",
+      "evidence": "docs/phase-minus-1/lore-baseline/raw/lore-subcommand-help.txt"
+    },
+    {
+      "capability": "repository.clone",
+      "support": "SUPPORTED",
+      "public_api": "lore clone",
+      "evidence": "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md"
+    },
+    {
+      "capability": "workspace.status",
+      "support": "SUPPORTED",
+      "public_api": "lore status --scan/--json",
+      "evidence": "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md"
+    },
+    {
+      "capability": "vcs.stage",
+      "support": "SUPPORTED",
+      "public_api": "lore stage",
+      "evidence": "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md"
+    },
+    {
+      "capability": "vcs.commit",
+      "support": "SUPPORTED",
+      "public_api": "lore commit",
+      "evidence": "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md"
+    },
+    {
+      "capability": "vcs.diff",
+      "support": "SUPPORTED",
+      "public_api": "lore diff",
+      "evidence": "docs/phase-minus-1/lore-baseline/raw/lore-subcommand-help.txt"
+    },
+    {
+      "capability": "vcs.log",
+      "support": "SUPPORTED",
+      "public_api": "lore history --oneline",
+      "evidence": "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md"
+    },
+    {
+      "capability": "vcs.show",
+      "support": "SUPPORTED",
+      "public_api": "lore file write --revision ... --output ...",
+      "evidence": "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md"
+    },
+    {
+      "capability": "branch.list",
+      "support": "SUPPORTED",
+      "public_api": "lore branch list",
+      "evidence": "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md"
+    },
+    {
+      "capability": "branch.create",
+      "support": "SUPPORTED",
+      "public_api": "lore branch create",
+      "evidence": "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md"
+    },
+    {
+      "capability": "branch.switch",
+      "support": "SUPPORTED",
+      "public_api": "lore branch switch",
+      "evidence": "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md"
+    },
+    {
+      "capability": "branch.archive",
+      "support": "SUPPORTED",
+      "public_api": "lore branch archive",
+      "evidence": "docs/phase-minus-1/lore-baseline/raw/lore-subcommand-help.txt"
+    },
+    {
+      "capability": "branch.rename",
+      "support": "UNSUPPORTED",
+      "public_api": "no public Lore rename command; API gap register",
+      "evidence": "docs/phase-minus-1/api-inventory/api-gap-register.md"
+    },
+    {
+      "capability": "branch.copy",
+      "support": "UNSUPPORTED",
+      "public_api": "no public Lore copy command; API gap register",
+      "evidence": "docs/phase-minus-1/api-inventory/api-gap-register.md"
+    },
+    {
+      "capability": "branch.delete",
+      "support": "UNSUPPORTED",
+      "public_api": "no public Lore delete command; use archive",
+      "evidence": "docs/phase-minus-1/api-inventory/api-gap-register.md"
+    },
+    {
+      "capability": "sync.push",
+      "support": "SUPPORTED",
+      "public_api": "lore push (CAS enforced by Lore; conflict exit 41)",
+      "evidence": "docs/phase-minus-1/fragment-cas/cas-race-test.log"
+    },
+    {
+      "capability": "sync.pull",
+      "support": "SUPPORTED",
+      "public_api": "lore sync --remote / lore sync",
+      "evidence": "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md"
+    },
+    {
+      "capability": "repository.verify",
+      "support": "SUPPORTED",
+      "public_api": "lore repository verify",
+      "evidence": "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md"
+    },
+    {
+      "capability": "fragment.query",
+      "support": "SUPPORTED",
+      "public_api": "lore repository store immutable query <addr> --recurse --local --json",
+      "evidence": "docs/phase-minus-1/fragment-cas/fragment-api-capability.json"
+    },
+    {
+      "capability": "merge",
+      "support": "DEFERRED",
+      "public_api": "Lore has branch merge, but Lo V0.1 does not enable merge without conflict/session gate",
+      "evidence": "docs/phase-minus-1/api-inventory/api-gap-register.md"
+    },
+    {
+      "capability": "rebase",
+      "support": "DEFERRED",
+      "public_api": "not proven by Phase -1 public API probes",
+      "evidence": "docs/phase-minus-1/api-inventory/api-gap-register.md"
+    },
+    {
+      "capability": "cherry-pick",
+      "support": "DEFERRED",
+      "public_api": "not proven by Phase -1 public API probes",
+      "evidence": "docs/phase-minus-1/api-inventory/api-gap-register.md"
+    },
+    {
+      "capability": "revert",
+      "support": "DEFERRED",
+      "public_api": "not proven by Phase -1 public API probes",
+      "evidence": "docs/phase-minus-1/api-inventory/api-gap-register.md"
+    }
+  ]
+}

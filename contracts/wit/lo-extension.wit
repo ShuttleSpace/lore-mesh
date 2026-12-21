@@ -1,0 +1,29 @@
+package lo:extension@1.0.0;
+
+interface host {
+  record capability {
+    name: string,
+    level: u8,
+  }
+
+  record task-request {
+    operation-id: string,
+    command: string,
+    payload: list<u8>,
+  }
+
+  record task-result {
+    task-id: string,
+    state: string,
+    payload: list<u8>,
+  }
+
+  get-capabilities: func() -> list<capability>;
+  submit: func(request: task-request) -> task-result;
+  cancel: func(task-id: string) -> bool;
+}
+
+world extension {
+  import host;
+  export run: func(request: host::task-request) -> host::task-result;
+}

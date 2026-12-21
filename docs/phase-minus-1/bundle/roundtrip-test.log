@@ -1,0 +1,13 @@
+create exit=0: created /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/bundle-test-0fhv50ep/ok.lob files=3 bytes=2102170 revision=40ddc778e13fec2d9cb0b5490ea9c0a56bd9a45d415492366335995fa7f4ddbf
+inspect exit=0: {
+  "bundle_format": "lo-bundle-spike/1",
+  "repository_id": "01a2939a53287088a857ff7923ac650a",
+  "branch": "main",
+  "revision": "40ddc778e13fec2d9cb0b5490ea9c0a56bd9a45d415492366335995fa7f4ddbf",
+  "files": 3,
+  "frames": 34,
+  "total_size": 2102170,
+  "digest": "176d24e2f50b1087a4668f06ee0012df7e87f131a2295756d88e3f981235cb38"
+}
+verify exit=0: {"verify": "PASS", "repository_id": "01a2939a53287088a857ff7923ac650a", "branch": "main", "revision": "40ddc778e13fec2d9cb0b5490ea9c0a56bd9a45d415492366335995fa7f4ddbf", "files": [["README.md", "8a8f60ecb09b7e64c6d5214a8043865e608507db8c3f61f995eae6d078875901", 4], ["vendor/lib/data.bin", "88d47f1133f22a436e13975023db77887df2d2d6dac00233dd1f76ad96442c5b", 2097152], ["vendor/lib/small.txt", "996a1831d4f8cbd4babb46e72950d5249d0a04da2c6bcbdbd0b28bd1c2e75972", 7]]}
+roundtrip_files=3 roundtrip_HASH_MATCH=PASS repository_id=01a2939a53287088a857ff7923ac650a revision=40ddc778e13fec2d9cb0b5490ea9c0a56bd9a45d415492366335995fa7f4ddbf

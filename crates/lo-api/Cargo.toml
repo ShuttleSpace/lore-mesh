@@ -1,0 +1,10 @@
+[package]
+name = "lo-api"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lo-domain = { path = "../lo-domain" }
+lo-host = { path = "../lo-host" }
+lo-lore-adapter = { path = "../lo-lore-adapter" }
+lo-state-store = { path = "../lo-state-store" }

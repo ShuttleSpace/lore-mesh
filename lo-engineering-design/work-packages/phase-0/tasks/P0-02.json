@@ -1,0 +1,62 @@
+{
+  "schema_version": "1.0",
+  "id": "P0-02",
+  "title": "集中 Contract Source 与代码生成",
+  "phase": "Phase 0",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "HIGH",
+  "owner_role": "API/Contract Lead",
+  "depends_on": [
+    "P0-01"
+  ],
+  "parallel_group": null,
+  "objective": "建立 OpenAPI、Protobuf、WIT、JSON Schema、C Header 的权威源目录和确定性生成流程。",
+  "scope": [
+    "建立各 Contract 版本和命名约定。",
+    "生成 DTO/Client/常量/基础绑定；手写语言 Wrapper 与生成物分离。",
+    "生成结果带来源版本与 Hash。",
+    "CI/lo-dev 检测未提交生成物和漂移。"
+  ],
+  "allowed_paths": [
+    "contracts/**",
+    "tools/contract-gen/**",
+    "bindings/generated/**",
+    "tests/contract/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "ENG-002"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "每种 Contract 有 source-of-truth 文件和版本字段。",
+    "从干净环境可重复生成。",
+    "二次生成无 diff。",
+    "Contract Breaking Change 有兼容规则和测试。"
+  ],
+  "verification": [
+    "`./tools/lo-dev codegen`",
+    "`./tools/lo-dev codegen --check`",
+    "Contract lint / compatibility tests"
+  ],
+  "expected_evidence": [
+    "contract-catalog.md",
+    "generation-manifest.json",
+    "codegen-clean.log",
+    "contract-lint.log"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "手改生成文件作为源",
+    "不同语言重复定义不一致 DTO",
+    "将 Lore 私有结构体原样暴露为公共 Contract"
+  ]
+}

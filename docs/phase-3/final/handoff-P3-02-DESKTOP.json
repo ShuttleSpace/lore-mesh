@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P3-02-DESKTOP",
+  "status": "NEEDS_USER_INPUT",
+  "missing_input": [
+    "Windows x64 host/runner with Rust/MSVC toolchain and signing credential",
+    "Linux x64 and Linux arm64 hosts/runners with Rust toolchain"
+  ],
+  "missing_evidence": [
+    "Windows/Linux desktop matrix execution logs",
+    "package install/upgrade tests on Windows/Linux",
+    "signed/notarized artifacts for declared Stable platforms if required"
+  ],
+  "owner": "Desktop Platform Lead / user",
+  "next_action": "Provide Windows/Linux runners or approve keeping only macOS arm64 Stable and deferring other targets.",
+  "blocked_tasks": [
+    "P4-02-FAULT-PERFORMANCE",
+    "P4-04-RC-RELEASE"
+  ],
+  "side_effects_started": false
+}

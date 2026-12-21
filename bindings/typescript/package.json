@@ -1,0 +1,30 @@
+{
+  "name": "@loremesh/sdk",
+  "version": "0.1.0",
+  "description": "Official Lo remote control-plane TypeScript SDK",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "generate": "node tools/generate.mjs",
+    "check-drift": "node tools/check_drift.mjs",
+    "build": "tsc -p tsconfig.json",
+    "test": "node tests/conformance.mjs",
+    "verify": "node tools/check_drift.mjs && tsc -p tsconfig.json",
+    "release-manifest": "node tools/write_release_manifest.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "yaml": "^2.8.1"
+  }
+}

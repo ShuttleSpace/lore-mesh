@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0",
+  "links": [
+    { "link_id": "link-1", "revision_id": "rev-1", "fragment_id": "frag-1", "path": "README.md" },
+    { "link_id": "link-2", "revision_id": "rev-2", "fragment_id": "frag-2", "path": "src/lib.txt" },
+    { "link_id": "link-3", "revision_id": "rev-3", "fragment_id": "frag-3", "path": "docs/notes.md" }
+  ]
+}

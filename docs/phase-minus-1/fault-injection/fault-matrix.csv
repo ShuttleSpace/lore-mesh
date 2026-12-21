@@ -1,0 +1,11 @@
+scenario,stage,fault,status,recovery_behavior,log
+"kill_during_commit","Intent/Stage commit","SIGKILL mid-commit","PASS","state consistent; history unchanged; retry roundtrip sha match","kill_during_commit.log"
+"kill_during_push","Fragment Transfer/CAS Publish","SIGKILL mid-push","PASS","OUTCOME_UNKNOWN resolved by remote reread; retry idempotent","kill_during_push.log"
+"server_offline","Network/remote","Server terminated before push","PASS","push fails, local commit retained, restart push success","server_offline.log"
+"cas_conflict","CAS Publish","Concurrent branch update","PASS","stale push rejected, local history preserved, verify OK","cas_conflict.log"
+"disk_full","Fragment/Store write","12MiB HFS volume full (ballast) + 4MiB random file","PASS","local commit retained; push fails with server error code 3; remove ballast; push retry succeeds","disk_full.log"
+"permission_io","Store write","read-only server store directory","PASS","local commit retained; push fails; restore permissions; push retry succeeds","permission_io.log"
+"duplicate_operation_id","Intent","duplicate ID / same and different request (surrogate: repository create explicit ID)","PASS","same id+same request idempotent; same id+different name rejected; different description accepted (finding)","idempotency.log"
+"cancel_vs_publish_race","CAS Publish","SIGKILL mid-push surrogate (same run as kill_during_push); push has no cooperative cancel API","PASS (SIGKILL surrogate in flight)","OUTCOME_UNKNOWN resolved by remote reread; retry safe","cancel_vs_publish_race.log"
+"sqlite_corruption","Verify/Store","SQLite corruption (isolated control-state fixture; approved harness)","PASS","corruption detected (integrity error); restore clean backup; mark OUTCOME_UNKNOWN; reread remote before retry; no duplicate publish; no Lore store edits","sqlite_corruption.log"
+"sqlite_lock_conflict","Store control-state","External BEGIN EXCLUSIVE lock held during intent","PASS","writer gets SQLITE_BUSY/locked; no partial operation row; retry after lock release succeeds","sqlite_corruption.log"

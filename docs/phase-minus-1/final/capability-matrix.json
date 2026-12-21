@@ -1,0 +1,603 @@
+{
+  "schema_version": "1.0",
+  "phase_id": "PHASE_MINUS_1",
+  "generated_at_utc": "2026-12-21T02:03:46Z",
+  "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+  "gate_decision": "PASS",
+  "capabilities": [
+    {
+      "requirement_id": "FEAS-001",
+      "title": "固定 Lore Commit、依赖状态与可复现工具链",
+      "status": "PASS",
+      "evidence": [
+        "docs/phase-minus-1/lore-baseline/baseline-report.md",
+        "docs/phase-minus-1/lore-baseline/lore-commit.txt",
+        "docs/phase-minus-1/toolchain-manifest.json",
+        "docs/phase-minus-1/dependency-inventory.json",
+        "docs/phase-minus-1/lore-baseline/build-probe-cli.log",
+        "docs/phase-minus-1/lore-baseline/build-probe-capi.log"
+      ],
+      "owner": "Architecture Owner / Tooling Engineer",
+      "workaround": "Maintain evidence and resolve noted API gaps before later promotion.",
+      "adr": "ADR-001",
+      "notes": "Fixed commit 8359fdf..., lockfile hash, manifest and real CLI/C API build probes. Non-hermetic dependency fetch and rust-objcopy warning recorded."
+    },
+    {
+      "requirement_id": "FEAS-002",
+      "title": "Lore 公共 API 能力盘点",
+      "status": "PASS",
+      "evidence": [
+        "docs/phase-minus-1/api-inventory/public-api-inventory.json",
+        "docs/phase-minus-1/api-inventory/symbol-export-list.txt",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md",
+        "docs/phase-minus-1/api-inventory/probe-build-logs/capi-release-build.log"
+      ],
+      "owner": "Lore Adapter Engineer",
+      "workaround": "Maintain evidence and resolve noted API gaps before later promotion.",
+      "adr": "ADR-002",
+      "notes": "C API 367 declarations / 189 operations and 179 CLI usages inventoried; explicit API gaps recorded."
+    },
+    {
+      "requirement_id": "FEAS-003",
+      "title": "真实 Lore Store 生命周期",
+      "status": "PASS",
+      "evidence": [
+        "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md",
+        "docs/phase-minus-1/store-lifecycle/store-api-trace.json",
+        "docs/phase-minus-1/store-lifecycle/multi-instance-test.log",
+        "docs/phase-minus-1/store-lifecycle/crash-recovery-test.log",
+        "docs/phase-minus-1/store-lifecycle/test-run-meta.json",
+        "docs/phase-minus-1/store-lifecycle/test-fixtures/fixture-summary.txt"
+      ],
+      "owner": "Lore Adapter Engineer",
+      "workaround": "Maintain evidence and resolve noted API gaps before later promotion.",
+      "adr": "ADR-002",
+      "notes": "Real Lore store lifecycle, multi-instance isolation, CAS race refusal and crash recovery passed via public CLI trace."
+    },
+    {
+      "requirement_id": "FEAS-004",
+      "title": "Fragment、Link Closure 与 Ref CAS",
+      "status": "PASS",
+      "evidence": [
+        "docs/phase-minus-1/fragment-cas/fragment-api-capability.json",
+        "docs/phase-minus-1/fragment-cas/link-closure-report.md",
+        "docs/phase-minus-1/fragment-cas/cas-race-test.log",
+        "docs/phase-minus-1/fragment-cas/transfer-resume-test.log",
+        "docs/phase-minus-1/fragment-cas/partition-boundary-test.log"
+      ],
+      "owner": "Sync Engine Engineer",
+      "workaround": "Maintain evidence and resolve noted API gaps before later promotion.",
+      "adr": "ADR-005",
+      "notes": "Fragment query/verify, Link closure, fragment-level retry and branch-push CAS verified. Unsupported states/checkpoint/C-API runtime gaps recorded in API gap register; no sub-fragment checkpoint claim."
+    },
+    {
+      "requirement_id": "FEAS-005",
+      "title": "真实跨平台 Host 能力",
+      "status": "PASS",
+      "evidence": [
+        "docs/phase-minus-1/host-spikes/desktop-host-report.md",
+        "docs/phase-minus-1/host-spikes/android-device-report.md",
+        "docs/phase-minus-1/host-spikes/ios-device-report.md",
+        "docs/phase-minus-1/host-spikes/device-matrix.json",
+        "docs/phase-minus-1/host-spikes/raw-logs/desktop-probe.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-install.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-normal-fresh.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-recover.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-saf.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-saf-revoke.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-recover.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-fresh-normal.log",
+        "docs/phase-minus-1/lore-baseline/raw/toolchain-raw.txt",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-normal-regression.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-picker.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-bookmark.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-revoke.log",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-picker-browse.png",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-picker-file.png",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-bookmark-result.png",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-revoke-result.png"
+      ],
+      "owner": "Platform Integration Lead",
+      "workaround": "Desktop/Android real-host PASS; iOS Simulator PASS under user-approved Phase -1 scope adjustment (m01414). Physical iOS device/signing remains required before Phase 3 Stable promotion; do not claim real-device proof.",
+      "adr": "ADR-003",
+      "notes": "Desktop minimal persistent/recovery probe PASS; Android real-device Xiaomi 24117RK2CC Android17/API37/arm64-v8a PASS (JNI, KeyStore, SAF/revoke, kill/recovery; Java/JNI demo only, no Kotlin SDK); iOS Simulator PASS under approved scope (Document Picker selection/bookmark/revoke, Keychain add/reopen, kill/recovery, normal regression). Physical iOS device not claimed (0 signing identities; Phase 3 promotion gate). Simulator stopAccessing same-process read observed readable=1; revoke verified by provider app removal."
+    },
+    {
+      "requirement_id": "FEAS-006",
+      "title": "Bundle V1 真实闭环",
+      "status": "PASS",
+      "evidence": [
+        "docs/phase-minus-1/bundle/bundle-format-spike.md",
+        "docs/phase-minus-1/bundle/bundle-capability.json",
+        "docs/phase-minus-1/bundle/roundtrip-test.log",
+        "docs/phase-minus-1/bundle/malformed-input-tests.log",
+        "docs/phase-minus-1/bundle/clone-api-decision.md",
+        "docs/phase-minus-1/bundle/api-probes.log",
+        "docs/phase-minus-1/bundle/import-to-existing-replica-analysis.md"
+      ],
+      "owner": "Bundle Engineer",
+      "workaround": "V0.1 bundle scope is export/inspect/verify/transfer only per user-approved Option C (m01414); at pinned Lore API import-to-existing-replica remains technically BLOCKED (no public API), and Bundle Clone remains DEFERRED. URL clone is the supported path; no private Store writes.",
+      "adr": "ADR-004",
+      "notes": "Bundle create/inspect/verify/roundtrip and malformed tests PASS; import into existing same-identity Replica is explicitly BLOCKED at pinned Lore API and exempted from V0.1 by approved Option C scope adjustment (m01414); clone from bundle DEFERRED."
+    },
+    {
+      "requirement_id": "FEAS-007",
+      "title": "故障注入与恢复证据",
+      "status": "PASS",
+      "evidence": [
+        "docs/phase-minus-1/fault-injection/fault-matrix.csv",
+        "docs/phase-minus-1/fault-injection/recovery-evidence.json",
+        "docs/phase-minus-1/fault-injection/failure-analysis.md",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/setup.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/kill_during_commit.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/kill_during_push.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/server_offline.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/cas_conflict.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/disk_full.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/permission_io.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/idempotency.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/cancel_vs_publish_race.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/api_gaps.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/sqlite_corruption.log",
+        "docs/phase-minus-1/fault-injection/sqlite-control-state-evidence.json",
+        "tests/fault-injection/phase-minus-1/test_sqlite_control_state.py"
+      ],
+      "owner": "Reliability Engineer",
+      "workaround": "All fault scenarios PASS including approved isolated SQLite control-state harness (no Lore store edits); unknown outcomes reread remote before retry; P4-02 performance thresholds remain deferred.",
+      "adr": "ADR-006",
+      "notes": "Verified PASS: kill_during_commit, kill_during_push (in-flight SIGKILL), cancel_vs_publish_race (SIGKILL surrogate), server_offline, cas_conflict, disk_full, permission_io, duplicate-ID surrogate, SQLite corruption (3 injection points) and lock conflict on isolated fixture. Recorded findings: repository-create description mismatch, push lacks OperationId/cooperative cancel, 10s server flush window. No Lore private store edits."
+    },
+    {
+      "requirement_id": "FEAS-008",
+      "title": "Phase -1 Go/No-Go",
+      "status": "PASS",
+      "evidence": [
+        "docs/phase-minus-1/final/capability-matrix.json",
+        "docs/phase-minus-1/final/go-no-go.md",
+        "docs/phase-minus-1/final/adr-index.md",
+        "docs/phase-minus-1/final/independent-review.md",
+        "docs/phase-minus-1/final/phase-result.json"
+      ],
+      "owner": "Architecture Owner / Independent Verifier",
+      "workaround": "Gate -1 PASS recorded with user-approved scope adjustments; proceed to Phase 0 only, with Gate 0 required before Phase 1; do not skip gates.",
+      "adr": "ADR-007",
+      "notes": "Gate -1 PASS after independent review: FEAS-001..008 PASS; user-approved scope adjustments recorded for iOS Simulator (P-1-05), Bundle Option C (P-1-06), and isolated SQLite control-state harness (P-1-07). Physical iOS device, Bundle import, and P4-02 performance thresholds remain deferred/unclaimed."
+    },
+    {
+      "requirement_id": "ENG-001",
+      "title": "Monorepo 与可复现工具链",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-001",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "ENG-002",
+      "title": "Contract Source of Truth",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-001",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "ENG-003",
+      "title": "架构边界自动检查",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "ENG-004",
+      "title": "Domain Model 与状态机",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "ENG-005",
+      "title": "LoContext 与 Use Case API",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "ENG-006",
+      "title": "Host Capability Contract",
+      "status": "DEFERRED",
+      "evidence": [
+        "docs/phase-minus-1/host-spikes/device-matrix.json",
+        "docs/phase-minus-1/host-spikes/ios-device-report.md",
+        "docs/phase-minus-1/host-spikes/android-device-report.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Phase 0 P0-06 implements Host Capability Contract; Phase -1 host probe evidence is recorded with explicit levels/limitations.",
+      "adr": "ADR-003",
+      "notes": "Later-phase requirement (P0-06); Phase -1 host probes complete under approved scope (Desktop/Android real, iOS Simulator); contract implementation deferred to Phase 0."
+    },
+    {
+      "requirement_id": "ENG-007",
+      "title": "SQLite 控制状态与恢复",
+      "status": "DEFERRED",
+      "evidence": [
+        "docs/phase-minus-1/fault-injection/recovery-evidence.json",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/api_gaps.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/sqlite_corruption.log",
+        "docs/phase-minus-1/fault-injection/sqlite-control-state-evidence.json",
+        "tests/fault-injection/phase-minus-1/test_sqlite_control_state.py"
+      ],
+      "owner": "State Owner",
+      "workaround": "Phase 0 P0-07 implements SQLite control-state/migrations/backup/recovery; Phase -1 isolated fixture harness validates corruption/lock semantics.",
+      "adr": "ADR-006",
+      "notes": "Later-phase requirement (P0-07); Phase -1 isolated harness PASS without Lore store edits; production SQLite control-state implementation deferred to Phase 0."
+    },
+    {
+      "requirement_id": "ENG-008",
+      "title": "错误、事件与审计契约",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "ENG-009",
+      "title": "Conformance Kit 与 Fixtures",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "ENG-010",
+      "title": "CI 与 Agent Work Package Loop",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "CORE-001",
+      "title": "Lore Adapter 正式 API 集成",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-001",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "CORE-002",
+      "title": "本地 VCS 用例",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "CORE-003",
+      "title": "工作区索引与文件语义",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "CORE-004",
+      "title": "CLI 与机器接口",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "CORE-005",
+      "title": "本地操作恢复与维护",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "SRV-001",
+      "title": "Lo Server Control Plane",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "SRV-002",
+      "title": "身份、授权与 Catalog",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "SRV-003",
+      "title": "受控 Data Plane",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "SYNC-001",
+      "title": "Sync Plan 与 CAS 发布",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "BND-001",
+      "title": "Bundle V1",
+      "status": "DEFERRED",
+      "evidence": [
+        "docs/phase-minus-1/bundle/bundle-capability.json",
+        "docs/phase-minus-1/bundle/bundle-format-spike.md",
+        "docs/phase-minus-1/bundle/clone-api-decision.md",
+        "docs/phase-minus-1/bundle/import-to-existing-replica-analysis.md"
+      ],
+      "owner": "Bundle Engineer",
+      "workaround": "Phase 2 P2-05 Bundle V1; V0.1 scope adjustment (Option C, m01414) limits bundle to export/inspect/verify and defers import/clone; URL clone remains supported.",
+      "adr": "ADR-004",
+      "notes": "Later-phase requirement (P2-05); Bundle prototype create/inspect/verify PASS; identity-preserving import technically BLOCKED at pinned API and exempt for V0.1 by approved Option C; Bundle Clone DEFERRED."
+    },
+    {
+      "requirement_id": "CON-001",
+      "title": "Conflict Resolution Session",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "ABI-001",
+      "title": "稳定 C ABI",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "PLAT-001",
+      "title": "Desktop 真实 Host 与发布",
+      "status": "PASS",
+      "evidence": [
+        "docs/phase-minus-1/host-spikes/desktop-host-report.md",
+        "docs/phase-minus-1/host-spikes/raw-logs/desktop-probe.log"
+      ],
+      "owner": "Platform Integration Lead",
+      "workaround": "Maintain evidence and resolve noted API gaps before later promotion.",
+      "adr": "ADR-003",
+      "notes": "macOS host probe filesystem/fsync/rename/abrupt-exit recovery PASS; credential interface and full Lore-core host loading not run."
+    },
+    {
+      "requirement_id": "PLAT-002",
+      "title": "iOS Host 与 Swift SDK",
+      "status": "DEFERRED",
+      "evidence": [
+        "docs/phase-minus-1/host-spikes/ios-device-report.md",
+        "docs/phase-minus-1/host-spikes/device-matrix.json",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-native-build.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-build.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-fresh-normal.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-reopen.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-kill-stage.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-recover.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-run.log",
+        "docs/phase-minus-1/lore-baseline/raw/toolchain-raw.txt",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-normal-regression.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-picker.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-bookmark.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-revoke.log",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-picker-browse.png",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-picker-file.png"
+      ],
+      "owner": "Platform Integration Lead",
+      "workaround": "Phase 3 P3-03 iOS Swift SDK and Stable promotion; Phase -1 iOS Simulator host spike PASS under approved scope adjustment; physical device + signing identity/profile required before Stable.",
+      "adr": "ADR-003",
+      "notes": "Later-phase requirement (P3-03); Phase -1 Simulator PASS: Document Picker file selection, security-scoped access, bookmark save/reopen, revoke after provider removal, Keychain add/reopen, kill/recovery, normal regression. Physical-device run not claimed (no device, 0 signing identities); remains Phase 3 promotion gate. Simulator stopAccessing same-process read readable=1; revoke verified by provider removal."
+    },
+    {
+      "requirement_id": "PLAT-003",
+      "title": "Android Host 与 Kotlin SDK",
+      "status": "PASS",
+      "evidence": [
+        "docs/phase-minus-1/host-spikes/android-device-report.md",
+        "docs/phase-minus-1/host-spikes/device-matrix.json",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-info.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-native-build.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-build-recovery-fix.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-install.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-normal-fresh.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-keystore-reopen.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-kill-stage.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-recover.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-saf.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-saf-revoke.log",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/android-saf-picker.png"
+      ],
+      "owner": "Platform Integration Lead",
+      "workaround": "Use verified Android host behavior; handle SAF grant revocation as an explicit failure path.",
+      "adr": "ADR-003",
+      "notes": "Android real-device Xiaomi 24117RK2CC (Android 17/API37/arm64-v8a) PASS: real APK install, JNI sandbox roundtrip, KeyStore AES-GCM add/reopen, SAF create/read and persisted-URI revoke denial, process-kill recovery without exit callback. Host-probe acceptance only: spike is a Java/JNI demo; no Kotlin SDK surface is implemented or verified."
+    },
+    {
+      "requirement_id": "PLAT-004",
+      "title": "HarmonyOS / Browser WASM Spike",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-003",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "SDK-TS-001",
+      "title": "官方 TypeScript 远端 API SDK",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "SEC-001",
+      "title": "安全与供应链 Conformance",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "QUAL-001",
+      "title": "故障、耐久性和性能门槛",
+      "status": "DEFERRED",
+      "evidence": [
+        "docs/phase-minus-1/fault-injection/recovery-evidence.json",
+        "docs/phase-minus-1/fault-injection/failure-analysis.md",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/sqlite_corruption.log",
+        "docs/phase-minus-1/fault-injection/sqlite-control-state-evidence.json"
+      ],
+      "owner": "Reliability Engineer",
+      "workaround": "Phase 4 P4-02 sets and measures performance/resource/regression gates; Phase -1 fault/SQLite harness PASS; local baseline recorded for reference only.",
+      "adr": "ADR-006",
+      "notes": "Later-phase requirement (P4-02); Phase -1 fault injection PASS including isolated SQLite corruption/lock; local fixture baseline p50~0.7ms/p95~1.3ms (synthetic, not a P4 threshold). No performance threshold claim."
+    },
+    {
+      "requirement_id": "OPS-001",
+      "title": "服务端备份、恢复和升级",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    },
+    {
+      "requirement_id": "REL-001",
+      "title": "RC 与 V0.1 发布 Gate",
+      "status": "DEFERRED",
+      "evidence": [
+        "contracts/lore-capability-map/requirement-api-evidence.csv",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md"
+      ],
+      "owner": "Architecture Owner",
+      "workaround": "Deferred to later phase; Phase -1 only records requirement mapping. Do not claim implemented.",
+      "adr": "ADR-002",
+      "notes": "Later-phase requirement; not a Phase -1 capability PASS."
+    }
+  ]
+}

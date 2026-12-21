@@ -1,0 +1,46 @@
+{
+  "contract_version": "1.0.0",
+  "contracts": [
+    {
+      "kind": "openapi",
+      "path": "contracts/openapi/lo-control-plane-v1.yaml"
+    },
+    {
+      "kind": "protobuf",
+      "path": "contracts/protobuf/lo_data_plane.proto"
+    },
+    {
+      "kind": "wit",
+      "path": "contracts/wit/lo-extension.wit"
+    },
+    {
+      "kind": "c-header",
+      "path": "contracts/c/lo_public.h"
+    },
+    {
+      "kind": "json-schema",
+      "path": "contracts/events/event-envelope.schema.json"
+    },
+    {
+      "kind": "json-schema",
+      "path": "contracts/frames/transfer-frame.schema.json"
+    },
+    {
+      "kind": "json-schema",
+      "path": "contracts/json-schema/cli/cli-data.schema.json"
+    },
+    {
+      "kind": "json-schema",
+      "path": "contracts/json-schema/errors/api-error.schema.json"
+    },
+    {
+      "kind": "json-schema",
+      "path": "contracts/json-schema/errors/cli-envelope.schema.json"
+    },
+    {
+      "kind": "json-schema",
+      "path": "contracts/json-schema/errors/exit-codes.json"
+    }
+  ],
+  "schema_version": "1.0"
+}

@@ -1,0 +1,14 @@
+[package]
+name = "lo-testkit"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "lo-conformance"
+path = "src/main.rs"
+
+[dependencies]
+lo-domain = { path = "../lo-domain" }
+lo-api = { path = "../lo-api" }
+lo-host = { path = "../lo-host" }
+lo-state-store = { path = "../lo-state-store" }

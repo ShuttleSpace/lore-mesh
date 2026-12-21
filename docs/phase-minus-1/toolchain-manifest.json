@@ -1,0 +1,124 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P-1-01",
+  "generated_at_utc": "2026-12-20T13:08:03Z",
+  "lore": {
+    "repository": "https://github.com/EpicGames/lore.git",
+    "commit_sha": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+    "branch": "detached",
+    "dirty": false,
+    "submodule_count": 0,
+    "working_tree_status_file": "raw/git-status.txt",
+    "source_preserved": true
+  },
+  "tools": [
+    {
+      "name": "rustc",
+      "version": "1.100.1 (20ddd0171 2026-11-25)",
+      "source": "rustup toolchain stable-aarch64-apple-darwin",
+      "collection_command": "rustc --version"
+    },
+    {
+      "name": "cargo",
+      "version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "source": "rustup",
+      "collection_command": "cargo --version"
+    },
+    {
+      "name": "rustup",
+      "version": "rustup 1.29.0 (1980-01-01)",
+      "source": "rustup",
+      "collection_command": "rustup --version"
+    },
+    {
+      "name": "clang",
+      "version": "Apple clang version 21.0.0 (clang-2100.5.3.3)",
+      "source": "Xcode 27.3 toolchain",
+      "collection_command": "clang --version"
+    },
+    {
+      "name": "cmake",
+      "version": "cmake version 4.1.6",
+      "source": "host PATH",
+      "collection_command": "cmake --version"
+    },
+    {
+      "name": "ninja",
+      "version": "1.13.2",
+      "source": "host PATH",
+      "collection_command": "ninja --version"
+    },
+    {
+      "name": "python",
+      "version": "Python 3.14.7",
+      "source": "host PATH",
+      "collection_command": "python3 --version"
+    },
+    {
+      "name": "node",
+      "version": "v24.22.0",
+      "source": "host PATH",
+      "collection_command": "node --version"
+    },
+    {
+      "name": "java",
+      "version": "openjdk version \"21\" 2023-09-19",
+      "source": "OpenJDK host",
+      "collection_command": "java -version 2>&1"
+    },
+    {
+      "name": "xcodebuild",
+      "version": "Xcode 27.3 Build version 27C47",
+      "source": "Xcode.app",
+      "collection_command": "xcodebuild -version"
+    },
+    {
+      "name": "ios_sdk",
+      "version": "27.3",
+      "source": "Xcode.app",
+      "collection_command": "xcrun --sdk iphoneos --show-sdk-version"
+    },
+    {
+      "name": "ios_simulator_sdk",
+      "version": "27.3",
+      "source": "Xcode.app",
+      "collection_command": "xcrun --sdk iphonesimulator --show-sdk-version"
+    },
+    {
+      "name": "android_ndk",
+      "version": "27.1.12297006",
+      "source": "Android SDK",
+      "collection_command": "echo $ANDROID_NDK_HOME"
+    },
+    {
+      "name": "gradle",
+      "version": "Gradle 8.14.4",
+      "source": "host PATH",
+      "collection_command": "gradle --version"
+    },
+    {
+      "name": "lore_commit",
+      "version": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+      "source": "https://github.com/EpicGames/lore.git",
+      "collection_command": "git rev-parse HEAD (lore checkout)"
+    },
+    {
+      "name": "macos",
+      "version": "26.7 arm64",
+      "source": "host",
+      "collection_command": "sw_vers -productVersion; uname -m"
+    }
+  ],
+  "rust_targets": [
+    "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "i686-linux-android",
+    "x86_64-apple-ios",
+    "x86_64-linux-android"
+  ],
+  "raw_output": "raw/toolchain-raw.txt",
+  "reproduce": "tools/spikes/lore-baseline/collect-baseline.sh /tmp/lore-upstream docs/phase-minus-1/lore-baseline"
+}

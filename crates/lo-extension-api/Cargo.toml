@@ -1,0 +1,4 @@
+[package]
+name = "lo-extension-api"
+version.workspace = true
+edition.workspace = true

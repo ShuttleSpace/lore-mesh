@@ -1,0 +1,8 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+    Finished `release` profile [optimized] target(s) in 0.03s
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+    Finished `release` profile [optimized] target(s) in 0.00s
+app/main.m:20:56: warning: '__bridge_transfer' casts have no effect when not using ARC [-Warc-bridge-casts-disallowed-in-nonarc]
+   20 |         NSString *pt = [[NSString alloc] initWithData:(__bridge_transfer NSData *)data encoding:NSUTF8StringEncoding];
+      |                                                        ^~~~~~~~~~~~~~~~~
+1 warning generated.

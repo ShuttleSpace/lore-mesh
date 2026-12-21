@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "id": "P4-01-SECURITY-CONFORMANCE",
+  "title": "安全、权限、扩展与供应链 Conformance",
+  "phase": "Phase 4",
+  "status": "NOT_STARTED",
+  "priority": "P0",
+  "risk_level": "CRITICAL",
+  "owner_role": "Security Lead",
+  "depends_on": [
+    "P2-02-AUTHZ-CATALOG",
+    "P2-06-CONFLICT-SESSION",
+    "P3-01-C-ABI"
+  ],
+  "parallel_group": null,
+  "objective": "完成 V0.1 安全发布门禁。",
+  "scope": [
+    "身份、Token 轮换、设备撤销、ACL、Branch Protection、Approval、Audit。",
+    "Bundle/parser/Frame/Fuzz、WASM/Process Sandbox、Egress、Credential Broker。",
+    "SBOM、许可、锁文件、构建证明、签名、漏洞和依赖扫描。"
+  ],
+  "allowed_paths": [
+    "tests/security/**",
+    "tests/fuzz/**",
+    "tools/security/**",
+    "docs/security/**",
+    ".github/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "SEC-001"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "所有关键威胁场景有证据。",
+    "关键审计/权限链无静默失效。",
+    "SBOM/许可证/签名/构建来源完整。",
+    "高危未关闭问题阻止 RC。"
+  ],
+  "verification": [
+    "security conformance suite",
+    "fuzz corpus regression",
+    "dependency/license/sbom scan",
+    "audit tamper tests"
+  ],
+  "expected_evidence": [
+    "security-gate-report.md",
+    "sbom.json",
+    "license-report.md",
+    "fuzz-regression.log"
+  ],
+  "resource_budget": {
+    "network": "only via approved test endpoints",
+    "credentials": "test credentials only; secrets via Credential Broker",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Use isolated test repositories and disposable server data. Every publish-like operation must be idempotent and reconciled by OperationId/remote state before retry. Preserve artifacts and raw logs.",
+  "blocker_policy": "Do all safe independent work. Record exact missing API/credential/device/policy evidence and mark BLOCKED or NEEDS_USER_INPUT. Do not use private Lore APIs or relax security to pass tests.",
+  "forbidden_actions": [
+    "未经批准的渗透到生产系统",
+    "秘密进入证据/日志",
+    "第三方插件自动执行"
+  ]
+}

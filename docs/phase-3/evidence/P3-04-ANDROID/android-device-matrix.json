@@ -1,0 +1,84 @@
+{
+  "schema_version": "1.0",
+  "phase": "3",
+  "task_id": "P3-04-ANDROID",
+  "generated_at": "2026-12-21",
+  "devices": [
+    {
+      "device": "Redmi K30 Pro Zoom (serial 3acc2e3b)",
+      "arch": "arm64-v8a",
+      "android": "12 (MIUI V140)",
+      "status": "PASS",
+      "evidence": [
+        "docs/phase-3/evidence/P3-04-ANDROID/android-sdk-conformance.log"
+      ],
+      "results": {
+        "jni_checks": "12/12 PASS",
+        "saf_grant": "PASS content://com.loremesh.loandroid.demo.documents/tree/workspace",
+        "saf_force_stop_persistence": "PASS",
+        "saf_revoke": "PASS",
+        "aar_traceability": "PASS",
+        "aar_loaded_by_test_app": "PASS"
+      }
+    }
+  ],
+  "platform_matrix": [
+    {
+      "capability": "JNI opaque handles / lifecycle / cancel / thread / exception mapping",
+      "status": "PASS",
+      "evidence": "android-sdk-conformance.log"
+    },
+    {
+      "capability": "SAF URI grant / persisted revoke / force-stop survival",
+      "status": "PASS",
+      "evidence": "android-sdk-conformance.log"
+    },
+    {
+      "capability": "AAR build / traceability / install and load by test App",
+      "status": "PASS",
+      "evidence": [
+        "aar-build-load.log",
+        "android-aar-traceability.json"
+      ]
+    },
+    {
+      "capability": "Real-device local VCS + sync + bundle end-to-end",
+      "status": "BLOCKED",
+      "reason": "Current C ABI/JNI scope exposes task lifecycle and capability queries only; Android test App does not implement local VCS/sync/bundle transport and no Android-target Lore binary is bundled. Core local VCS/sync/bundle is verified on host phases, not on Android."
+    }
+  ],
+  "support_level": "EXPERIMENTAL",
+  "acceptance": {
+    "arm64_real_device_end_to_end_loop": "BLOCKED (SDK lifecycle + SAF loop PASS; local VCS/sync/bundle loop not implemented on Android)",
+    "jni_lifecycle_thread_exception_cancel": true,
+    "saf_grant_revoke": true,
+    "aar_traceable_loadable": true
+  },
+  "traceability": {
+    "schema_version": "1.0",
+    "artifact": "lo-android-sdk-0.1.0.aar",
+    "aar_sha256": "6c72a32fb07efbbc519ad06ed7c318c9f34383aafe6083f9256c8f11d7930c61",
+    "target_apk": "lo-android-target.apk",
+    "target_apk_sha256": "e0943f2f561076d61620254a1404de73863f14f788c1662450c59619672c017b",
+    "test_apk": "lo-android-test.apk",
+    "test_apk_sha256": "4e11697dd0201fce71a0572a3ca3dfe00e1d8469a6b29931aaacee48578eefa5",
+    "source": {
+      "rust_lib": "target/aarch64-linux-android/release/liblo_ffi.so",
+      "rust_sha256": "dccd13a798c593947afbd78a985294fbb099576d134616bb6db784372eec872c",
+      "wrapper_sources": [
+        "bindings/kotlin/src/main/kotlin/com/loremesh/loandroid/LoAndroid.kt"
+      ],
+      "jni_source": "platforms/android/src/main/cpp/lo_jni.c"
+    },
+    "toolchain": {
+      "rust": "1.99.1-aarch64-apple-darwin",
+      "android_target": "aarch64-linux-android",
+      "ndk": "27.0.12077973",
+      "kotlin": "2.4.0",
+      "build_tools": "36.0.0",
+      "platform": "android-36"
+    },
+    "loadable_by_test_app": true,
+    "abi": "arm64-v8a"
+  }
+}

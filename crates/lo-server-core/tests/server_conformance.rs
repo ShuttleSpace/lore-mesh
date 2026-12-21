@@ -1,0 +1,915 @@
+use lo_server_core::{Json, Server, ServerConfig};
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+static COUNTER: AtomicU64 = AtomicU64::new(1);
+fn tmpdir(tag: &str) -> PathBuf {
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let p = std::env::temp_dir().join(format!("lo-server-{tag}-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    std::fs::create_dir_all(&p).unwrap();
+    p
+}
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+fn sha_hex(data: &[u8]) -> String {
+    // use server-side same algorithm via public helper
+    lo_server_core::sha256_hex(data)
+}
+
+struct TestServer {
+    srv: Arc<Server>,
+    addr: SocketAddr,
+    dir: PathBuf,
+    admin: String,
+}
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn start(tag: &str) -> TestServer {
+    let dir = tmpdir(tag);
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv);
+    thread::spawn(move || s.serve(listener));
+    let admin = srv.admin_token().to_string();
+    TestServer {
+        srv,
+        addr,
+        dir,
+        admin,
+    }
+}
+
+fn raw(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: &[u8],
+    extra: &[(&str, &str)],
+) -> (u16, BTreeMap<String, String>, Vec<u8>) {
+    let mut stream = TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
+    if let Some(t) = token {
+        req.push_str(&format!("Authorization: Bearer {t}\r\n"));
+    }
+    for (k, v) in extra {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    req.push_str("\r\n");
+    stream.write_all(req.as_bytes()).unwrap();
+    stream.write_all(body).unwrap();
+    let mut data = Vec::new();
+    stream.read_to_end(&mut data).unwrap();
+    let pos = data.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let head = String::from_utf8_lossy(&data[..pos]).to_string();
+    let mut lines = head.split("\r\n");
+    let status: u16 = lines
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut headers = BTreeMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+    (status, headers, data[pos + 4..].to_vec())
+}
+fn call(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: &Json,
+) -> (u16, Json) {
+    let bytes = if method == "GET" {
+        vec![]
+    } else {
+        body.dump().into_bytes()
+    };
+    let (status, _, out) = raw(addr, method, path, token, &bytes, &[]);
+    let parsed = if out.is_empty() {
+        Json::Null
+    } else {
+        lo_server_core::json::parse(std::str::from_utf8(&out).unwrap()).unwrap()
+    };
+    (status, parsed)
+}
+fn bearer(s: &str) -> Option<&str> {
+    Some(s)
+}
+fn create_identity(
+    t: &TestServer,
+    issuer: &str,
+    subject: &str,
+    scopes: Vec<&str>,
+) -> (String, String) {
+    let b = Json::obj(vec![
+        ("issuer", Json::s(issuer)),
+        ("subject", Json::s(subject)),
+        (
+            "scopes",
+            Json::Arr(scopes.into_iter().map(Json::s).collect()),
+        ),
+    ]);
+    let (st, out) = call(t.addr, "POST", "/v1/identities", bearer(&t.admin), &b);
+    assert_eq!(st, 201, "{}", out.dump());
+    (
+        out.get_obj("identity")
+            .unwrap()
+            .get_str("identity_id")
+            .unwrap()
+            .to_string(),
+        out.get_str("token").unwrap().to_string(),
+    )
+}
+fn create_repo(t: &TestServer, token: &str, name: &str) -> String {
+    let (st, out) = call(
+        t.addr,
+        "POST",
+        "/v1/repositories",
+        Some(token),
+        &Json::obj(vec![("name", Json::s(name))]),
+    );
+    assert_eq!(st, 201, "{}", out.dump());
+    out.get_str("repo_id").unwrap().to_string()
+}
+
+#[test]
+fn health_openapi_and_secure_config() {
+    let t = start("health");
+    let (st, out) = call(t.addr, "GET", "/health", None, &Json::Null);
+    assert_eq!(st, 200);
+    assert_eq!(out.get_str("status"), Some("ok"));
+    assert_eq!(out.get_str("contract_version"), Some("1.0.0"));
+    let (st, out) = call(t.addr, "GET", "/openapi.json", None, &Json::Null);
+    assert_eq!(st, 200);
+    assert_eq!(out.get_str("openapi"), Some("3.0.3"));
+    let base = ServerConfig::loopback("0.0.0.0:8787", tmpdir("cfg"));
+    assert!(base
+        .validate()
+        .unwrap_err()
+        .contains("explicit --allow-public"));
+    let mut pubcfg = base.clone();
+    pubcfg.allow_public = true;
+    assert!(pubcfg
+        .validate()
+        .unwrap_err()
+        .contains("TLS certificate/key or explicit trusted reverse proxies"));
+    let mut proxied = pubcfg.clone();
+    proxied.trusted_proxies = vec!["10.0.0.0/8".into()];
+    assert!(proxied.validate().is_ok());
+    let mut badproxy = pubcfg.clone();
+    badproxy.trusted_proxies = vec!["not-an-ip".into()];
+    assert!(badproxy.validate().is_err());
+    let mut tls = pubcfg.clone();
+    tls.tls_cert = Some(PathBuf::from("/nonexistent/cert.pem"));
+    tls.tls_key = Some(PathBuf::from("/nonexistent/key.pem"));
+    assert!(tls.validate().unwrap_err().contains("cannot read"));
+    let d = tmpdir("pem");
+    let cert = d.join("cert.pem");
+    let key = d.join("key.pem");
+    std::fs::write(&cert, "garbage").unwrap();
+    std::fs::write(
+        &key,
+        "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----",
+    )
+    .unwrap();
+    tls.tls_cert = Some(cert.clone());
+    tls.tls_key = Some(key.clone());
+    assert!(tls
+        .validate()
+        .unwrap_err()
+        .contains("not a PEM CERTIFICATE"));
+    std::fs::write(
+        &cert,
+        "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----",
+    )
+    .unwrap();
+    assert!(tls
+        .validate()
+        .unwrap_err()
+        .contains("direct TLS termination is not compiled"));
+    // loopback is allowed without flags
+    assert!(ServerConfig::loopback("127.0.0.1:8787", d)
+        .validate()
+        .is_ok());
+}
+
+#[test]
+fn authz_identity_device_revocation_and_audit() {
+    let t = start("authz");
+    let admin = t.admin.clone();
+    let (st, _) = call(t.addr, "GET", "/v1/repositories", None, &Json::Null);
+    assert_eq!(st, 401);
+    // alice lacks repo:create
+    let (_, alice_tok) = create_identity(&t, "https://idp.example", "alice", vec!["events:read"]);
+    let (st, out) = call(
+        t.addr,
+        "POST",
+        "/v1/repositories",
+        Some(&alice_tok),
+        &Json::obj(vec![("name", Json::s("nope"))]),
+    );
+    assert_eq!(st, 403, "{}", out.dump());
+    let repo = create_repo(&t, &admin, "alpha");
+    let (_, bob_tok) = create_identity(
+        &t,
+        "https://idp.example",
+        "bob",
+        vec![&format!("repo:write:{repo}")],
+    );
+    let (st, _) = call(
+        t.addr,
+        "POST",
+        "/v1/repositories",
+        Some(&bob_tok),
+        &Json::obj(vec![("name", Json::s("beta"))]),
+    );
+    assert_eq!(st, 403); // repo:create still required
+                         // duplicate issuer+subject rejected
+    let dup = Json::obj(vec![
+        ("issuer", Json::s("https://idp.example")),
+        ("subject", Json::s("bob")),
+    ]);
+    let (st, _) = call(t.addr, "POST", "/v1/identities", Some(&admin), &dup);
+    assert_eq!(st, 409);
+    // device pairing + revoke
+    let (st, dev) = call(
+        t.addr,
+        "POST",
+        "/v1/devices",
+        Some(&alice_tok),
+        &Json::obj(vec![("subject", Json::s("alice"))]),
+    );
+    assert_eq!(st, 201, "{}", dev.dump());
+    let did = dev
+        .get_obj("device")
+        .unwrap()
+        .get_str("device_id")
+        .unwrap()
+        .to_string();
+    let dev_tok = dev.get_str("device_token").unwrap().to_string();
+    let (st, who) = call(t.addr, "GET", "/v1/whoami", Some(&dev_tok), &Json::Null);
+    assert_eq!(st, 200, "{}", who.dump());
+    let (st, _) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/devices/{did}/revoke"),
+        Some(&admin),
+        &Json::obj(vec![]),
+    );
+    assert_eq!(st, 200);
+    let (st, out) = call(t.addr, "GET", "/v1/whoami", Some(&dev_tok), &Json::Null);
+    assert_eq!(st, 403, "{}", out.dump());
+    assert_eq!(
+        out.get_obj("error").unwrap().get_str("code"),
+        Some("DEVICE_REVOKED")
+    );
+    // revoke bob identity: token immediately rejected
+    let (st, ident_json) = call(t.addr, "GET", "/v1/identities", Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    let bob_id = ident_json
+        .get_arr("items")
+        .unwrap()
+        .iter()
+        .find(|i| i.get_str("subject") == Some("bob"))
+        .unwrap()
+        .get_str("identity_id")
+        .unwrap()
+        .to_string();
+    let (st, _) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/identities/{bob_id}/revoke"),
+        Some(&admin),
+        &Json::obj(vec![]),
+    );
+    assert_eq!(st, 200);
+    let (st, out) = call(t.addr, "GET", "/v1/whoami", Some(&bob_tok), &Json::Null);
+    assert_eq!(st, 403);
+    assert_eq!(
+        out.get_obj("error").unwrap().get_str("code"),
+        Some("ACCOUNT_REVOKED")
+    );
+    // audit chain intact and contains required fields
+    let (st, ver) = call(t.addr, "GET", "/v1/audit/verify", Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    assert_eq!(ver.get_bool("valid"), Some(true));
+    let (st, audit) = call(t.addr, "GET", "/v1/audit/events", Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    let items = audit.get_arr("items").unwrap();
+    assert!(items.len() >= 4);
+    for rec in items {
+        for field in [
+            "actor",
+            "actor_kind",
+            "device_id",
+            "operation",
+            "resource",
+            "result",
+            "trace_id",
+            "prev_hash",
+            "hash",
+        ] {
+            assert!(rec.get(field).is_some(), "missing {field}");
+        }
+    }
+    // non-admin cannot read audit
+    let (st, _) = call(
+        t.addr,
+        "GET",
+        "/v1/audit/events",
+        Some(&alice_tok),
+        &Json::Null,
+    );
+    assert_eq!(st, 403);
+    // unknown route JSON error
+    let (st, out) = call(t.addr, "GET", "/v1/nope", Some(&admin), &Json::Null);
+    assert_eq!(st, 404);
+    assert_eq!(
+        out.get_obj("error").unwrap().get_str("code"),
+        Some("NOT_FOUND")
+    );
+}
+
+#[test]
+fn policy_approval_bound_publish_cas_and_revocation_recheck() {
+    let t = start("policy");
+    let admin = t.admin.clone();
+    let repo = create_repo(&t, &admin, "policy-repo");
+    let (alice_id, alice) =
+        create_identity(&t, "idp", "alice", vec![&format!("repo:write:{repo}")]);
+    let (_bob_id, bob) = create_identity(&t, "idp", "bob", vec![&format!("repo:write:{repo}")]);
+    let (charlie_id, charlie) =
+        create_identity(&t, "idp", "charlie", vec![&format!("repo:write:{repo}")]);
+    let _ = alice_id;
+    // policy v1 requires 2 approvals
+    let (st, pol) = call(
+        t.addr,
+        "PUT",
+        &format!("/v1/repositories/{repo}/policies/main"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("required_approvals", Json::Num(2)),
+            ("require_cas", Json::Bool(true)),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", pol.dump());
+    assert_eq!(pol.get_i64("policy_version"), Some(1));
+    let future = now() + 600;
+    let mk = |tok: &str, rev: &str| -> String {
+        let (st, a) = call(
+            t.addr,
+            "POST",
+            &format!("/v1/repositories/{repo}/approvals"),
+            Some(tok),
+            &Json::obj(vec![
+                ("branch", Json::s("main")),
+                ("revision", Json::s(rev)),
+                ("expires_at", Json::Num(future)),
+            ]),
+        );
+        assert_eq!(st, 201, "{}", a.dump());
+        a.get_str("approval_id").unwrap().to_string()
+    };
+    let a1 = mk(&alice, "rev-1");
+    let b1 = mk(&bob, "rev-1");
+    let c1 = mk(&charlie, "rev-1");
+    let publish =
+        |head: &str, expected: &str, new_head: &str, ids: Vec<&str>, tok: &str| -> (u16, Json) {
+            let b = Json::obj(vec![
+                ("branch", Json::s("main")),
+                ("expected_head", Json::s(expected)),
+                ("new_head", Json::s(new_head)),
+                ("policy_version", Json::Num(1)),
+                (
+                    "approval_ids",
+                    Json::Arr(ids.into_iter().map(Json::s).collect()),
+                ),
+            ]);
+            call(
+                t.addr,
+                "POST",
+                &format!("/v1/repositories/{repo}/publish"),
+                Some(tok),
+                &b,
+            )
+        };
+    // one approval insufficient
+    let (st, out) = publish("", "", "rev-1", vec![&a1], &alice);
+    assert_eq!(st, 403, "{}", out.dump());
+    assert_eq!(
+        out.get_obj("error").unwrap().get_str("code"),
+        Some("APPROVAL_REQUIRED")
+    );
+    // missing expected_head rejected
+    let (st, _) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/publish"),
+        Some(&alice),
+        &Json::obj(vec![
+            ("branch", Json::s("main")),
+            ("new_head", Json::s("rev-1")),
+        ]),
+    );
+    assert_eq!(st, 428);
+    // valid publish with 2 distinct approvals
+    let (st, out) = publish("", "", "rev-1", vec![&a1, &b1], &alice);
+    assert_eq!(st, 200, "{}", out.dump());
+    assert_eq!(out.get_str("head"), Some("rev-1"));
+    // stale CAS rejected
+    let (st, out) = publish("", "", "rev-2", vec![&a1, &b1], &alice);
+    assert_eq!(st, 409, "{}", out.dump());
+    assert_eq!(
+        out.get_obj("error").unwrap().get_str("code"),
+        Some("CAS_CONFLICT")
+    );
+    // policy version bump invalidates old approvals
+    let (st, pol2) = call(
+        t.addr,
+        "PUT",
+        &format!("/v1/repositories/{repo}/policies/main"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("required_approvals", Json::Num(2)),
+            ("require_cas", Json::Bool(true)),
+        ]),
+    );
+    assert_eq!(st, 200);
+    assert_eq!(pol2.get_i64("policy_version"), Some(2));
+    let a2 = mk(&alice, "rev-2"); // binds v2
+    let b2 = mk(&bob, "rev-2");
+    // old approval IDs still bound to v1
+    let (st, out) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/publish"),
+        Some(&alice),
+        &Json::obj(vec![
+            ("branch", Json::s("main")),
+            ("expected_head", Json::s("rev-1")),
+            ("new_head", Json::s("rev-2")),
+            ("policy_version", Json::Num(2)),
+            ("approval_ids", Json::Arr(vec![Json::s(&a1), Json::s(&b1)])),
+        ]),
+    );
+    assert_eq!(st, 409, "{}", out.dump());
+    assert_eq!(
+        out.get_obj("error").unwrap().get_str("code"),
+        Some("APPROVAL_INVALID")
+    );
+    // revoke b2 -> invalid
+    let (st, _) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/approvals/{b2}/revoke"),
+        Some(&bob),
+        &Json::obj(vec![]),
+    );
+    assert_eq!(st, 200);
+    let (st, out) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/publish"),
+        Some(&alice),
+        &Json::obj(vec![
+            ("branch", Json::s("main")),
+            ("expected_head", Json::s("rev-1")),
+            ("new_head", Json::s("rev-2")),
+            ("policy_version", Json::Num(2)),
+            ("approval_ids", Json::Arr(vec![Json::s(&a2), Json::s(&b2)])),
+        ]),
+    );
+    assert_eq!(st, 409, "{}", out.dump());
+    // revoked approver identity rejected even with active approval
+    let c2 = mk(&charlie, "rev-2");
+    let (st, _) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/identities/{charlie_id}/revoke"),
+        Some(&admin),
+        &Json::obj(vec![]),
+    );
+    assert_eq!(st, 200);
+    let (st, out) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/publish"),
+        Some(&alice),
+        &Json::obj(vec![
+            ("branch", Json::s("main")),
+            ("expected_head", Json::s("rev-1")),
+            ("new_head", Json::s("rev-2")),
+            ("policy_version", Json::Num(2)),
+            ("approval_ids", Json::Arr(vec![Json::s(&a2), Json::s(&c2)])),
+        ]),
+    );
+    assert_eq!(st, 409, "{}", out.dump());
+    // revoked approver cannot mint approvals
+    let (st, _) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/approvals"),
+        Some(&charlie),
+        &Json::obj(vec![
+            ("branch", Json::s("main")),
+            ("revision", Json::s("rev-2")),
+            ("expires_at", Json::Num(now() + 2)),
+        ]),
+    );
+    assert_eq!(st, 403);
+    // expired approval rejected
+    let exp_b = {
+        let (st, a) = call(
+            t.addr,
+            "POST",
+            &format!("/v1/repositories/{repo}/approvals"),
+            Some(&bob),
+            &Json::obj(vec![
+                ("branch", Json::s("main")),
+                ("revision", Json::s("rev-2")),
+                ("expires_at", Json::Num(now() + 2)),
+            ]),
+        );
+        assert_eq!(st, 201);
+        a.get_str("approval_id").unwrap().to_string()
+    };
+    thread::sleep(Duration::from_millis(2200));
+    let (st, out) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/publish"),
+        Some(&alice),
+        &Json::obj(vec![
+            ("branch", Json::s("main")),
+            ("expected_head", Json::s("rev-1")),
+            ("new_head", Json::s("rev-2")),
+            ("policy_version", Json::Num(2)),
+            (
+                "approval_ids",
+                Json::Arr(vec![Json::s(&a2), Json::s(&exp_b)]),
+            ),
+        ]),
+    );
+    assert_eq!(st, 409, "{}", out.dump());
+    // valid fresh pair publishes rev-2
+    let b3 = mk(&bob, "rev-2");
+    let (st, out) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/publish"),
+        Some(&alice),
+        &Json::obj(vec![
+            ("branch", Json::s("main")),
+            ("expected_head", Json::s("rev-1")),
+            ("new_head", Json::s("rev-2")),
+            ("policy_version", Json::Num(2)),
+            ("approval_ids", Json::Arr(vec![Json::s(&a2), Json::s(&b3)])),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", out.dump());
+    assert_eq!(out.get_str("head"), Some("rev-2"));
+    // ref update event present and sequence monotonic
+    let (st, evs) = call(t.addr, "GET", "/v1/events", Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    let items = evs.get_arr("items").unwrap();
+    let mut last = 0i64;
+    for e in items {
+        let seq = e.get_i64("seq").unwrap();
+        assert!(seq > last);
+        last = seq;
+    }
+    let (st, ver) = call(t.addr, "GET", "/v1/audit/verify", Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    assert_eq!(ver.get_bool("valid"), Some(true));
+}
+
+#[test]
+fn transfer_capability_window_dedupe_hash_limits_and_confirmation() {
+    let t = start("transfer");
+    let admin = t.admin.clone();
+    let repo = create_repo(&t, &admin, "transfer-repo");
+    let (_aid, alice) = create_identity(&t, "idp", "alice", vec![&format!("repo:write:{repo}")]);
+    let (_bid, bob) = create_identity(&t, "idp", "bob", vec![&format!("repo:write:{repo}")]);
+    let (st, cap) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/capabilities"),
+        Some(&alice),
+        &Json::obj(vec![
+            ("direction", Json::s("upload")),
+            (
+                "objects",
+                Json::Arr(vec![Json::s("obj-1"), Json::s("obj-2")]),
+            ),
+            ("max_bytes", Json::Num(64)),
+            ("ttl_seconds", Json::Num(60)),
+            ("operation_id", Json::s("op-transfer")),
+        ]),
+    );
+    assert_eq!(st, 201, "{}", cap.dump());
+    let cap_token = cap.get_str("capability_token").unwrap().to_string();
+    assert!(cap.get("token_hash").is_none());
+    // wrong subject cannot use capability
+    let (st, out) = call(
+        t.addr,
+        "POST",
+        "/v1/transfer/sessions",
+        Some(&bob),
+        &Json::obj(vec![("capability_token", Json::s(&cap_token))]),
+    );
+    assert_eq!(st, 403, "{}", out.dump());
+    let (st, sess) = call(
+        t.addr,
+        "POST",
+        "/v1/transfer/sessions",
+        Some(&alice),
+        &Json::obj(vec![("capability_token", Json::s(&cap_token))]),
+    );
+    assert_eq!(st, 201, "{}", sess.dump());
+    let sid = sess.get_str("session_id").unwrap().to_string();
+    assert_eq!(sess.get_str("state"), Some("QUEUED"));
+    let send = |fid: &str, seq: i64, obj: &str, data: &[u8], hash: &str| -> (u16, Json) {
+        let (st, _, out) = raw(
+            t.addr,
+            "POST",
+            &format!("/v1/transfer/sessions/{sid}/frames"),
+            Some(&alice),
+            data,
+            &[
+                ("x-frame-id", fid),
+                ("x-sequence-no", &seq.to_string()),
+                ("x-object-id", obj),
+                ("x-sha256", hash),
+            ],
+        );
+        let j = if out.is_empty() {
+            Json::Null
+        } else {
+            lo_server_core::json::parse(std::str::from_utf8(&out).unwrap()).unwrap()
+        };
+        (st, j)
+    };
+    let h1 = sha_hex(b"hello");
+    let (st, out) = send("f1", 1, "obj-1", b"hello", &h1);
+    assert_eq!(st, 200, "{}", out.dump());
+    assert_eq!(out.get_str("state"), Some("HASH_VERIFIED"));
+    assert_eq!(out.get_i64("received_bytes"), Some(5));
+    // duplicate frame id idempotent, no byte double count
+    let (st, out) = send("f1", 1, "obj-1", b"hello", &h1);
+    assert_eq!(st, 200);
+    assert_eq!(out.get_bool("duplicate"), Some(true));
+    let (st, sess2) = call(
+        t.addr,
+        "GET",
+        &format!("/v1/transfer/sessions/{sid}"),
+        Some(&alice),
+        &Json::Null,
+    );
+    assert_eq!(st, 200);
+    assert_eq!(sess2.get_i64("received_bytes"), Some(5));
+    // flow window violation
+    let (st, out) = send("f20", 20, "obj-2", b"x", &sha_hex(b"x"));
+    assert_eq!(st, 429, "{}", out.dump());
+    let err = out.get_obj("error").unwrap();
+    assert_eq!(err.get_str("code"), Some("BACKPRESSURE"));
+    assert_eq!(err.get_bool("retryability"), Some(true));
+    // bad hash rejected and not counted
+    let (st, out) = send("f2bad", 2, "obj-2", b"world", &sha_hex(b"other"));
+    assert_eq!(st, 400, "{}", out.dump());
+    assert_eq!(
+        out.get_obj("error").unwrap().get_str("code"),
+        Some("HASH_MISMATCH")
+    );
+    // object outside capability scope
+    let (st, _) = send("f3", 2, "obj-9", b"world", &sha_hex(b"world"));
+    assert_eq!(st, 403);
+    // max payload enforced (>1MiB)
+    let big = vec![7u8; 1024 * 1024 + 1];
+    let (st, out) = send("fbig", 2, "obj-2", &big, &sha_hex(&big));
+    assert_eq!(st, 413, "{}", out.dump());
+    // complete before all objects verified
+    let (st, out) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/transfer/sessions/{sid}/complete"),
+        Some(&alice),
+        &Json::obj(vec![]),
+    );
+    assert_eq!(st, 409, "{}", out.dump());
+    // byte limit: 64 max, 5+65 > 64
+    let big2 = vec![3u8; 65];
+    let (st, out) = send("f4", 2, "obj-2", &big2, &sha_hex(&big2));
+    assert_eq!(st, 413, "{}", out.dump());
+    // second object fits then complete
+    let (st, out) = send("f2", 2, "obj-2", b"world", &sha_hex(b"world"));
+    assert_eq!(st, 200, "{}", out.dump());
+    let (st, out) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/transfer/sessions/{sid}/complete"),
+        Some(&alice),
+        &Json::obj(vec![]),
+    );
+    assert_eq!(st, 200, "{}", out.dump());
+    assert_eq!(out.get_str("state"), Some("REGISTERED"));
+    // expired capability rejected
+    let (st, cap2) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/capabilities"),
+        Some(&alice),
+        &Json::obj(vec![
+            ("direction", Json::s("upload")),
+            ("objects", Json::Arr(vec![Json::s("obj-1")])),
+            ("max_bytes", Json::Num(64)),
+            ("ttl_seconds", Json::Num(1)),
+            ("operation_id", Json::s("op-expire")),
+        ]),
+    );
+    assert_eq!(st, 201);
+    thread::sleep(Duration::from_millis(1150));
+    let (st, out) = call(
+        t.addr,
+        "POST",
+        "/v1/transfer/sessions",
+        Some(&alice),
+        &Json::obj(vec![(
+            "capability_token",
+            Json::s(cap2.get_str("capability_token").unwrap()),
+        )]),
+    );
+    assert_eq!(st, 403, "{}", out.dump());
+    assert_eq!(
+        out.get_obj("error").unwrap().get_str("code"),
+        Some("CAPABILITY_EXPIRED")
+    );
+    let (st, ver) = call(t.addr, "GET", "/v1/audit/verify", Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    assert_eq!(ver.get_bool("valid"), Some(true));
+}
+
+#[test]
+fn sse_replay_live_and_last_event_id() {
+    let t = start("sse");
+    let admin = t.admin.clone();
+    let _repo = create_repo(&t, &admin, "sse-repo");
+    // initial replay since 0 includes repository.created
+    let mut stream = TcpStream::connect(t.addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let req = format!("GET /v1/events/stream?since=0 HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {admin}\r\nLast-Event-ID: 0\r\n\r\n");
+    stream.write_all(req.as_bytes()).unwrap();
+    let mut headers = Vec::new();
+    let mut b = [0u8; 1];
+    while !headers.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut b).unwrap();
+        headers.push(b[0]);
+    }
+    let head = String::from_utf8_lossy(&headers);
+    assert!(head.contains("text/event-stream"));
+    // read until a complete event block
+    let mut data = Vec::new();
+    while !String::from_utf8_lossy(&data).contains("\n\n") {
+        stream.read_exact(&mut b).unwrap();
+        data.push(b[0]);
+    }
+    let text = String::from_utf8_lossy(&data).to_string();
+    assert!(text.contains("id: evt-1"), "{text}");
+    assert!(text.contains("event: repository.created"), "{text}");
+    assert!(text.contains("\"seq\":1"), "{text}");
+    drop(stream);
+    // live event delivered while stream open
+    let mut live = TcpStream::connect(t.addr).unwrap();
+    live.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let req = format!("GET /v1/events/stream?since=1 HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {admin}\r\n\r\n");
+    live.write_all(req.as_bytes()).unwrap();
+    let mut h = Vec::new();
+    let mut b = [0u8; 1];
+    while !h.ends_with(b"\r\n\r\n") {
+        live.read_exact(&mut b).unwrap();
+        h.push(b[0]);
+    }
+    // trigger a new event in another connection
+    let (st, _) = call(
+        t.addr,
+        "POST",
+        "/v1/orgs",
+        Some(&admin),
+        &Json::obj(vec![("name", Json::s("org-live"))]),
+    );
+    assert_eq!(st, 201);
+    let mut d = Vec::new();
+    while !String::from_utf8_lossy(&d).contains("\n\n") {
+        live.read_exact(&mut b).unwrap();
+        d.push(b[0]);
+    }
+    let txt = String::from_utf8_lossy(&d).to_string();
+    assert!(
+        txt.contains("event: org.created") || txt.contains("event: repository"),
+        "{txt}"
+    );
+    // unauthorized SSE rejected
+    let (st, _, out) = raw(t.addr, "GET", "/v1/events/stream", None, &[], &[]);
+    assert_eq!(st, 401);
+    assert!(!out.is_empty());
+    // non events:read rejected
+    let (_, tok) = create_identity(&t, "idp", "plain", vec![]);
+    let (st, _, _) = raw(t.addr, "GET", "/v1/events/stream", Some(&tok), &[], &[]);
+    assert_eq!(st, 403);
+}
+
+#[test]
+fn persistence_restart_revocation_and_audit_tamper_detection() {
+    let dir = tmpdir("persist");
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let srv1 = Arc::new(Server::new(cfg.clone()).unwrap());
+    let admin = srv1.admin_token().to_string();
+    let listener = srv1.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv1);
+    thread::spawn(move || s.serve(listener));
+    let t1 = TestServer {
+        srv: Arc::clone(&srv1),
+        addr,
+        dir: dir.clone(),
+        admin: admin.clone(),
+    };
+    let (_id, tok) = create_identity(&t1, "idp", "persist-user", vec!["repo:create"]);
+    let repo = create_repo(&t1, &tok, "persisted");
+    let (st, audit1) = call(addr, "GET", "/v1/audit/verify", Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    assert_eq!(audit1.get_bool("valid"), Some(true));
+    // simulate restart on same state dir with new port
+    let srv2 = Arc::new(Server::new(cfg.clone()).unwrap());
+    assert_eq!(srv2.admin_token(), admin);
+    let listener2 = srv2.bind().unwrap();
+    let addr2 = listener2.local_addr().unwrap();
+    let s2 = Arc::clone(&srv2);
+    thread::spawn(move || s2.serve(listener2));
+    let (st, repo_out) = call(
+        addr2,
+        "GET",
+        &format!("/v1/repositories/{repo}"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", repo_out.dump());
+    let (st, who) = call(addr2, "GET", "/v1/whoami", Some(&tok), &Json::Null);
+    assert_eq!(st, 200, "{}", who.dump());
+    // revocation persists
+    let id = who.get_str("identity_id").unwrap().to_string();
+    let (st, _) = call(
+        addr2,
+        "POST",
+        &format!("/v1/identities/{id}/revoke"),
+        Some(&admin),
+        &Json::obj(vec![]),
+    );
+    assert_eq!(st, 200);
+    let srv3 = Arc::new(Server::new(cfg).unwrap());
+    let listener3 = srv3.bind().unwrap();
+    let addr3 = listener3.local_addr().unwrap();
+    let s3 = Arc::clone(&srv3);
+    thread::spawn(move || s3.serve(listener3));
+    let (st, _) = call(addr3, "GET", "/v1/whoami", Some(&tok), &Json::Null);
+    assert_eq!(st, 403);
+    let (st, ver) = call(addr3, "GET", "/v1/audit/verify", Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    assert_eq!(ver.get_bool("valid"), Some(true));
+    // tamper with an audit record -> next startup refuses corrupted ledger
+    let audit_path = dir.join("audit.jsonl");
+    let raw = std::fs::read_to_string(&audit_path).unwrap();
+    let tampered = raw.replacen("\"result\":\"OK\"", "\"result\":\"DENIED\"", 1);
+    assert_ne!(raw, tampered);
+    std::fs::write(&audit_path, tampered).unwrap();
+    assert!(Server::new(ServerConfig::loopback("127.0.0.1:0", dir.clone())).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}

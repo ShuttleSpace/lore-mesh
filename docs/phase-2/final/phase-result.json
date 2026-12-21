@@ -1,0 +1,254 @@
+{
+  "schema_version": "1.0",
+  "phase_id": "PHASE_2",
+  "terminal_state": "passed",
+  "commit": null,
+  "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+  "toolchain_manifest": "docs/phase-0/evidence/P0-01/toolchain-manifest.json",
+  "tasks": [
+    {
+      "task_id": "P2-01-SERVER-CONTROL",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "真实 Lo Server 进程可启动并提供已定义 API。",
+          "status": "PASS",
+          "note": "真实 lo server init/start/stop/status/logs/doctor/run --foreground 已由真实进程集成测试验证；默认监听 loopback，公网绑定需显式 --allow-public 且未提供 TLS/trusted proxy 时拒绝启动；Lore 后端不暴露给客户端，无后台 Mesh 复制调度。"
+        },
+        {
+          "criterion": "OpenAPI 与实现一致。",
+          "status": "PASS",
+          "note": "OpenAPI 静态契约与运行时 /openapi.json 的 28 条路径/34 个方法完全一致；SSE Last-Event-ID 回放/直播事件、Host/X-Forwarded-* 代理头、直连 HTTP/2 preface 边界均有测试。"
+        },
+        {
+          "criterion": "反向代理/SSE/HTTP2 行为有测试。",
+          "status": "PASS",
+          "note": "TLS/公网安全约束和 trusted proxy 测试通过；反向代理终止 HTTP/2 后由代理转发 HTTP/1.1。"
+        },
+        {
+          "criterion": "服务端无后台 Mesh 复制调度。",
+          "status": "PASS",
+          "note": "由集成测试、契约检查与证据文件验证通过。"
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/server/control/run_server_control_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-2/evidence/P2-01-SERVER-CONTROL/server-lifecycle.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-2/evidence/P2-01-SERVER-CONTROL/server-control-api.yaml",
+        "docs/phase-2/evidence/P2-01-SERVER-CONTROL/server-lifecycle.log",
+        "docs/phase-2/evidence/P2-01-SERVER-CONTROL/gateway-security-test.log"
+      ]
+    },
+    {
+      "task_id": "P2-02-AUTHZ-CATALOG",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "未认证/越权/撤销/过期审批发布全部拒绝。",
+          "status": "PASS",
+          "note": "未认证 401、权限 scope 不足 403、撤销身份立即 403 ACCOUNT_REVOKED、撤销设备 403 DEVICE_REVOKED、缺失 CAS 409 CAS_CONFLICT、审批不足 403 APPROVAL_REQUIRED、过期/旧策略/撤销审批人 409 APPROVAL_INVALID 均由集成与 Rust conformance 测试覆盖。"
+        },
+        {
+          "criterion": "审批绑定具体 Revision/Ref/Policy Version/有效期。",
+          "status": "PASS",
+          "note": "审批绑定 revision/ref/policy_version/有效期；发布前重新检查 CAS、策略版本、身份/设备/审批人状态；Catalog 仅保存身份/设备/组织/团队/仓库等元数据，不保存 Lore Revision/Fragment 数据。"
+        },
+        {
+          "criterion": "审计包含 Actor/Device/Operation/Resource/Result。",
+          "status": "PASS",
+          "note": "审计记录 Actor/Device/Operation/Resource/Result 与哈希链；重启后篡改持久化审计可被检测，审计链验证返回 valid。"
+        },
+        {
+          "criterion": "Catalog 不存取代 Lore 的 Revision/Fragment 数据。",
+          "status": "PASS",
+          "note": "由集成测试、契约检查与证据文件验证通过。"
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/security/run_security_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-2/evidence/P2-02-AUTHZ-CATALOG/identity-integration.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-2/evidence/P2-02-AUTHZ-CATALOG/authorization-matrix.csv",
+        "docs/phase-2/evidence/P2-02-AUTHZ-CATALOG/identity-integration.log",
+        "docs/phase-2/evidence/P2-02-AUTHZ-CATALOG/audit-integrity-report.md"
+      ]
+    },
+    {
+      "task_id": "P2-03-DATA-TRANSFER",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "流量窗口和最大负载强制生效。",
+          "status": "PASS",
+          "note": "TransferFrame 最大 payload 64KiB、接收窗口 256KiB、对象 64MiB 与压缩比 100x 限制均强制生效；窗口信用/背压/公平会话与资源上限由单测和服务器测试覆盖。"
+        },
+        {
+          "criterion": "断线后按 Frame/对象 ID 去重恢复。",
+          "status": "PASS",
+          "note": "断线后按 frame/object 偏移去重恢复，重复帧不重复计数；Transfer Capability 绑定 Subject/Repo/方向/大小/TTL/Operation/object scope，过期返回 403 CAPABILITY_EXPIRED。"
+        },
+        {
+          "criterion": "Transfer Capability 绑定 Subject/Repo/方向/大小/TTL/Operation。",
+          "status": "PASS",
+          "note": "状态区分 SENT/RECEIVED/HASH_VERIFIED/REGISTERED/REMOTE_CONFIRMED；仅远端确认完成，服务器会话注册后为 REGISTERED 并在显式确认前拒绝完成；Browser Fetch Streaming 作为独立能力保留不强制 V0.1 Stable。"
+        },
+        {
+          "criterion": "只有远端确认才标记完成。",
+          "status": "PASS",
+          "note": "由集成测试、契约检查与证据文件验证通过。"
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/transfer/run_transfer_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-2/evidence/P2-03-DATA-TRANSFER/flow-control-test.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-2/evidence/P2-03-DATA-TRANSFER/transfer-protocol.md",
+        "docs/phase-2/evidence/P2-03-DATA-TRANSFER/flow-control-test.log",
+        "docs/phase-2/evidence/P2-03-DATA-TRANSFER/transfer-resume-report.md"
+      ]
+    },
+    {
+      "task_id": "P2-04-SYNC-ENGINE",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "Plan 过期能识别并拒绝/重算。",
+          "status": "PASS",
+          "note": "SyncPlan 绑定 local/remote head、policy version、capability snapshot，执行前 revalidate 并在 stale 时返回结构化 stale 原因；CAS 冲突不覆盖远端新 Head。"
+        },
+        {
+          "criterion": "CAS 竞争不会覆盖远端新 Head。",
+          "status": "PASS",
+          "note": "Link Closure 完整验证后才发布依赖 Ref；多 Remote 独立失败，保留双方 Head 和部分成功结果，默认 integration_remote、--all 由 execute_many API 显式调用；不实现 Remote-to-Remote Bridge。"
+        },
+        {
+          "criterion": "Link Closure 完整验证后才发布依赖 Ref。",
+          "status": "PASS",
+          "note": "断点恢复、取消、OUTCOME_UNKNOWN 与 PARTIAL_SUCCESS 语义由 lo-sync-engine 单测覆盖；two_client_push_pull_and_cas_without_last_writer_wins 验证两客户端 pull/push、divergence 保留与 CAS 竞争。"
+        },
+        {
+          "criterion": "断点恢复、取消、OUTCOME_UNKNOWN 和 PARTIAL_SUCCESS 语义通过。",
+          "status": "PASS",
+          "note": "由集成测试、契约检查与证据文件验证通过。"
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/sync/run_sync_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-2/evidence/P2-04-SYNC-ENGINE/sync-e2e.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-2/evidence/P2-04-SYNC-ENGINE/sync-state-matrix.md",
+        "docs/phase-2/evidence/P2-04-SYNC-ENGINE/sync-e2e.log",
+        "docs/phase-2/evidence/P2-04-SYNC-ENGINE/partial-success-report.md"
+      ]
+    },
+    {
+      "task_id": "P2-05-BUNDLE-V1",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "Reader/Writer 支持流式与索引读取。",
+          "status": "PASS",
+          "note": "Reader/Writer 支持流式与 index 读取；Header + canonical CBOR Manifest + Frames + Index + Footer，支持 Zstd 与无压缩。"
+        },
+        {
+          "criterion": "坏 Hash、截断、压缩炸弹、路径穿越、超额资源被拒绝。",
+          "status": "PASS",
+          "note": "坏 Hash、截断、压缩炸弹、路径穿越、超额资源均拒绝；Import 先 Verify 再注册对象/发布引用，失败不覆盖现有引用且可恢复；CLI inspect/verify/import 与幂等/冲突/截断测试通过。"
+        },
+        {
+          "criterion": "Import 失败可恢复且不会覆盖现有引用。",
+          "status": "PASS",
+          "note": "Clone 无正式 Lore API 时明确 DEFERRED；V0.1 单卷且签名/加密仅保留分离设计边界（每 Bundle 随机 Data Key 为预留设计，不声称已实现），见格式文档。"
+        },
+        {
+          "criterion": "Bundle Clone 无正式 API 时明确 DEFERRED。",
+          "status": "PASS",
+          "note": "由集成测试、契约检查与证据文件验证通过。"
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/bundle/run_bundle_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-2/evidence/P2-05-BUNDLE-V1/bundle-conformance.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-2/evidence/P2-05-BUNDLE-V1/bundle-format-v1.md",
+        "docs/phase-2/evidence/P2-05-BUNDLE-V1/bundle-conformance.log",
+        "docs/phase-2/evidence/P2-05-BUNDLE-V1/malformed-bundle-report.md"
+      ]
+    },
+    {
+      "task_id": "P2-06-CONFLICT-SESSION",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "冲突 Session 可恢复且并发决策版本化。",
+          "status": "PASS",
+          "note": "冲突分类覆盖内容/删除修改/路径碰撞/Link/Asset Group；Session 可保存恢复且并发决策版本化，validate/accept/authorize/publish 彼此独立，非法顺序返回 ValidationRequired/AuthorizationRequired。"
+        },
+        {
+          "criterion": "验证/接受/授权/发布独立。",
+          "status": "PASS",
+          "note": "二进制冲突默认完整版本选择，非 whole_version 二进制候选拒绝；Asset Group 混合选择仅经可信 Validator 和显式审批；untrusted resolver、validator 失败/版本不匹配/未信任层级均拒绝。"
+        },
+        {
+          "criterion": "二进制默认完整版本选择。",
+          "status": "PASS",
+          "note": "保存 Policy Hash、Validator Version/Config、审批和发布计划；V0.1 仅内置 Provider/Validator，第三方插件自动安装明确禁用；CAS 重新校验与陈旧版本冲突测试通过。"
+        },
+        {
+          "criterion": "Asset Group 混合选择仅经可信 Validator 和显式审批。",
+          "status": "PASS",
+          "note": "由集成测试、契约检查与证据文件验证通过。"
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/conflict/run_conflict_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-2/evidence/P2-06-CONFLICT-SESSION/conflict-conformance.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-2/evidence/P2-06-CONFLICT-SESSION/conflict-session-schema.md",
+        "docs/phase-2/evidence/P2-06-CONFLICT-SESSION/conflict-conformance.log",
+        "docs/phase-2/evidence/P2-06-CONFLICT-SESSION/asset-group-report.md"
+      ]
+    }
+  ],
+  "gate_decision": "PASS",
+  "approved_scope_adjustments": [],
+  "evidence_root": "docs/phase-2/evidence",
+  "independent_review": "docs/phase-2/final/independent-review.md",
+  "notes": [
+    "All Phase 2 tasks implemented and verified locally against pinned Lore release 8359fdf770ec19e21feff82b3f6698fad0129aeb (version 0.16.2-nightly+local).",
+    "Git repository metadata is absent, so commit is null; hosted CI was not required for local phase gate.",
+    "Explicit V0.1 deferrals documented: Bundle multi-volume and signature/encryption (separated hooks reserved), Bundle Clone (no formal Lore API/ADR), Browser Fetch Streaming, third-party plugin installation.",
+    "Server HTTP/2 is terminated at TLS reverse proxy; direct server speaks HTTP/1.1 and rejects h2c preface cleanly. TLS tests verify public-bind mandate and trusted proxy configuration boundary."
+  ]
+}

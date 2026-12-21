@@ -1,0 +1,62 @@
+{
+  "schema_version": "1.0",
+  "id": "P0-03",
+  "title": "Cargo 依赖 DAG 与架构边界自动检查",
+  "phase": "Phase 0",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "HIGH",
+  "owner_role": "Architecture/Build Engineer",
+  "depends_on": [
+    "P0-01",
+    "P0-02"
+  ],
+  "parallel_group": null,
+  "objective": "把层次依赖、禁止依赖、平台隔离、Lore 类型泄漏和公共 API 规则编码成 CI 检查。",
+  "scope": [
+    "定义允许依赖边和禁止边。",
+    "检查循环依赖、依赖倒置、Feature 泄漏、未批准 crate。",
+    "扫描非 Adapter crate 是否依赖 Lore 内部类型/私有 crate。",
+    "建立 Crate Admission Policy 和 ADR 模板。"
+  ],
+  "allowed_paths": [
+    "tools/architecture-check/**",
+    "tests/architecture/**",
+    "docs/architecture/**",
+    "Cargo.toml"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "ENG-003"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "违规依赖能被 fixture 检查捕获。",
+    "真实 Workspace 无违规。",
+    "新增 crate 必须通过 Admission Policy。",
+    "抑制规则必须有 Owner、原因和期限。"
+  ],
+  "verification": [
+    "`./tools/lo-dev arch-check`",
+    "architecture checker self-tests",
+    "CI boundary test"
+  ],
+  "expected_evidence": [
+    "dependency-rules.md",
+    "crate-admission-policy.md",
+    "architecture-check.log"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "为了通过检查而放宽已批准边界",
+    "将检查器排除核心目录",
+    "不记录的 lint suppression"
+  ]
+}

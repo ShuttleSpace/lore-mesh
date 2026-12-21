@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "id": "P-1-05",
+  "title": "Desktop / Android / iOS 真实 Host Spike",
+  "phase": "Phase -1",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "CRITICAL",
+  "owner_role": "Platform Integration Lead",
+  "depends_on": [
+    "P-1-01",
+    "P-1-02"
+  ],
+  "parallel_group": null,
+  "objective": "证明 Rust Core 最小入口能在 Desktop、Android 和 iOS 真实 Host 加载，并完成授权存储、文件读写、持久化、取消与进程恢复。",
+  "scope": [
+    "Desktop：真实文件系统、凭据接口探针、锁、进程退出恢复。",
+    "Android：ARM64 真机 JNI/AAR、Sandbox 与 SAF URI/FD、Keystore、应用进程终止恢复。",
+    "iOS：真机静态库/XCFramework、Sandbox、Keychain、Document Picker/文件授权、进程重新启动恢复。",
+    "模拟器只补充，不替代真实设备证据。",
+    "明确 Host Storage Capability 等级与无法支持的原子语义。"
+  ],
+  "allowed_paths": [
+    "platforms/spikes/desktop/**",
+    "platforms/spikes/android/**",
+    "platforms/spikes/ios/**",
+    "docs/phase-minus-1/host-spikes/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "FEAS-005"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "三个平台均有实际宿主加载证据。",
+    "Android 与 iOS 必须记录真机型号、OS、SDK、ABI 和实际日志。",
+    "完成 init/open/write/read/close/reopen 的真实持久化往返。",
+    "进程被杀后依赖持久状态恢复，不依赖退出回调。",
+    "Host Contract 能力声明与实际测试一致。"
+  ],
+  "verification": [
+    "Desktop native host probe。",
+    "Android ARM64 real-device instrumentation/integration test。",
+    "iOS ARM64 real-device XCTest/demo call。",
+    "对 SAF/iOS file authorization 和 revoke 做实际测试。"
+  ],
+  "expected_evidence": [
+    "desktop-host-report.md",
+    "android-device-report.md",
+    "ios-device-report.md",
+    "device-matrix.json",
+    "raw-logs/**",
+    "screenshots-or-recordings/**"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "未授权的用户文件/目录",
+    "生产 App 签名材料/私钥",
+    "未经批准的第三方账户或设备数据"
+  ]
+}

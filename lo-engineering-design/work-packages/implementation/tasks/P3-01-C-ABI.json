@@ -1,0 +1,62 @@
+{
+  "schema_version": "1.0",
+  "id": "P3-01-C-ABI",
+  "title": "稳定 C ABI 与跨语言生命周期",
+  "phase": "Phase 3",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "CRITICAL",
+  "owner_role": "FFI Lead",
+  "depends_on": [
+    "P0-05",
+    "P0-06",
+    "P0-08",
+    "P1-02-LOCAL-VCS"
+  ],
+  "parallel_group": null,
+  "objective": "交付独立于 Lore C API 的稳定 Lo C ABI。",
+  "scope": [
+    "opaque handles/fixed-width types/version query/explicit release。",
+    "FFI panic catch、字符串/Buffer 长度、回调线程、取消、重复 close。",
+    "ABI additive/major breaking policy and compatibility tests。"
+  ],
+  "allowed_paths": [
+    "crates/lo-ffi/**",
+    "contracts/c/**",
+    "bindings/c/**",
+    "tests/ffi/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "ABI-001"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "C API header 是唯一源；ABI symbol tests 通过。",
+    "内存/生命周期/线程/取消测试通过。",
+    "ABI Version Query 与兼容测试可自动化。"
+  ],
+  "verification": [
+    "C header compile tests",
+    "FFI lifecycle fuzz/integration tests",
+    "ABI compatibility tests"
+  ],
+  "expected_evidence": [
+    "lo.h",
+    "abi-manifest.json",
+    "ffi-conformance.log"
+  ],
+  "resource_budget": {
+    "network": "only via approved test endpoints",
+    "credentials": "test credentials only; secrets via Credential Broker",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Use isolated test repositories and disposable server data. Every publish-like operation must be idempotent and reconciled by OperationId/remote state before retry. Preserve artifacts and raw logs.",
+  "blocker_policy": "Do all safe independent work. Record exact missing API/credential/device/policy evidence and mark BLOCKED or NEEDS_USER_INPUT. Do not use private Lore APIs or relax security to pass tests.",
+  "forbidden_actions": [
+    "跨 ABI 暴露 Rust 内存布局/String/Vec/泛型",
+    "panic 穿越 C 边界",
+    "使用 Lore C ABI 直接替代 Lo 稳定 ABI"
+  ]
+}

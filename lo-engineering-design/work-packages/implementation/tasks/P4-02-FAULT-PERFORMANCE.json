@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0",
+  "id": "P4-02-FAULT-PERFORMANCE",
+  "title": "故障注入、耐久性和性能门槛",
+  "phase": "Phase 4",
+  "status": "NOT_STARTED",
+  "priority": "P0",
+  "risk_level": "CRITICAL",
+  "owner_role": "Reliability/Performance Lead",
+  "depends_on": [
+    "P1-05-LOCAL-RECOVERY",
+    "P2-04-SYNC-ENGINE",
+    "P2-05-BUNDLE-V1",
+    "P3-02-DESKTOP",
+    "P3-03-IOS",
+    "P3-04-ANDROID"
+  ],
+  "parallel_group": null,
+  "objective": "建立并通过 V0.1 真实平台性能/耐久性门禁。",
+  "scope": [
+    "基准仓库与数据集；绝对阈值和历史回归阈值。",
+    "Latency/Throughput/Memory/CPU/Disk/Network/Battery/Recovery。",
+    "进程中断、网络、磁盘满、授权撤销、CAS 竞争重复运行。",
+    "Eco 默认与资源预算/公平调度测试。"
+  ],
+  "allowed_paths": [
+    "tests/performance/**",
+    "tests/fault-injection/**",
+    "tools/benchmarks/**",
+    "docs/quality/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "QUAL-001"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "Desktop/Android/iOS 各自有标准设备和数据集。",
+    "每个门槛有历史基线和可测绝对上限。",
+    "关键恢复场景重复运行通过。",
+    "回归超限会阻止合并/发布。"
+  ],
+  "verification": [
+    "benchmark suite on declared devices",
+    "fault recovery matrix",
+    "resource budget tests"
+  ],
+  "expected_evidence": [
+    "performance-baseline.json",
+    "fault-injection-summary.csv",
+    "recovery-drill.log"
+  ],
+  "resource_budget": {
+    "network": "only via approved test endpoints",
+    "credentials": "test credentials only; secrets via Credential Broker",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Use isolated test repositories and disposable server data. Every publish-like operation must be idempotent and reconciled by OperationId/remote state before retry. Preserve artifacts and raw logs.",
+  "blocker_policy": "Do all safe independent work. Record exact missing API/credential/device/policy evidence and mark BLOCKED or NEEDS_USER_INPUT. Do not use private Lore APIs or relax security to pass tests.",
+  "forbidden_actions": [
+    "凭空设统一跨平台数值",
+    "删除失败日志掩盖故障",
+    "在不兼容设备上宣称 Stable"
+  ]
+}

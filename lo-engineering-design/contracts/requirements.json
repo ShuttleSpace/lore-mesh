@@ -1,0 +1,240 @@
+{
+  "schema_version": "1.0",
+  "project": "lo",
+  "requirements": [
+    {
+      "id": "FEAS-001",
+      "title": "固定 Lore Commit、依赖状态与可复现工具链",
+      "description": "必须锁定上游 SHA、子模块、依赖、工具链和基线构建证据。",
+      "work_package": "P-1-01"
+    },
+    {
+      "id": "FEAS-002",
+      "title": "Lore 公共 API 能力盘点",
+      "description": "逐项映射 Lo 需求、Lore 公共 API、符号/源码证据与测试证据。",
+      "work_package": "P-1-02"
+    },
+    {
+      "id": "FEAS-003",
+      "title": "真实 Lore Store 生命周期",
+      "description": "验证创建、打开、读取、Stage、Revision、Branch、并发和恢复。",
+      "work_package": "P-1-03"
+    },
+    {
+      "id": "FEAS-004",
+      "title": "Fragment、Link Closure 与 Ref CAS",
+      "description": "验证内容获取/传输/校验、依赖闭包、取消恢复和 CAS。",
+      "work_package": "P-1-04"
+    },
+    {
+      "id": "FEAS-005",
+      "title": "真实跨平台 Host 能力",
+      "description": "Desktop/Android/iOS 的持久化、权限、文件、锁和进程生命周期真实验证。",
+      "work_package": "P-1-05"
+    },
+    {
+      "id": "FEAS-006",
+      "title": "Bundle V1 真实闭环",
+      "description": "验证冻结导出、检查、完整性、导入已有 Replica；Clone 独立判定。",
+      "work_package": "P-1-06"
+    },
+    {
+      "id": "FEAS-007",
+      "title": "故障注入与恢复证据",
+      "description": "验证中断、磁盘满、网络、权限撤销、CAS 竞争、重复请求和 DB 损坏。",
+      "work_package": "P-1-07"
+    },
+    {
+      "id": "FEAS-008",
+      "title": "Phase -1 Go/No-Go",
+      "description": "整合能力矩阵、证据、API 缺口、ADR 和独立评审。",
+      "work_package": "P-1-08"
+    },
+    {
+      "id": "ENG-001",
+      "title": "Monorepo 与可复现工具链",
+      "description": "最小工程骨架、工具链锁定、统一 lo-dev 和构建入口。",
+      "work_package": "P0-01"
+    },
+    {
+      "id": "ENG-002",
+      "title": "Contract Source of Truth",
+      "description": "OpenAPI、Protobuf、Frame、Event、WIT、C Header 和 JSON Schema 源治理。",
+      "work_package": "P0-02"
+    },
+    {
+      "id": "ENG-003",
+      "title": "架构边界自动检查",
+      "description": "依赖 DAG、Lore 泄漏、平台隔离、循环依赖和禁用依赖自动门禁。",
+      "work_package": "P0-03"
+    },
+    {
+      "id": "ENG-004",
+      "title": "Domain Model 与状态机",
+      "description": "独立领域类型、强类型 ID、不变量、合法状态转换和 Conformance。",
+      "work_package": "P0-04"
+    },
+    {
+      "id": "ENG-005",
+      "title": "LoContext 与 Use Case API",
+      "description": "Host/Executor/Storage/Credential/预算注入、Task Handle 与 Command/Query。",
+      "work_package": "P0-05"
+    },
+    {
+      "id": "ENG-006",
+      "title": "Host Capability Contract",
+      "description": "统一 Host 接口、平台 Adapter 骨架、线程/回调/生命周期和能力协商。",
+      "work_package": "P0-06"
+    },
+    {
+      "id": "ENG-007",
+      "title": "SQLite 控制状态与恢复",
+      "description": "SQLite Schema、Journal、迁移、备份、幂等和崩溃恢复。",
+      "work_package": "P0-07"
+    },
+    {
+      "id": "ENG-008",
+      "title": "错误、事件与审计契约",
+      "description": "结构化错误、领域/进度/审计事件、游标和持久化语义。",
+      "work_package": "P0-08"
+    },
+    {
+      "id": "ENG-009",
+      "title": "Conformance Kit 与 Fixtures",
+      "description": "跨语言契约测试、Host/Domain Fixtures 和可复现测试工具。",
+      "work_package": "P0-09"
+    },
+    {
+      "id": "ENG-010",
+      "title": "CI 与 Agent Work Package Loop",
+      "description": "分层 CI、Agent 规则、DAG 调度、持久状态、审批和独立验证。",
+      "work_package": "P0-10"
+    },
+    {
+      "id": "CORE-001",
+      "title": "Lore Adapter 正式 API 集成",
+      "description": "固定 Lore Commit 上仅通过正式接口实现 Adapter，隔离 Lore 类型。",
+      "work_package": "P1-01-LORE-ADAPTER"
+    },
+    {
+      "id": "CORE-002",
+      "title": "本地 VCS 用例",
+      "description": "实现 Repo/Replica/Instance/Branch/Revision 与基础本地 VCS 用例。",
+      "work_package": "P1-02-LOCAL-VCS"
+    },
+    {
+      "id": "CORE-003",
+      "title": "工作区索引与文件语义",
+      "description": "实现可重建扫描索引、Watcher 优化、差异发现和跨平台路径规则。",
+      "work_package": "P1-03-WORKSPACE-INDEX"
+    },
+    {
+      "id": "CORE-004",
+      "title": "CLI 与机器接口",
+      "description": "实现命令体系、JSON/JSONL、稳定退出码、非交互和操作追踪。",
+      "work_package": "P1-04-CLI-AUTOMATION"
+    },
+    {
+      "id": "CORE-005",
+      "title": "本地操作恢复与维护",
+      "description": "实现 Instance/Session 协调、Journal、取消、Doctor 和恢复闭环。",
+      "work_package": "P1-05-LOCAL-RECOVERY"
+    },
+    {
+      "id": "SRV-001",
+      "title": "Lo Server Control Plane",
+      "description": "实现单节点 Gateway、REST/OpenAPI、管理资源和运维入口。",
+      "work_package": "P2-01-SERVER-CONTROL"
+    },
+    {
+      "id": "SRV-002",
+      "title": "身份、授权与 Catalog",
+      "description": "实现 IdP、资源级 ACL、策略版本、审批、设备撤销和审计。",
+      "work_package": "P2-02-AUTHZ-CATALOG"
+    },
+    {
+      "id": "SRV-003",
+      "title": "受控 Data Plane",
+      "description": "实现 Transfer Capability、版本化 Frame、流控、SSE 事件和背压。",
+      "work_package": "P2-03-DATA-TRANSFER"
+    },
+    {
+      "id": "SYNC-001",
+      "title": "Sync Plan 与 CAS 发布",
+      "description": "实现版本校验、内容先行、Link Closure、最后 CAS、部分成功和恢复。",
+      "work_package": "P2-04-SYNC-ENGINE"
+    },
+    {
+      "id": "BND-001",
+      "title": "Bundle V1",
+      "description": "实现容器、Manifest、Frame、Index、签名/加密、分卷和已有 Replica 导入。",
+      "work_package": "P2-05-BUNDLE-V1"
+    },
+    {
+      "id": "CON-001",
+      "title": "Conflict Resolution Session",
+      "description": "实现冲突分类、隔离候选、Validator、审批、Session 恢复和安全发布。",
+      "work_package": "P2-06-CONFLICT-SESSION"
+    },
+    {
+      "id": "ABI-001",
+      "title": "稳定 C ABI",
+      "description": "实现 opaque handles、固定宽度类型、所有权、线程、错误和 ABI 兼容。",
+      "work_package": "P3-01-C-ABI"
+    },
+    {
+      "id": "PLAT-001",
+      "title": "Desktop 真实 Host 与发布",
+      "description": "实现 Desktop 平台本地 VCS、Remote、Bundle、安装升级和签名发行。",
+      "work_package": "P3-02-DESKTOP"
+    },
+    {
+      "id": "PLAT-002",
+      "title": "iOS Host 与 Swift SDK",
+      "description": "实现 XCFramework、Swift SDK、真机文件授权、生命周期和端到端闭环。",
+      "work_package": "P3-03-IOS"
+    },
+    {
+      "id": "PLAT-003",
+      "title": "Android Host 与 Kotlin SDK",
+      "description": "实现 JNI/AAR、Kotlin SDK、SAF、Keystore、进程恢复和真机闭环。",
+      "work_package": "P3-04-ANDROID"
+    },
+    {
+      "id": "PLAT-004",
+      "title": "HarmonyOS / Browser WASM Spike",
+      "description": "生成能力矩阵和后续晋级建议，不阻断 V0.1。",
+      "work_package": "P3-05-HARMONY-WASM-SPIKES"
+    },
+    {
+      "id": "SDK-TS-001",
+      "title": "官方 TypeScript 远端 API SDK",
+      "description": "提供 OpenAPI/Data Plane 客户端包装、Task/SSE/取消和运行时 Conformance。",
+      "work_package": "P3-06-TYPESCRIPT-SDK"
+    },
+    {
+      "id": "SEC-001",
+      "title": "安全与供应链 Conformance",
+      "description": "验证身份、权限、撤销、插件隔离、审计、SBOM、签名与许可。",
+      "work_package": "P4-01-SECURITY-CONFORMANCE"
+    },
+    {
+      "id": "QUAL-001",
+      "title": "故障、耐久性和性能门槛",
+      "description": "执行故障注入、基准测试、资源预算、回归门槛和设备矩阵。",
+      "work_package": "P4-02-FAULT-PERFORMANCE"
+    },
+    {
+      "id": "OPS-001",
+      "title": "服务端备份、恢复和升级",
+      "description": "验证一致性快照、隔离恢复、RPO/RTO、升级和运维工具。",
+      "work_package": "P4-03-BACKUP-DR"
+    },
+    {
+      "id": "REL-001",
+      "title": "RC 与 V0.1 发布 Gate",
+      "description": "冻结功能、独立平台晋级、全链路验收、签名和正式发布。",
+      "work_package": "P4-04-RC-RELEASE"
+    }
+  ]
+}

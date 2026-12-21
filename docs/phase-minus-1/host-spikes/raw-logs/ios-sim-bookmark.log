@@ -1,0 +1,4 @@
+BOOKMARK_READ bytes=1260
+BOOKMARK_RESOLVE ok=1 stale=0 error=none
+BOOKMARK_OPEN started=1 bytes=16 content=external-auth-v1 path=/Users/humphrey/Library/Developer/CoreSimulator/Devices/6D7192EF-7F90-4033-A7FC-AA70017D9C6F/data/Containers/Data/Application/74F48E4F-D0F0-482C-9D0B-ACF9281677CB/Documents/external-auth.txt
+RESULT ok=1 kind=bookmark

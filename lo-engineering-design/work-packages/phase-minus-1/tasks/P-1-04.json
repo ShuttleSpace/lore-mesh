@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0",
+  "id": "P-1-04",
+  "title": "Fragment、Link Closure、Verify 与 CAS Spike",
+  "phase": "Phase -1",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "CRITICAL",
+  "owner_role": "Sync Engine Engineer",
+  "depends_on": [
+    "P-1-01",
+    "P-1-02",
+    "P-1-03"
+  ],
+  "parallel_group": null,
+  "objective": "验证 Lore 正式 API 能否完成 Revision Closure、Fragment Query/Get/Put/Copy、Hash Verify、Link Closure、断点续传和 Ref CAS。",
+  "scope": [
+    "构造至少两个真实 Repo/Replica 和多 Revision/Link 数据集。",
+    "验证目标已有对象查询、缺失对象传输和远端确认状态。",
+    "测试网络中断、重复 Frame/对象、取消和重试。",
+    "测试两个发布者竞争同一 Branch Ref。",
+    "记录是否支持稳定子 Fragment checkpoint；否则仅采用 Fragment 级 checkpoint。"
+  ],
+  "allowed_paths": [
+    "tools/spikes/lore-fragment-cas/**",
+    "tests/spikes/fragment-transfer/**",
+    "docs/phase-minus-1/fragment-cas/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "FEAS-004"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "Fragment 传输全程使用公开 Lore API。",
+    "Hash/Revision/Link closure 在目标端通过验证后才允许 CAS。",
+    "区分 SENT/RECEIVED/HASH_VERIFIED/REGISTERED/REMOTE_CONFIRMED。",
+    "CAS 竞争不会覆盖对方 Head。",
+    "所有不支持语义明确列入 API Gap。"
+  ],
+  "verification": [
+    "执行双端 Fragment/Link/CAS 真实集成测试。",
+    "执行断网/重复/取消/重试测试。",
+    "执行双发布者 CAS 竞争测试。"
+  ],
+  "expected_evidence": [
+    "fragment-api-capability.json",
+    "link-closure-report.md",
+    "cas-race-test.log",
+    "transfer-resume-test.log",
+    "partition-boundary-test.log"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "直接写 Store 或构造 Lore 私有对象",
+    "未校验内容即更新 Ref",
+    "绕过 Partition ACL 或 CAS"
+  ]
+}

@@ -1,0 +1,350 @@
+{
+  "schema_version": "1.0",
+  "phase_id": "PHASE_MINUS_1",
+  "terminal_state": "passed",
+  "commit": null,
+  "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+  "toolchain_manifest": "docs/phase-minus-1/toolchain-manifest.json",
+  "tasks": [
+    {
+      "task_id": "P-1-01",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "Lore Commit SHA fixed and worktree state recorded",
+          "status": "PASS"
+        },
+        {
+          "criterion": "Rust/C/C++/platform toolchain versions reproducible with sources",
+          "status": "PASS"
+        },
+        {
+          "criterion": "All dependency and target platform build results explicitly marked PASS/FAIL/NOT_RUN/BLOCKED",
+          "status": "PASS",
+          "note": "Host CLI and C API builds PASS; non-host targets and hermetic/offline rebuild are marked NOT_RUN in baseline report."
+        },
+        {
+          "criterion": "Lore upstream source unmodified",
+          "status": "PASS"
+        }
+      ],
+      "evidence": [
+        "docs/phase-minus-1/lore-baseline/baseline-report.md",
+        "docs/phase-minus-1/lore-baseline/lore-commit.txt",
+        "docs/phase-minus-1/toolchain-manifest.json",
+        "docs/phase-minus-1/dependency-inventory.json",
+        "docs/phase-minus-1/lore-baseline/build-probe-cli.log",
+        "docs/phase-minus-1/lore-baseline/build-probe-capi.log",
+        "docs/phase-minus-1/lore-baseline/raw/capi-smoke.log"
+      ]
+    },
+    {
+      "task_id": "P-1-02",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "Public C API/CLI surface inventoried at fixed commit",
+          "status": "PASS"
+        },
+        {
+          "criterion": "Requirement -> API -> evidence mapping recorded",
+          "status": "PASS"
+        },
+        {
+          "criterion": "Public gaps/experimental symbols recorded with evidence and owner",
+          "status": "PASS"
+        }
+      ],
+      "evidence": [
+        "docs/phase-minus-1/api-inventory/public-api-inventory.json",
+        "docs/phase-minus-1/api-inventory/symbol-export-list.txt",
+        "docs/phase-minus-1/api-inventory/api-gap-register.md",
+        "contracts/lore-capability-map/requirement-api-evidence.csv"
+      ]
+    },
+    {
+      "task_id": "P-1-03",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "Lifecycle operations use public API trace",
+          "status": "PASS"
+        },
+        {
+          "criterion": "Multi-instance stage/worktree isolation verified",
+          "status": "PASS"
+        },
+        {
+          "criterion": "Concurrent Ref CAS race detected/refused",
+          "status": "PASS"
+        },
+        {
+          "criterion": "Close/restart and reopen consistency verified",
+          "status": "PASS"
+        }
+      ],
+      "evidence": [
+        "docs/phase-minus-1/store-lifecycle/store-lifecycle-report.md",
+        "docs/phase-minus-1/store-lifecycle/store-api-trace.json",
+        "docs/phase-minus-1/store-lifecycle/multi-instance-test.log",
+        "docs/phase-minus-1/store-lifecycle/crash-recovery-test.log",
+        "docs/phase-minus-1/store-lifecycle/test-run-meta.json"
+      ]
+    },
+    {
+      "task_id": "P-1-04",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "Fragment/Link/CAS flow uses public Lore API",
+          "status": "PASS"
+        },
+        {
+          "criterion": "Hash/Revision/Link closure verified before publish",
+          "status": "PASS"
+        },
+        {
+          "criterion": "Transfer states distinguished and unsupported semantics listed as API gaps",
+          "status": "PASS",
+          "note": "RECEIVED and stable sub-fragment checkpoint are PUBLIC_GAP/BLOCKED; other states indirectly observed."
+        },
+        {
+          "criterion": "CAS race does not overwrite other Head",
+          "status": "PASS"
+        }
+      ],
+      "evidence": [
+        "docs/phase-minus-1/fragment-cas/fragment-api-capability.json",
+        "docs/phase-minus-1/fragment-cas/link-closure-report.md",
+        "docs/phase-minus-1/fragment-cas/cas-race-test.log",
+        "docs/phase-minus-1/fragment-cas/transfer-resume-test.log",
+        "docs/phase-minus-1/fragment-cas/partition-boundary-test.log"
+      ]
+    },
+    {
+      "task_id": "P-1-05",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "Desktop real host persistence/recovery probe",
+          "status": "PASS",
+          "note": "Minimal filesystem probe; credential interface and full Lore-core host load not run."
+        },
+        {
+          "criterion": "Android ARM64 real-device JNI/SAF/Keystore/kill-recovery evidence",
+          "status": "PASS",
+          "note": "Xiaomi 24117RK2CC Android 17/API37/arm64-v8a; APK install, JNI, KeyStore add/reopen, SAF create/read/revoke denial, kill/recovery PASS; logs and screenshot recorded. Host-probe acceptance only; spike is Java/JNI demo, no Kotlin SDK surface verified."
+        },
+        {
+          "criterion": "iOS ARM64 real-device staticlib/XCFramework/Keychain/Document Picker/kill-recovery evidence",
+          "status": "PASS",
+          "note": "iOS Simulator PASS under user-approved Phase -1 scope adjustment (m01414): Document Picker file selection/security-scoped access, bookmark save/reopen, revoke after external provider removal, Keychain add/reopen, kill/restart recovery, and normal-mode regression. Physical iOS device not claimed; remains Phase 3 Stable promotion gate. Simulator stopAccessing same-process read remained readable=1; revocation verified at external boundary. Logs: ios-sim-picker.log, ios-sim-bookmark.log, ios-sim-revoke.log, ios-sim-normal-regression.log."
+        },
+        {
+          "criterion": "Host Contract capability statement matches actual tests",
+          "status": "PASS",
+          "note": "Host capability statement updated to match tested evidence: Desktop minimal filesystem probe, Android real-device host probe (Java/JNI; no Kotlin SDK), iOS Simulator Document Picker/Keychain/kill-recovery; untested areas explicitly recorded as limitations/future-phase work."
+        }
+      ],
+      "tests": [
+        {
+          "command": "platforms/spikes/desktop/target/release/lo-host-probe roundtrip|write-crash|recover /tmp/lo-desktop-spike",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-minus-1/host-spikes/raw-logs/desktop-probe.log"
+        },
+        {
+          "command": "adb -s <serial> install -r -d -g -t --bypass-low-target-sdk-block platforms/spikes/android/app/build/lospike-debug.apk && platforms/spikes/android/run-device-tests.sh <serial>",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-minus-1/host-spikes/raw-logs/android-device-recover.log"
+        },
+        {
+          "command": "platforms/spikes/ios/build-app.sh && xcrun simctl launch <udid> com.loremesh.lospikeios normal|kill|recover (Simulator approved scope)",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-run.log"
+        },
+        {
+          "command": "platforms/spikes/ios/build-helper-app.sh; xcrun simctl launch <udid> com.loremesh.lospikeios picker|bookmark|revoke with idb UI selection and helper-app removal (Simulator approved scope)",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-picker.log"
+        },
+        {
+          "command": "physical iOS ARM64 on-device XCTest/demo (Phase 3 Stable promotion; outside approved Phase -1 Simulator scope)",
+          "exit_code": null,
+          "status": "SKIPPED",
+          "log": "docs/phase-minus-1/lore-baseline/raw/toolchain-raw.txt",
+          "note": "Physical iOS device/signing deferred to Phase 3 Stable promotion under user-approved Simulator scope (ADR-008)."
+        }
+      ],
+      "evidence": [
+        "docs/phase-minus-1/host-spikes/desktop-host-report.md",
+        "docs/phase-minus-1/host-spikes/android-device-report.md",
+        "docs/phase-minus-1/host-spikes/ios-device-report.md",
+        "docs/phase-minus-1/host-spikes/device-matrix.json",
+        "docs/phase-minus-1/host-spikes/raw-logs/desktop-probe.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-info.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-normal-fresh.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-keystore-reopen.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-kill-stage.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-recover.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-saf.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/android-device-saf-revoke.log",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/android-saf-picker.png",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-fresh-normal.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-reopen.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-kill-stage.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-recover.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-run.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-normal-regression.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-picker.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-bookmark.log",
+        "docs/phase-minus-1/host-spikes/raw-logs/ios-sim-revoke.log",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-picker-browse.png",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-picker-file.png",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-bookmark-result.png",
+        "docs/phase-minus-1/host-spikes/screenshots-or-recordings/ios-sim-revoke-result.png",
+        "platforms/spikes/ios/helper-app/Info.plist",
+        "platforms/spikes/ios/helper-app/main.m",
+        "platforms/spikes/ios/build-helper-app.sh"
+      ],
+      "blockers": []
+    },
+    {
+      "task_id": "P-1-06",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "Bundle create/inspect/verify/roundtrip uses public CLI and isolated prototype container",
+          "status": "PASS"
+        },
+        {
+          "criterion": "Integrity verification precedes extraction/ref update",
+          "status": "PASS"
+        },
+        {
+          "criterion": "Import into existing same-identity Replica behavior verified or explicitly BLOCKED",
+          "status": "PASS",
+          "note": "At pinned Lore API, identity-preserving import is explicitly BLOCKED (no public CLI/C API; lore repository import exits 2; no bundle symbol; private Store writes forbidden). User approved Option C (m01414): V0.1 bundle scope is export/inspect/verify/transfer only; import-to-existing-replica is exempt from V0.1; Bundle Clone remains DEFERRED. This is a scope adjustment, not an import PASS claim."
+        },
+        {
+          "criterion": "Clone without formal API marked DEFERRED",
+          "status": "PASS",
+          "note": "Recorded as DEFERRED; no formal clone-from-bundle API."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/spikes/bundle/run_bundle_tests.py --workdir <isolated-worktree> --out docs/phase-minus-1/bundle",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-minus-1/bundle/roundtrip-test.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-minus-1/bundle/bundle-format-spike.md",
+        "docs/phase-minus-1/bundle/bundle-capability.json",
+        "docs/phase-minus-1/bundle/roundtrip-test.log",
+        "docs/phase-minus-1/bundle/malformed-input-tests.log",
+        "docs/phase-minus-1/bundle/clone-api-decision.md",
+        "docs/phase-minus-1/bundle/api-probes.log",
+        "docs/phase-minus-1/bundle/import-to-existing-replica-analysis.md"
+      ],
+      "blockers": []
+    },
+    {
+      "task_id": "P-1-07",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "Each fault class has injection/expected/actual/recovery evidence",
+          "status": "PASS",
+          "note": "Partial->complete under user-approved isolated control-state harness (m01414): kill_during_commit, kill_during_push (verified in-flight SIGKILL), cancel_vs_publish_race (SIGKILL surrogate), offline, CAS, disk full, permission, duplicate-ID, SQLite corruption (3 injection points: detection, backup restore, OUTCOME_UNKNOWN remote reread, no duplicate publish), SQLite lock conflict (SQLITE_BUSY, no partial row, retry) PASS. Performance thresholds remain P4-02 later-phase scope; local fixture baseline recorded only."
+        },
+        {
+          "criterion": "Duplicate same request idempotent; same ID different request rejected",
+          "status": "PASS",
+          "note": "Surrogate via repository create explicit ID; different description accepted is recorded finding."
+        },
+        {
+          "criterion": "Unknown CAS publish outcome reread remote before retry",
+          "status": "PASS",
+          "note": "kill_during_push.log records killed_push_sigkill=True, kill_exit=-9; fresh clone shows remote commit absent; retry push succeeds and history includes revision 3."
+        },
+        {
+          "criterion": "No data loss or silent overwrite after incomplete operation",
+          "status": "PASS",
+          "note": "Verified for tested interruptions including isolated SQLite corruption/lock recovery; repository-create description mismatch and 10s server flush window remain recorded findings; P4-02 performance thresholds not claimed."
+        }
+      ],
+      "evidence": [
+        "docs/phase-minus-1/fault-injection/fault-matrix.csv",
+        "docs/phase-minus-1/fault-injection/recovery-evidence.json",
+        "docs/phase-minus-1/fault-injection/failure-analysis.md",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/kill_during_commit.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/disk_full.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/idempotency.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/kill_during_push.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/cancel_vs_publish_race.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/sqlite_corruption.log",
+        "docs/phase-minus-1/fault-injection/sqlite-control-state-evidence.json",
+        "tests/fault-injection/phase-minus-1/test_sqlite_control_state.py",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/permission_io.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/server_offline.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/cas_conflict.log",
+        "docs/phase-minus-1/fault-injection/per-scenario-logs/api_gaps.log"
+      ],
+      "blockers": []
+    },
+    {
+      "task_id": "P-1-08",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "Capability Matrix entries have PASS/BLOCKED/DEFERRED with evidence/owner/workaround/ADR",
+          "status": "PASS"
+        },
+        {
+          "criterion": "V0.1 required capabilities all PASS or user-approved non-safety-changing scope adjustment",
+          "status": "PASS",
+          "note": "FEAS-001..008 PASS; iOS Simulator, Bundle Option C, and SQLite isolated harness recorded as user-approved scope adjustments (m01414) without weakening safety/data integrity; later-phase requirements DEFERRED."
+        },
+        {
+          "criterion": "Independent verifier signed review",
+          "status": "PASS",
+          "note": "Independent reviewer addendum after final evidence verifies raw logs, checker pass, scope adjustments, and Gate -1 PASS; see docs/phase-minus-1/final/independent-review.md."
+        },
+        {
+          "criterion": "Explicit Gate -1 PASS or NEEDS_USER_INPUT/BLOCKED; no automatic Phase 0",
+          "status": "PASS",
+          "note": "Gate -1 PASS explicitly recorded; Phase 0 only begins after this PASS and must pass its own Gate 0; no phase skipping."
+        }
+      ],
+      "evidence": [
+        "docs/phase-minus-1/final/capability-matrix.json",
+        "docs/phase-minus-1/final/go-no-go.md",
+        "docs/phase-minus-1/final/adr-index.md",
+        "docs/phase-minus-1/final/phase-result.json",
+        "docs/phase-minus-1/final/independent-review.md",
+        "docs/phase-minus-1/host-spikes/ios-device-report.md",
+        "docs/phase-minus-1/bundle/bundle-capability.json",
+        "docs/phase-minus-1/fault-injection/recovery-evidence.json"
+      ],
+      "blockers": []
+    }
+  ],
+  "gate_decision": "PASS",
+  "approved_scope_adjustments": [
+    "iOS Simulator approved for Phase -1 P-1-05 host probe (user m01414: 先在模拟器补 Document Picker/revoke): Document Picker file selection, security-scoped access, security-scoped bookmark reopen, file authorization revoke after external provider removal, Keychain add/reopen, kill/restart recovery, and normal-mode regression verified on iOS Simulator. Physical iOS device evidence is not claimed and remains required before Phase 3 Stable promotion (ADR-003/ADR-008).",
+    "Bundle V1 Option C approved (user m01414: 批准方案 C：V0.1 豁免 bundle import): V0.1 bundle scope is export/inspect/verify/transfer only; import into an existing same-identity Replica is technically BLOCKED at pinned Lore API and explicitly exempted from V0.1; Bundle Clone remains DEFERRED. No private Store implementation (ADR-004/ADR-008).",
+    "SQLite corruption/lock fault testing approved via isolated control-state harness (user m01414: 允许建隔离控制面故障 harness): disposable SQLite control-state fixture validates corruption detection, backup restore, OUTCOME_UNKNOWN reconciliation by remote reread, no duplicate publish, and lock conflict retry; no Lore private store edits. Performance thresholds remain P4-02 later-phase scope (ADR-006/ADR-008)."
+  ],
+  "evidence_root": "docs/phase-minus-1/final",
+  "independent_review": "docs/phase-minus-1/final/independent-review.md",
+  "notes": [
+    "Gate -1 PASS after independent verification; Phase 0 remains gated by its own Gate 0 and must not skip checkpoints.",
+    "Phase -1 completed under explicit user-approved scope adjustments (m01414 + m01392): iOS Simulator host probe, Bundle Option C (V0.1 import exemption), and isolated SQLite control-state fault harness. Physical iOS device, Bundle import, and P4-02 performance thresholds remain explicitly deferred/unclaimed."
+  ]
+}

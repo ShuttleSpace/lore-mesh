@@ -1,0 +1,29 @@
+# Rust/build outputs
+/target/
+**/target/
+/bindings/typescript/dist/
+/bindings/typescript/node_modules/
+/platforms/android/build/
+**/__pycache__/
+*.pyc
+.DS_Store
+.pi/
+
+# Local runtime state and temp artifacts
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+/tests/conformance/results/
+
+/dist/
+
+/platforms/spikes/desktop/bin/
+/platforms/spikes/android/app/build/
+**/__pycache__/
+*.a
+*.apk
+*.app/
+*.tar.gz
+docs/phase-3/evidence/P3-03-IOS/ios_smoke_sim
+/platforms/spikes/**/build/

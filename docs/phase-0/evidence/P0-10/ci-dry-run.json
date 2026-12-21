@@ -1,0 +1,66 @@
+{
+  "kind": "ci-dry-run",
+  "lanes": [
+    {
+      "lane": "PR",
+      "ok": true,
+      "steps": [
+        {
+          "command": "./tools/lo-dev check",
+          "exit_code": 0,
+          "output_tail": "/Project/Combine/lore-mesh/crates/lo-state-store#0.1.0\",\"path+file:///Users/humphrey/Project/Combine/lore-mesh/crates/lo-testkit#0.1.0\",\"path+file:///Users/humphrey/Project/Combine/lore-mesh/apps/lo-cli#0.1.0\",\"path+file:///Users/humphrey/Project/Combine/lore-mesh/bindings/generated/rust#lo-contracts-generated@0.1.0\",\"path+file:///Users/humphrey/Project/Combine/lore-mesh/platforms/host-matrix#0.1.0\"],\"resolve\":null,\"target_directory\":\"/Users/humphrey/Project/Combine/lore-mesh/target\",\"build_directory\":\"/Users/humphrey/Project/Combine/lore-mesh/target\",\"version\":1,\"workspace_root\":\"/Users/humphrey/Project/Combine/lore-mesh\",\"metadata\":null}\ncontract codegen deterministic: no drift\narchitecture check passed: 13 workspace crates\ncontract tests passed: 4\n{\"kind\": \"check\", \"ok\": true, \"steps\": [\"cargo-metadata\", \"codegen-check\", \"arch-check\", \"contract-lint\"]}\nwarning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`\n"
+        },
+        {
+          "command": "python3 tests/contract/test_contracts.py",
+          "exit_code": 0,
+          "output_tail": "contract tests passed: 4\n"
+        }
+      ]
+    },
+    {
+      "lane": "Mainline",
+      "ok": true,
+      "steps": [
+        {
+          "command": "./tools/lo-dev test",
+          "exit_code": 0,
+          "output_tail": " Running unittests src/lib.rs (target/debug/build/lo-host-native/0cfcbf08a543bdc7/out/lo_host_native-0cfcbf08a543bdc7)\n     Running unittests src/lib.rs (target/debug/build/lo-host-ohos/ad5f5297ca437d35/out/lo_host_ohos-ad5f5297ca437d35)\n     Running unittests src/lib.rs (target/debug/build/lo-host-web/0e723e9085d53612/out/lo_host_web-0e723e9085d53612)\n     Running unittests src/lib.rs (target/debug/build/lo-state-store/cee9340bc11c2457/out/lo_state_store-cee9340bc11c2457)\n     Running unittests src/lib.rs (target/debug/build/lo-testkit/079ffbf573186846/out/lo_testkit-079ffbf573186846)\n     Running unittests src/main.rs (target/debug/build/lo-testkit/f8ac27acb62266f4/out/lo_conformance-f8ac27acb62266f4)\n   Doc-tests lo_api\n   Doc-tests lo_contracts_generated\n   Doc-tests lo_domain\n   Doc-tests lo_host\n   Doc-tests lo_host_android\n   Doc-tests lo_host_apple\n   Doc-tests lo_host_native\n   Doc-tests lo_host_ohos\n   Doc-tests lo_host_web\n   Doc-tests lo_state_store\n   Doc-tests lo_testkit\n"
+        }
+      ]
+    },
+    {
+      "lane": "Nightly",
+      "ok": true,
+      "steps": [
+        {
+          "command": "./tools/lo-dev test-conformance",
+          "exit_code": 0,
+          "output_tail": "conformance passed: 4 MOCK cases, 1 REAL placeholder (NOT_RUN), fault demo repeatable and cleaned\nevidence: /Users/humphrey/Project/Combine/lore-mesh/tests/conformance/results/latest.jsonl\n{\"exit_code\": 0, \"kind\": \"test-conformance\", \"ok\": true}\nwarning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`\nwarning: unused field `license` in `workspace.package`\n  --> Cargo.toml:22:1\n   |\n22 | license = \"Apache-2.0\"\n   | ^^^^^^^\n   |\n   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default\nhelp: consider removing the field `workspace.package.license`\nwarning: method `suite_source` is never used\n   --> crates/lo-testkit/src/lib.rs:637:8\n    |\n636 | impl EvidenceRecord {\n    | ------------------- method in this implementation\n637 |     fn suite_source(&self) -> &str {\n    |        ^^^^^^^^^^^^\n    |\n    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default\n\n"
+        },
+        {
+          "command": "python3 tests/conformance/run.py",
+          "exit_code": 0,
+          "output_tail": "conformance passed: 4 MOCK cases, 1 REAL placeholder (NOT_RUN), fault demo repeatable and cleaned\nevidence: /Users/humphrey/Project/Combine/lore-mesh/tests/conformance/results/latest.jsonl\nwarning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`\nwarning: unused field `license` in `workspace.package`\n  --> Cargo.toml:22:1\n   |\n22 | license = \"Apache-2.0\"\n   | ^^^^^^^\n   |\n   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default\nhelp: consider removing the field `workspace.package.license`\nwarning: method `suite_source` is never used\n   --> crates/lo-testkit/src/lib.rs:637:8\n    |\n636 | impl EvidenceRecord {\n    | ------------------- method in this implementation\n637 |     fn suite_source(&self) -> &str {\n    |        ^^^^^^^^^^^^\n    |\n    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default\n\n"
+        }
+      ]
+    },
+    {
+      "lane": "Release",
+      "ok": true,
+      "steps": [
+        {
+          "command": "./tools/lo-dev check",
+          "exit_code": 0,
+          "output_tail": "/Project/Combine/lore-mesh/crates/lo-state-store#0.1.0\",\"path+file:///Users/humphrey/Project/Combine/lore-mesh/crates/lo-testkit#0.1.0\",\"path+file:///Users/humphrey/Project/Combine/lore-mesh/apps/lo-cli#0.1.0\",\"path+file:///Users/humphrey/Project/Combine/lore-mesh/bindings/generated/rust#lo-contracts-generated@0.1.0\",\"path+file:///Users/humphrey/Project/Combine/lore-mesh/platforms/host-matrix#0.1.0\"],\"resolve\":null,\"target_directory\":\"/Users/humphrey/Project/Combine/lore-mesh/target\",\"build_directory\":\"/Users/humphrey/Project/Combine/lore-mesh/target\",\"version\":1,\"workspace_root\":\"/Users/humphrey/Project/Combine/lore-mesh\",\"metadata\":null}\ncontract codegen deterministic: no drift\narchitecture check passed: 13 workspace crates\ncontract tests passed: 4\n{\"kind\": \"check\", \"ok\": true, \"steps\": [\"cargo-metadata\", \"codegen-check\", \"arch-check\", \"contract-lint\"]}\nwarning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`\n"
+        },
+        {
+          "command": "./tools/lo-dev test",
+          "exit_code": 0,
+          "output_tail": " Running unittests src/lib.rs (target/debug/build/lo-host-native/0cfcbf08a543bdc7/out/lo_host_native-0cfcbf08a543bdc7)\n     Running unittests src/lib.rs (target/debug/build/lo-host-ohos/ad5f5297ca437d35/out/lo_host_ohos-ad5f5297ca437d35)\n     Running unittests src/lib.rs (target/debug/build/lo-host-web/0e723e9085d53612/out/lo_host_web-0e723e9085d53612)\n     Running unittests src/lib.rs (target/debug/build/lo-state-store/cee9340bc11c2457/out/lo_state_store-cee9340bc11c2457)\n     Running unittests src/lib.rs (target/debug/build/lo-testkit/079ffbf573186846/out/lo_testkit-079ffbf573186846)\n     Running unittests src/main.rs (target/debug/build/lo-testkit/f8ac27acb62266f4/out/lo_conformance-f8ac27acb62266f4)\n   Doc-tests lo_api\n   Doc-tests lo_contracts_generated\n   Doc-tests lo_domain\n   Doc-tests lo_host\n   Doc-tests lo_host_android\n   Doc-tests lo_host_apple\n   Doc-tests lo_host_native\n   Doc-tests lo_host_ohos\n   Doc-tests lo_host_web\n   Doc-tests lo_state_store\n   Doc-tests lo_testkit\n"
+        }
+      ]
+    }
+  ],
+  "ok": true,
+  "generated_at": "2026-12-21T02:39:01.688664+00:00"
+}

@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "id": "P3-04-ANDROID",
+  "title": "Android JNI/AAR 与 Kotlin SDK",
+  "phase": "Phase 3",
+  "status": "NEEDS_USER_INPUT",
+  "priority": "P0",
+  "risk_level": "CRITICAL",
+  "owner_role": "Android Platform Lead",
+  "depends_on": [
+    "P3-01-C-ABI",
+    "P0-06",
+    "P2-04-SYNC-ENGINE"
+  ],
+  "parallel_group": null,
+  "objective": "完成 Android ARM64 JNI/AAR、Kotlin SDK 和真实设备集成。",
+  "scope": [
+    "JNI opaque handles、线程安全、suspend/Flow、取消、重复释放。",
+    "SAF URI/FD、Keystore、WorkManager/前台限制和进程终止恢复。",
+    "真实端到端 local VCS/sync/bundle tests。"
+  ],
+  "allowed_paths": [
+    "platforms/android/**",
+    "bindings/kotlin/**",
+    "tests/platform/android/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "PLAT-003"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "ARM64 真机完成端到端闭环。",
+    "JNI 生命周期/线程/异常/取消测试通过。",
+    "SAF 授权和撤销行为通过。",
+    "AAR 产物可追溯并可由测试 App 加载。"
+  ],
+  "verification": [
+    "instrumentation tests on real devices",
+    "JNI lifetime tests",
+    "AAR packaging/install tests"
+  ],
+  "expected_evidence": [
+    "android-device-matrix.json",
+    "android-sdk-conformance.log",
+    "aar-build-load.log"
+  ],
+  "resource_budget": {
+    "network": "only via approved test endpoints",
+    "credentials": "test credentials only; secrets via Credential Broker",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Use isolated test repositories and disposable server data. Every publish-like operation must be idempotent and reconciled by OperationId/remote state before retry. Preserve artifacts and raw logs.",
+  "blocker_policy": "Do all safe independent work. Record exact missing API/credential/device/policy evidence and mark BLOCKED or NEEDS_USER_INPUT. Do not use private Lore APIs or relax security to pass tests.",
+  "forbidden_actions": [
+    "把 content:// 当 POSIX Path",
+    "依赖常驻后台进程",
+    "未测试 ABI 宣称支持"
+  ]
+}

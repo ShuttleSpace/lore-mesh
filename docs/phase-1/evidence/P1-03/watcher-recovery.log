@@ -1,0 +1,22 @@
+[watcher] cargo test lo-api workspace::tests: PASS
+[watcher] PASS workspace scanner/watcher/collision/race unit tests pass
+[watcher] PASS explicit --scan refreshes workspace index
+[watcher] PASS corrupted cache triggers full rebuild
+[watcher] PASS rebuild recovers entries after cache corruption
+[watcher] PASS stale cached entry remains without event/full scan (lost event detected by --scan)
+[watcher] PASS explicit full rescan removes stale entry after lost event
+[watcher] PASS repeated status no-op uses cache, does not full scan
+[watcher] PASS status without --scan stays cached until explicit rescan
+[watcher] PASS status --scan performs full consistency refresh
+[watcher] PASS status rebuilds corrupted cache
+[watcher] cargo test lo-api workspace::tests: PASS
+[watcher] PASS workspace scanner/watcher/collision/race unit tests pass
+[watcher] PASS explicit --scan refreshes workspace index
+[watcher] PASS corrupted cache triggers full rebuild
+[watcher] PASS rebuild recovers entries after cache corruption
+[watcher] PASS stale cached entry remains without event/full scan (lost event detected by --scan)
+[watcher] PASS explicit full rescan removes stale entry after lost event
+[watcher] PASS repeated status no-op uses cache, does not full scan
+[watcher] PASS status without --scan stays cached until explicit rescan
+[watcher] PASS status --scan performs full consistency refresh
+[watcher] PASS status rebuilds corrupted cache

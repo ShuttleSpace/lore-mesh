@@ -1,0 +1,62 @@
+{
+  "schema_version": "1.0",
+  "id": "P-1-02",
+  "title": "Lore Public API 能力清单与需求映射",
+  "phase": "Phase -1",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "HIGH",
+  "owner_role": "Lore API Auditor",
+  "depends_on": [
+    "P-1-01"
+  ],
+  "parallel_group": null,
+  "objective": "对固定 Lore Commit 做公开 API 的源码/头文件/导出符号/运行时三方核验，生成 Lo Requirement → Lore API → Test Evidence 映射。",
+  "scope": [
+    "盘点 lore、lore-capi、revision、transport、storage 公开 API 面。",
+    "分类 PUBLIC_STABLE / PUBLIC_EXPERIMENTAL / PUBLIC_GAP / PRIVATE_ONLY / MISSING。",
+    "验证导出符号、链接和最小调用，不以源码存在代替公开 API。",
+    "对每个 V0.1 需求标注 API、必要语义和测试证据。"
+  ],
+  "allowed_paths": [
+    "tools/spikes/lore-api-inventory/**",
+    "docs/phase-minus-1/api-inventory/**",
+    "contracts/lore-capability-map/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "FEAS-002"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "API 清单可追溯到固定 Commit 和源码/头文件位置。",
+    "所有核心能力均有明确分类和缺口。",
+    "Requirement/API/Test Evidence 映射覆盖 V0.1 必需能力。",
+    "私有 API 未被标记为可稳定依赖。"
+  ],
+  "verification": [
+    "执行 API inventory 工具并保存符号列表。",
+    "对代表性公开 API 编译/链接最小调用探针。",
+    "执行覆盖检查，保证每个 Requirement ID 有状态。"
+  ],
+  "expected_evidence": [
+    "public-api-inventory.json",
+    "symbol-export-list.txt",
+    "requirement-api-evidence.csv",
+    "api-gap-register.md",
+    "probe-build-logs/**"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "修改 Lore 上游头文件/源码",
+    "调用未记录的私有 API",
+    "把 private Rust 类型暴露到 Lo Domain/API"
+  ]
+}

@@ -1,0 +1,34 @@
+kill_during_commit
+killed_sigkill=True
+exit=-9
+Fragmenting files and updating tree hashes
+Committing staged changes
+
+verify_after_kill exit=0
+Verified repository state integrity
+
+history_after_kill
+1 base commit
+
+retry_commit exit=0
+Fragmenting files and updating tree hashes
+Committing staged changes
+Committed 1/1 directories, 1/1 files, 96.00 MiB/96.00 MiB (1 modified, 0 deleted)
+Stored history for 1 nodes
+Repository: 01a296486c3e773ea08de276344e0ff0
+Revision  : 2
+Signature : 14660976ade4e0f79f32eb59886e571480269f6058856a7f6f5229dedc97f44d
+Parent    : 81be3a8eb58b68daa396d6b5fec892159d522101d2e11477389560d5496df312
+Branch    : e726318bbc3fd75ac8733a7e030cc35b
+Date      : Mon, 21 Dec 2026 01:47:39 +0000
+    retry after kill
+Commit succeeded
+
+
+history_after_retry
+2 retry after kill
+1 base commit
+
+roundtrip_sha_match=True
+no_committed_corruption=PASS
+kill_during_commit=PASS

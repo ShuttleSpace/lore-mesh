@@ -1,0 +1,4 @@
+--------- beginning of main
+12-20 22:17:09.539 10513 10513 I LoSpike : START mode=safcreate pid=10513 uid=10842
+12-20 22:17:12.208 10513 10513 I LoSpike : SAF_WRITE_OK uri=content://com.android.providers.downloads.documents/document/3304
+12-20 22:17:12.215 10513 10513 I LoSpike : SAF_READ_OK uri=content://com.android.providers.downloads.documents/document/3304 doc=3304 bytes=16 content=saf-roundtrip-v1

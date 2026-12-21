@@ -1,0 +1,21 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:22:1
+   |
+22 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: method `suite_source` is never used
+   --> crates/lo-testkit/src/lib.rs:637:8
+    |
+636 | impl EvidenceRecord {
+    | ------------------- method in this implementation
+637 |     fn suite_source(&self) -> &str {
+    |        ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+conformance passed: 4 MOCK cases, 1 REAL placeholder (NOT_RUN), fault demo repeatable and cleaned
+evidence: /Users/humphrey/Project/Combine/lore-mesh/tests/conformance/results/latest.jsonl

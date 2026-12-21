@@ -1,0 +1,41 @@
+disk_image=12MiB hosting loreserver store
+ballast_bytes=11210752 free_before_commit=786432
+fill=4MiB random
+commit_exit=0
+Fragmenting files and updating tree hashes
+Committing staged changes
+Committed 1/1 directories, 1/1 files, 4.00 MiB/4.00 MiB (1 modified, 0 deleted)
+Stored history for 1 nodes
+Repository: 01a29648f9107201b49768fe033acca8
+Revision  : 2
+Signature : 7dfbc35166f5db1ace0b47ef2be25f1268967b90ea0842a5484722e7bd44fd4f
+Parent    : bfa82cb525870b98cade857c0e3da96d4a1fc1e54778b7d488e4ff8445c58294
+Branch    : e726318bbc3fd75ac8733a7e030cc35b
+Date      : Mon, 21 Dec 2026 01:48:14 +0000
+    disk full commit
+Commit succeeded
+
+
+commit_succeeded_push_exit=255
+Local branch is 1 revision(s) ahead of remote, pushing all revisions
+Repository 01a29648f9107201b49768fe033acca8
+Pushing 47 fragment(s)
+[Error] putting fragment to remote: Failed to store fragments, remote error: put: Failed sending command: Server returned error code 3
+  at lore-revision/src/branch/push.rs:3349 - putting fragment to remote
+
+disk_full_failure=PASS
+verify_after_disk_full=PASS
+ballast_removed_free=11210752
+retry_push exit=0
+Local branch is 1 revision(s) ahead of remote, pushing all revisions
+Repository 01a29648f9107201b49768fe033acca8
+Pushing 47 fragment(s)
+Pushed 47 fragment(s), 3.30 MiB
+Pushing 7dfbc35166f5db1ace0b47ef2be25f1268967b90ea0842a5484722e7bd44fd4f to branch main
+Pushed revision 2 -> 7dfbc35166f5db1ace0b47ef2be25f1268967b90ea0842a5484722e7bd44fd4f to branch main
+
+remote_history_after_disk_retry
+2 disk full commit
+1 disk base
+
+recovered_after_disk_full=PASS

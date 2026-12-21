@@ -1,0 +1,64 @@
+{
+  "schema_version": "1.0",
+  "id": "P-1-07",
+  "title": "故障注入与恢复验证",
+  "phase": "Phase -1",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "CRITICAL",
+  "owner_role": "Reliability Engineer",
+  "depends_on": [
+    "P-1-03",
+    "P-1-04",
+    "P-1-05",
+    "P-1-06"
+  ],
+  "parallel_group": null,
+  "objective": "对已实现的真实 Spike 路径注入故障，证明操作恢复、幂等、部分成功和结果未知处理安全。",
+  "scope": [
+    "进程在 Intent、Fragment Transfer、Verify、CAS Publish 各阶段终止。",
+    "模拟磁盘满、网络中断、权限撤销、CAS fail、SQLite 损坏/锁冲突。",
+    "重复提交同一 OperationId 和不同 RequestHash。",
+    "取消请求与发布在途竞态，检查是否进入 OUTCOME_UNKNOWN 并重新 Query。",
+    "记录清理/恢复是否会误删已提交数据。"
+  ],
+  "allowed_paths": [
+    "tests/fault-injection/phase-minus-1/**",
+    "tools/spikes/recovery/**",
+    "docs/phase-minus-1/fault-injection/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "FEAS-007"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "每类故障都有注入步骤、预期状态、实际状态和恢复证据。",
+    "重复相同请求幂等；相同 ID 不同 Hash 被拒绝。",
+    "CAS 发布结果未知时先重新读取远端状态。",
+    "未完成操作不会导致数据丢失或静默覆盖。"
+  ],
+  "verification": [
+    "执行每个 fault scenario 至少一次；关键恢复路径进行重复运行。",
+    "使用脚本校验事件、操作状态、引用和内容 Hash。"
+  ],
+  "expected_evidence": [
+    "fault-matrix.csv",
+    "per-scenario-logs/**",
+    "recovery-evidence.json",
+    "failure-analysis.md"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "生产数据和真实用户仓库",
+    "无法恢复的破坏性操作",
+    "通过删除证据文件来制造 PASS"
+  ]
+}

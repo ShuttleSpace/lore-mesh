@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0",
+  "package": "@loremesh/sdk",
+  "version": "0.1.0",
+  "release_channel": "V0.1",
+  "semantic_versioning": "independent SDK semver; breaking contract/API changes require a new SDK major",
+  "compatibility": {
+    "control_plane_contract": "1.0.0",
+    "openapi": "3.0.3",
+    "event_envelope_schema": "1.0",
+    "transfer_protocol_version": 1,
+    "runtime_support": {
+      "node": "VERIFIED",
+      "browser": "EXPERIMENTAL_SMOKE_ONLY",
+      "browser_local_vcs_wasm": "DEFERRED_EXPERIMENTAL"
+    }
+  },
+  "generated": {
+    "schema_count": 28,
+    "operation_count": 34,
+    "drift_check": "PASS",
+    "sources": [
+      "contracts/openapi/lo-control-plane-v1.yaml",
+      "contracts/events/event-envelope.schema.json",
+      "contracts/frames/transfer-frame.schema.json"
+    ]
+  },
+  "verification": {
+    "conformance": "PASS (16 checks, 1 documented server-contract gap)",
+    "browser_smoke": "PASS",
+    "commands": [
+      "npm run check-drift",
+      "npm run build",
+      "npm run test",
+      "node tests/runtime_browser.mjs"
+    ]
+  },
+  "migration": "First V0.1 release; no prior SDK API. See docs/sdk/typescript/README.md for semver and compatibility rules.",
+  "evidence": {
+    "conformance_log": "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/typescript-sdk-conformance.log",
+    "drift_log": "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/generated-client-drift.log",
+    "runtime_matrix": "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/typescript-runtime-capability-matrix.json",
+    "browser_log": "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/browser-runtime-smoke.log"
+  },
+  "source_sha256": {
+    "contracts/openapi/lo-control-plane-v1.yaml": "bc674a2a5ef9b32497a0ba1b8643d2abfd882bb32bd7e5cc58b6c3189040efc8",
+    "contracts/events/event-envelope.schema.json": "700cd6ae4d6c735abc99280ec0b2019c350c12d50854171e427b4d7d3e3814b7",
+    "contracts/frames/transfer-frame.schema.json": "95911a0c5536e3bda543530e4956fa1310f3fcf0ef856d5aec786276bd43fcfd",
+    "bindings/typescript/src/generated/openapi.ts": "85450ec0713ce9cb2237c269c209f0056f5827f1935cfbb7cdbc1e3015c8d133",
+    "bindings/typescript/src/generated/events.ts": "6824e69825d9e95ba796268d82f4724ac42bb2caaa4479384e06176914feb3fe",
+    "bindings/typescript/src/generated/frames.ts": "d968a0d4a57b6f83a1c098b6a2959d96a4fc81dafc01f0cee1ea02951b9e8ef7",
+    "bindings/typescript/src/client.ts": "dedb1b242ca1630d7af74f5528afb39be47c0b582b0a64af87d912b4301ab8ee",
+    "bindings/typescript/src/events.ts": "d849bb153c75864fd6f1102ac088a56302cc7c6d23d3a8f644e26c4962399dd0",
+    "bindings/typescript/src/transfer.ts": "64dcd7e99dd4671affafb81406d0e1bb0e18d01513234d264dfd42a9789bdee3",
+    "bindings/typescript/src/capabilities.ts": "13227bd953df060444ddb2f56bf86083bb37a1f14159b5373fa5bcce0fcdf001",
+    "bindings/typescript/src/tasks.ts": "dbd6048087ca44d9d85ccaf22a3d3bace0d3b4d2f142ba1e443bde307fd0c910",
+    "bindings/typescript/src/http.ts": "6169d8bc3cead43a52bb4584e3f0f3aead4c879daf8a86a1af23eb78ee966f2e",
+    "bindings/typescript/package-lock.json": "7930584722987c0f843439a4c7b8f298a4c9a05b4387ef45409862cb43caa15d"
+  }
+}

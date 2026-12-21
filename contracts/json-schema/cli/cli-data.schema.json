@@ -1,0 +1,414 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://lo.dev/schemas/cli/cli-data-v1.json",
+  "title": "Lo CLI command data payloads (schema_version 1.0)",
+  "definitions": {
+    "vcs_data": {
+      "type": "object",
+      "required": [
+        "stdout",
+        "stderr",
+        "exit_code"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "stdout": {
+          "type": "string"
+        },
+        "stderr": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": "integer"
+        }
+      }
+    },
+    "scan": {
+      "type": "object",
+      "required": [
+        "generation",
+        "full_scan",
+        "persisted",
+        "storage_degraded",
+        "rebuilt",
+        "entries",
+        "issues"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "full_scan": {
+          "type": "boolean"
+        },
+        "persisted": {
+          "type": "boolean"
+        },
+        "storage_degraded": {
+          "type": "boolean"
+        },
+        "rebuilt": {
+          "type": "boolean"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "kind",
+              "size",
+              "modified_ns"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "file",
+                  "symlink",
+                  "special"
+                ]
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "modified_ns": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "kind",
+              "message"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "version": {
+      "type": "object",
+      "required": [
+        "version",
+        "contract_version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contract_version": {
+          "const": "1.0.0"
+        }
+      }
+    },
+    "doctor": {
+      "type": "object",
+      "required": [
+        "cli_version",
+        "platform",
+        "lore_binary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cli_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "platform": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lore_binary": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "task_status": {
+      "type": "object",
+      "required": [
+        "state",
+        "terminal",
+        "must_query_before_retry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "CREATED",
+            "VALIDATING",
+            "PLANNED",
+            "RUNNING",
+            "PAUSE_REQUESTED",
+            "PAUSED",
+            "CANCEL_REQUESTED",
+            "CANCELLED",
+            "FAILED_RETRYABLE",
+            "FAILED_PERMANENT",
+            "PARTIAL_SUCCESS",
+            "OUTCOME_UNKNOWN",
+            "COMPLETED",
+            "REJECTED",
+            "EXPIRED"
+          ]
+        },
+        "terminal": {
+          "type": "boolean"
+        },
+        "must_query_before_retry": {
+          "type": "boolean"
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "lore_commit",
+        "capabilities"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "lore_commit": {
+          "type": "string",
+          "minLength": 40
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "capability",
+              "support",
+              "public_api",
+              "evidence"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "capability": {
+                "type": "string"
+              },
+              "support": {
+                "enum": [
+                  "SUPPORTED",
+                  "UNSUPPORTED",
+                  "DEFERRED"
+                ]
+              },
+              "public_api": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "archive_preview": {
+      "type": "object",
+      "required": [
+        "preview",
+        "action",
+        "branch",
+        "mutated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "preview": {
+          "const": true
+        },
+        "action": {
+          "const": "branch.archive"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "mutated": {
+          "const": false
+        }
+      }
+    },
+    "operation": {
+      "type": "object",
+      "required": [
+        "operation_id",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "RUNNING",
+            "COMPLETED",
+            "OUTCOME_UNKNOWN",
+            "FAILED"
+          ]
+        },
+        "result": {},
+        "cancel_requested": {
+          "type": "boolean"
+        },
+        "signal": {
+          "type": "string"
+        }
+      }
+    },
+    "recovery_report": {
+      "type": "object",
+      "required": [
+        "operation_id",
+        "previous_status",
+        "final_status",
+        "observed",
+        "changed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "type": "string"
+        },
+        "previous_status": {
+          "type": "string"
+        },
+        "final_status": {
+          "type": "string"
+        },
+        "observed": {
+          "type": "string"
+        },
+        "changed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "restore_preview": {
+      "type": "object",
+      "required": [
+        "preview",
+        "action",
+        "backup",
+        "live",
+        "integrity_ok",
+        "mutated"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "preview": {
+          "const": true
+        },
+        "action": {
+          "const": "recovery.restore"
+        },
+        "backup": {
+          "type": "string"
+        },
+        "live": {
+          "type": "string"
+        },
+        "integrity_ok": {
+          "type": "boolean"
+        },
+        "mutated": {
+          "const": false
+        }
+      }
+    },
+    "restore_result": {
+      "type": "object",
+      "required": [
+        "preview",
+        "action",
+        "backup",
+        "live",
+        "restored"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "preview": {
+          "const": false
+        },
+        "action": {
+          "const": "recovery.restore"
+        },
+        "backup": {
+          "type": "string"
+        },
+        "live": {
+          "type": "string"
+        },
+        "restored": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/definitions/version"
+    },
+    {
+      "$ref": "#/definitions/doctor"
+    },
+    {
+      "$ref": "#/definitions/task_status"
+    },
+    {
+      "$ref": "#/definitions/capabilities"
+    },
+    {
+      "$ref": "#/definitions/scan"
+    },
+    {
+      "$ref": "#/definitions/vcs_data"
+    },
+    {
+      "$ref": "#/definitions/archive_preview"
+    },
+    {
+      "$ref": "#/definitions/operation"
+    },
+    {
+      "$ref": "#/definitions/recovery_report"
+    },
+    {
+      "$ref": "#/definitions/restore_preview"
+    },
+    {
+      "$ref": "#/definitions/restore_result"
+    }
+  ]
+}

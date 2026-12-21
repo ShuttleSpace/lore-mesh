@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0",
+  "phase": "3",
+  "task_id": "P3-02-DESKTOP",
+  "generated_at": "2026-12-21",
+  "platforms": [
+    {
+      "os": "macOS",
+      "arch": "arm64",
+      "status": "STABLE",
+      "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test.log",
+      "notes": "Real macOS arm64 host: release build, tar.gz artifact, sha256 verification, install, upgrade, rollback and recovery test passed."
+    },
+    {
+      "os": "Windows",
+      "arch": "x64",
+      "status": "BLOCKED",
+      "missing_input": "Windows x64 host with Rust/MSVC toolchain, signing credential (if release signing required), and package install/upgrade test environment.",
+      "evidence": "none",
+      "notes": "Not marked Stable; no real Windows host test evidence, signing/notarization equivalent not executed."
+    },
+    {
+      "os": "Linux",
+      "arch": "x64",
+      "status": "BLOCKED",
+      "missing_input": "Linux x64 host with Rust toolchain and package install/upgrade test environment.",
+      "evidence": "none",
+      "notes": "Not marked Stable; no real Linux host test evidence."
+    },
+    {
+      "os": "Linux",
+      "arch": "arm64",
+      "status": "BLOCKED",
+      "missing_input": "Linux arm64 host/container with Rust toolchain and package install/upgrade test environment.",
+      "evidence": "none",
+      "notes": "Not marked Stable; no real Linux arm64 test evidence."
+    }
+  ],
+  "acceptance": {
+    "stable_platforms_have_real_evidence": true,
+    "install_upgrade_rollback_recovery_available_macos_arm64": true,
+    "artifact_traceable_source_lore_toolchain_sbom": true
+  }
+}

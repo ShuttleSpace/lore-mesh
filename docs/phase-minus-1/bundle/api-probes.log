@@ -1,0 +1,36 @@
+lore repository import --help exit=2
+error: unrecognized subcommand 'import'
+
+Usage: lore repository [OPTIONS] <COMMAND>
+
+For more information, try '--help'.
+
+lore clone --help exit=0
+Clone a remote repository into the given path
+
+Cloning needs the remote, so `--offline` does not keep it from connecting: it prepares the new instance for working offline instead. With it, as with `--cache`, cloning into an instance that writes its files caches every file metadata block of the cloned revision, which staging and committing write to, so both work without the remote, and fails if it cannot. A bare or virtual instance writes no files and reads them from the remote when a command needs them.
+
+Usage: lore clone [OPTIONS] <url> [path]
+
+Arguments:
+  <url>
+          URL of repository
+
+  [path]
+          Path to clone into
+
+Options:
+      --view <view>
+          Optional client side view filter file
+
+      --revision <revision>
+          Optional revision to sync
+
+      --branch <branch>
+          Optional branch to sync (shorthand for a full revision specifier)
+
+      --bare
+          Clone without files, only fetch latest revision tree. Don't commit after merging, reverting or cherry-picking in such an instance: the commit can delete a directory the instance never had on disk, with everything in it
+
+      --direct-file-write
+          On Windows, write files past the file 

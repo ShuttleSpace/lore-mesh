@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "repo_id": "repo-fixture-1",
+  "name": "fixture-repo",
+  "default_branch": "main",
+  "branches": [
+    { "branch_id": "branch-main", "name": "main", "state": "ACTIVE" },
+    { "branch_id": "branch-feature", "name": "feature/fixture", "state": "ACTIVE" },
+    { "branch_id": "branch-old", "name": "old", "state": "ARCHIVED" }
+  ]
+}

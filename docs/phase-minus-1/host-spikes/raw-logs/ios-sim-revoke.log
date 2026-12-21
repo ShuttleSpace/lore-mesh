@@ -1,0 +1,5 @@
+BOOKMARK_READ bytes=1260
+BOOKMARK_RESOLVE ok=0 stale=0 error=The file doesn’t exist.
+BOOKMARK_OPEN started=0 bytes=0 content=<nil> path=<nil>
+BOOKMARK_REVOKE denied=1
+RESULT ok=1 kind=revoke

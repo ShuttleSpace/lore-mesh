@@ -1,0 +1,10 @@
+scenario,command,precondition,expected,observed,result
+idempotent-completed,branch archive feature --dry-run --operation op-dry,first op succeeded,same result returned,identical JSON result,PASS
+id-hash-conflict,branch archive other --operation op-dry,op-dry exists with different args,CONFLICT OPERATION_ID_CONFLICT,OPERATION_ID_CONFLICT,PASS
+idempotent-failed,branch archive feature --operation op-fail,op-fail recorded FAILED,OPERATION_FAILED conflict,OPERATION_FAILED,PASS
+running-cancel-reconcile-completed,operation cancel; recovery reconcile --observed completed,op-run seeded RUNNING,signal then COMPLETED,COMPLETED / signal state.sqlite.cancel-op-run,PASS
+unknown-never-success,recovery reconcile --observed unknown/failed,op-unk seeded RUNNING,OUTCOME_UNKNOWN blocks cancel; failed settles,exit 10 then FAILED,PASS
+lock-concurrency,recovery locks while external flock held,same instance lock key held,"LOCK_BUSY exit 5, then reacquire",LOCK_BUSY then acquired,PASS
+lock-layers,lo-api recovery::tests::locks_are_layered_and_do_not_block_unrelated_keys,instance/branch/session keys,different keys do not block,unit test passed,PASS
+corrupt-db-restore,recovery restore --backup backup [--dry-run|--confirm],live DB bytes truncated,preview no mutation; confirm restores COMPLETED op,op-dry COMPLETED result preserved,PASS
+vcs-ref-preserved,real Lore commit op-real; DB corrupt/restore; reconcile completed,"real Lore server, op-real forced RUNNING",log still contains commit after restore/reconcile,"commit present, show content ok",PASS

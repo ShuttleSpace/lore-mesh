@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "id": "P0-08",
+  "title": "Error、Event、Audit 和 JSON/JSONL 契约",
+  "phase": "Phase 0",
+  "status": "PASSED",
+  "priority": "P1",
+  "risk_level": "MEDIUM",
+  "owner_role": "API/Observability Engineer",
+  "depends_on": [
+    "P0-04",
+    "P0-05"
+  ],
+  "parallel_group": null,
+  "objective": "建立统一结构化错误、领域事件、Task Event、Audit Event、JSON/JSONL 和稳定退出码映射。",
+  "scope": [
+    "定义错误类别、可重试性、恢复动作和关联 ID。",
+    "定义重要持久事件与可合并进度事件。",
+    "定义 SSE/Event Cursor 兼容 Schema。",
+    "定义 CLI JSON/JSONL envelope 和退出码。"
+  ],
+  "allowed_paths": [
+    "contracts/json-schema/errors/**",
+    "contracts/events/**",
+    "crates/lo-domain/**",
+    "crates/lo-api/**",
+    "apps/lo-cli/**",
+    "tests/contract/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "ENG-008"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "错误和事件契约可机器解析。",
+    "退出码分类稳定且文档齐全。",
+    "事件重放无副作用。",
+    "敏感字段脱敏测试通过。"
+  ],
+  "verification": [
+    "contract schema validation",
+    "CLI output snapshot tests",
+    "event replay idempotency tests"
+  ],
+  "expected_evidence": [
+    "error-catalog.md",
+    "event-catalog.md",
+    "cli-json-schema.json",
+    "contract-test.log"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "输出 Secret、私钥、Token、用户文件内容",
+    "用终端文案代替稳定错误码",
+    "重放事件时再次执行副作用"
+  ]
+}

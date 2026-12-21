@@ -1,0 +1,3 @@
+runtime=chromium-headless browser=Google Chrome
+checks=ESM module import, JSON Schema event validator, CapabilityHandle, WebCrypto SHA-256, injected fetch client health
+BROWSER_SMOKE PASS

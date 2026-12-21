@@ -1,0 +1,48 @@
+commit exit=0
+Fragmenting files and updating tree hashes
+Committing staged changes
+Committed 1/1 directories, 1/1 files, 512.00 MiB/512.00 MiB (1 modified, 0 deleted)
+Stored history for 1 nodes
+Repository: 01a296486c3e773ea08de276344e0ff0
+Revision  : 3
+Signature : ef08a5777dd6e158d6188767b97659cdc22d02197db8d1aa50be8c53fdffc287
+Parent    : 14660976ade4e0f79f32eb59886e571480269f6058856a7f6f5229dedc97f44d
+Branch    : e726318bbc3fd75ac8733a7e030cc35b
+Date      : Mon, 21 Dec 2026 01:47:42 +0000
+    push race commit
+Commit succeeded
+
+
+push_bytes=536870912
+killed_push_sigkill=True
+kill_exit=-9
+push_output
+Local branch is 1 revision(s) ahead of remote, pushing all revisions
+Repository 01a296486c3e773ea08de276344e0ff0
+
+reread_clone
+Cloning repository 01a296486c3e773ea08de276344e0ff0 branch main into /private/tmp/lore-fault-work/reread1
+Pull state 14660976ade4e0f79f32eb59886e571480269f6058856a7f6f5229dedc97f44d
+Cloned 2/2 files (96.00 MiB/96.00 MiB)
+Branch main revision 14660976ade4e0f79f32eb59886e571480269f6058856a7f6f5229dedc97f44d
+Cloned in 0.82s
+
+remote_history_after_reread
+2 retry after kill
+1 base commit
+
+retry_push_exit=0
+Local branch is 1 revision(s) ahead of remote, pushing all revisions
+Repository 01a296486c3e773ea08de276344e0ff0
+Pushing ef08a5777dd6e158d6188767b97659cdc22d02197db8d1aa50be8c53fdffc287 to branch main
+Pushed revision 3 -> ef08a5777dd6e158d6188767b97659cdc22d02197db8d1aa50be8c53fdffc287 to branch main
+
+remote_history_after_retry
+3 push race commit
+2 retry after kill
+1 base commit
+
+outcome_unknown_resolved_by_reread=PASS
+reread_remote_has_commit=False
+retry_push_safe=PASS
+kill_during_push=PASS

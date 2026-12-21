@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "sdk": "@loremesh/sdk",
+  "sdk_version": "0.1.0",
+  "verified_at": "2026-12-21T04:08:42.016Z",
+  "runtimes": [
+    {
+      "runtime": "node",
+      "version": "24.22.0",
+      "capability": "remote-control-plane-sdk",
+      "status": "VERIFIED",
+      "evidence": "typescript-sdk-conformance.log"
+    },
+    {
+      "runtime": "browser",
+      "engine": "Chromium headless",
+      "capability": "esm-dto-schema-crypto-fetch-smoke",
+      "status": "VERIFIED_SMOKE",
+      "evidence": "browser-runtime-smoke.log"
+    },
+    {
+      "runtime": "browser",
+      "capability": "local-vcs-wasm-opfs-indexeddb",
+      "status": "DEFERRED_EXPERIMENTAL",
+      "reason": "Phase 3 WASM/Browser local VCS spike not implemented; requires separate environment and capability proof"
+    },
+    {
+      "runtime": "wasm",
+      "capability": "lo-core-wasm",
+      "status": "DEFERRED_EXPERIMENTAL",
+      "reason": "No wasm32 target/toolchain validation and no browser-safe core ABI in Phase 3"
+    },
+    {
+      "runtime": "browser",
+      "capability": "sse-network-conformance",
+      "status": "NOT_VERIFIED",
+      "reason": "Lo Server CORS not configured for cross-origin browser test; Node server conformance is VERIFIED"
+    }
+  ],
+  "matrix_policy": "Only states with real executed evidence are VERIFIED; unverified runtimes remain Experimental/DEFERRED and do not block verified Node SDK."
+}

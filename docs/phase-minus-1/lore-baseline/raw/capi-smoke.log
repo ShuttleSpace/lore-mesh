@@ -1,0 +1,4 @@
+LORE_INTERFACE_VERSION=0.16.2-nightly
+lore_version=0.16.2-nightly+local
+thread_limit_rc=0
+shutdown_rc=0

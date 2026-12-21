@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0",
+  "fragments": [
+    { "fragment_id": "frag-1", "sha256": "1111111111111111111111111111111111111111111111111111111111111111", "size": 12, "content_label": "fixture-a" },
+    { "fragment_id": "frag-2", "sha256": "2222222222222222222222222222222222222222222222222222222222222222", "size": 8, "content_label": "fixture-b" },
+    { "fragment_id": "frag-3", "sha256": "3333333333333333333333333333333333333333333333333333333333333333", "size": 20, "content_label": "fixture-c" }
+  ]
+}

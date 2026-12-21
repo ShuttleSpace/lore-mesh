@@ -1,0 +1,25 @@
+{
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+  "lore_sha_note": "Fixed Phase -1 upstream baseline commit; no Lore network update during Phase 0.",
+  "python": "3.14.7",
+  "rust_toolchain": "1.100.1",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": "1.0",
+  "sqlite": "3.51.0 2025-06-12 13:14:41 f0ca7bba1c5e232e5d279fad6338121ab55af0c8c68c84cdfb18ba5114dcaapl (64-bit)",
+  "workspace_members": [
+    "crates/lo-api",
+    "crates/lo-domain",
+    "crates/lo-host",
+    "crates/lo-host-android",
+    "crates/lo-host-apple",
+    "crates/lo-host-native",
+    "crates/lo-host-ohos",
+    "crates/lo-host-web",
+    "crates/lo-state-store",
+    "crates/lo-testkit",
+    "apps/lo-cli",
+    "bindings/generated/rust",
+    "platforms/host-matrix"
+  ]
+}

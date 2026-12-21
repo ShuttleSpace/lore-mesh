@@ -1,0 +1,21 @@
+race_push_a_exit=41
+Local branch is 1 revision(s) ahead of remote, pushing all revisions
+Repository 01a2939a60ab704b83b964edec60e5f8
+Pushing 1 fragment(s)
+Pushed 1 fragment(s), 124 bytes
+Pushing bfec9424be75ebcbe5c8d50f66755eec4382b205593b2a1683c1066037232f41 to branch main
+[Error] The branch's latest revision has moved on; sync to bring in its new revisions
+  at lore-transport/src/error.rs:217:35
+  at lore-transport/src/error.rs:252 - Branch push is not a fast-forward; branch latest: 50cc3a3b863de03a9b8706ecbfb449b412e3158090a9d9b1e3ec3b209e4e644a
+  at lore-revision/src/branch/push.rs:3641 - pushing branch to remote
+race_push_b_exit=0
+Local branch is 1 revision(s) ahead of remote, pushing all revisions
+Repository 01a2939a60ab704b83b964edec60e5f8
+Pushing 1 fragment(s)
+Pushed 1 fragment(s), 124 bytes
+Pushing 50cc3a3b863de03a9b8706ecbfb449b412e3158090a9d9b1e3ec3b209e4e644a to branch main
+Pushed revision 2 -> 50cc3a3b863de03a9b8706ecbfb449b412e3158090a9d9b1e3ec3b209e4e644a to branch main
+cas_exactly_one_winner=True
+winner_history:
+2 b commit
+1 base

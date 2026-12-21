@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "phase_id": "PHASE_MINUS_1",
+  "terminal_state": "in_progress",
+  "commit": null,
+  "lore_commit": null,
+  "toolchain_manifest": null,
+  "tasks": [],
+  "gate_decision": "BLOCKED",
+  "approved_scope_adjustments": [],
+  "evidence_root": "docs/phase-minus-1/evidence",
+  "independent_review": null,
+  "notes": ["Template only. No tests have been executed by this package generation."]
+}

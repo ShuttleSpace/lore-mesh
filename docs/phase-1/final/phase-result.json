@@ -1,0 +1,214 @@
+{
+  "schema_version": "1.0",
+  "phase_id": "PHASE_1",
+  "terminal_state": "passed",
+  "commit": null,
+  "lore_commit": "8359fdf770ec19e21feff82b3f6698fad0129aeb",
+  "toolchain_manifest": "docs/phase-0/evidence/P0-01/toolchain-manifest.json",
+  "tasks": [
+    {
+      "task_id": "P1-01-LORE-ADAPTER",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "所有调用映射到 API Inventory 的具体证据。",
+          "status": "PASS",
+          "note": "public-api-call-trace.md maps every supported capability to an exact public lore CLI invocation; adapter-capability-map.json records capabilities; pinned SHA 8359fdf7."
+        },
+        {
+          "criterion": "无私有 Store 访问。",
+          "status": "PASS",
+          "note": "Adapter source/Cargo scanned: no rusqlite, lore-store, or .lore; all operations go through public CLI."
+        },
+        {
+          "criterion": "能力不足返回结构化错误而非伪成功。",
+          "status": "PASS",
+          "note": "Unsupported branch.rename/copy/delete, merge, rebase, cherry-pick, revert return UNSUPPORTED_CAPABILITY exit 7."
+        },
+        {
+          "criterion": "Adapter Conformance 通过。",
+          "status": "PASS",
+          "note": "Real pinned Lore server: init/status/stage/commit/push/verify/log/show/clone; stale push conflict exit 5 preserves remote content."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/adapter/run_adapter_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-1/evidence/P1-01/adapter-conformance.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-1/evidence/P1-01/adapter-capability-map.json",
+        "docs/phase-1/evidence/P1-01/adapter-conformance.log",
+        "docs/phase-1/evidence/P1-01/public-api-call-trace.md"
+      ]
+    },
+    {
+      "task_id": "P1-02-LOCAL-VCS",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "本地核心用例端到端通过。",
+          "status": "PASS",
+          "note": "Real Lore server init/clone/status/stage/commit/diff/log/show/branch/push/verify passed."
+        },
+        {
+          "criterion": "多 Instance 各自 Stage/工作区隔离。",
+          "status": "PASS",
+          "note": "r1 and r2 staged distinct files; each status/worktree contained only its own file."
+        },
+        {
+          "criterion": "所有有缺口的 Git-like 命令显示 Unsupported/Deferred。",
+          "status": "PASS",
+          "note": "merge/rebase/cherry-pick/revert return UNSUPPORTED exit 7; matrix documents supported/changed/unsupported behavior."
+        },
+        {
+          "criterion": "无网络可完成本地提交和查看历史。",
+          "status": "PASS",
+          "note": "With Lore server stopped, offline commit, history/log, diff, show passed."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/local-vcs/run_local_vcs_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-1/evidence/P1-02/local-vcs-conformance.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-1/evidence/P1-02/local-vcs-conformance.log",
+        "docs/phase-1/evidence/P1-02/command-behavior-matrix.md",
+        "docs/phase-1/evidence/P1-02/multi-instance-report.md"
+      ]
+    },
+    {
+      "task_id": "P1-03-WORKSPACE-INDEX",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "索引损坏/丢事件可全量重建。",
+          "status": "PASS",
+          "note": "Corrupt cache and dropped incremental event rebuilt via full scan in tests."
+        },
+        {
+          "criterion": "status no-op 不扫描全仓。",
+          "status": "PASS",
+          "note": "Cached status served without rescan; full_scan false; explicit --full rescans."
+        },
+        {
+          "criterion": "大小写/路径碰撞能被稳定拒绝或报告。",
+          "status": "PASS",
+          "note": "Path semantics matrix and synthetic case-collision test report issues."
+        },
+        {
+          "criterion": "提交期间变更不会生成不一致 Revision。",
+          "status": "PASS",
+          "note": "Commit race aborts; guarded commit creates revision only when tree unchanged."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/workspace/run_workspace_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-1/evidence/P1-03/workspace-index-report.md"
+        }
+      ],
+      "evidence": [
+        "docs/phase-1/evidence/P1-03/workspace-index-report.md",
+        "docs/phase-1/evidence/P1-03/path-conformance.log",
+        "docs/phase-1/evidence/P1-03/watcher-recovery.log"
+      ]
+    },
+    {
+      "task_id": "P1-04-CLI-AUTOMATION",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "CLI Conformance Suite 全绿。",
+          "status": "PASS",
+          "note": "46 checks and 8 JSON Schema validations pass."
+        },
+        {
+          "criterion": "非 TTY 无阻塞交互。",
+          "status": "PASS",
+          "note": "Non-interactive archive refusal returns immediately exit 3 with empty stdout."
+        },
+        {
+          "criterion": "结构化输出字段和退出码版本化。",
+          "status": "PASS",
+          "note": "Envelope/data schemas and exit-codes contract validated, including jsonl and error envelopes."
+        },
+        {
+          "criterion": "Force 不绕过安全/权限/数据完整性检查。",
+          "status": "PASS",
+          "note": "--force still returns CONFIRMATION_REQUIRED exit 3; force is not used for bypass."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/cli/run_cli_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-1/evidence/P1-04/cli-conformance.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-1/evidence/P1-04/cli-command-matrix.md",
+        "docs/phase-1/evidence/P1-04/cli-conformance.log",
+        "docs/phase-1/evidence/P1-04/json-schema-report.json"
+      ]
+    },
+    {
+      "task_id": "P1-05-LOCAL-RECOVERY",
+      "status": "PASS",
+      "acceptance": [
+        {
+          "criterion": "重复操作幂等；同 ID 不同 Hash 拒绝。",
+          "status": "PASS",
+          "note": "Repeated completed op returns identical result; hash mismatch returns OPERATION_ID_CONFLICT."
+        },
+        {
+          "criterion": "锁不能阻塞无关 Instance/Branch。",
+          "status": "PASS",
+          "note": "Layer locks acquired/released; unrelated keys do not block; same key returns LOCK_BUSY."
+        },
+        {
+          "criterion": "提交未知结果可通过重读状态确认。",
+          "status": "PASS",
+          "note": "Unknown commit reconciled by log reread marker; reconcile completed preserves real commit."
+        },
+        {
+          "criterion": "恢复不会丢失已成功提交的引用。",
+          "status": "PASS",
+          "note": "Corrupt DB restored from backup, COMPLETED op result preserved, Lore log/show still contains commit."
+        }
+      ],
+      "tests": [
+        {
+          "command": "python3 tests/recovery/run_recovery_tests.py",
+          "exit_code": 0,
+          "status": "PASS",
+          "log": "docs/phase-1/evidence/P1-05/crash-recovery.log"
+        }
+      ],
+      "evidence": [
+        "docs/phase-1/evidence/P1-05/local-recovery-matrix.csv",
+        "docs/phase-1/evidence/P1-05/crash-recovery.log",
+        "docs/phase-1/evidence/P1-05/lock-concurrency.log"
+      ]
+    }
+  ],
+  "gate_decision": "PASS",
+  "approved_scope_adjustments": [],
+  "evidence_root": "docs/phase-1/evidence",
+  "independent_review": "docs/phase-1/final/independent-review.md",
+  "notes": [
+    "All Phase 1 tasks implemented against the pinned Lore release 8359fdf770ec19e21feff82b3f6698fad0129aeb (version 0.16.2-nightly+local).",
+    "Verified locally; hosted CI was not required for local phase gate. Git repository metadata is absent, so commit is null.",
+    "Real Lore server was used for adapter, local VCS, workspace status, CLI, and recovery integration evidence."
+  ]
+}

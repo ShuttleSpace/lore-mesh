@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "artifact": "lo-android-sdk-0.1.0.aar",
+  "aar_sha256": "b65cb11def6d2f15b42af6fb225ee8eba24d986f669f8b1cda14f09d2c502931",
+  "target_apk": "lo-android-target.apk",
+  "target_apk_sha256": "50fc9f423d07b9c9d9265556a162c78c4e49617c8f576a1403f6cb3fae7ca5de",
+  "test_apk": "lo-android-test.apk",
+  "test_apk_sha256": "44fe4cab95949f5e11757b9fc2a557176370fbef375075eb8d94244c0c8038a2",
+  "source": {
+    "rust_lib": "target/aarch64-linux-android/release/liblo_ffi.so",
+    "rust_sha256": "5d4d7962dfc11500010054c8e1fc27d2bb3b9db189c1697fb1d84f970f20ceaf",
+    "wrapper_sources": [
+      "bindings/kotlin/src/main/kotlin/com/loremesh/loandroid/LoAndroid.kt"
+    ],
+    "jni_source": "platforms/android/src/main/cpp/lo_jni.c"
+  },
+  "toolchain": {
+    "rust": "1.99.1-aarch64-apple-darwin",
+    "android_target": "aarch64-linux-android",
+    "ndk": "27.0.12077973",
+    "kotlin": "2.4.0",
+    "build_tools": "36.0.0",
+    "platform": "android-36"
+  },
+  "loadable_by_test_app": true,
+  "abi": "arm64-v8a"
+}

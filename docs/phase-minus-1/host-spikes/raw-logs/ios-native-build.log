@@ -1,0 +1,6 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+   Compiling lospike_ios v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/platforms/spikes/ios/native)
+    Finished `release` profile [optimized] target(s) in 0.27s
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+   Compiling lospike_ios v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/platforms/spikes/ios/native)
+    Finished `release` profile [optimized] target(s) in 0.24s

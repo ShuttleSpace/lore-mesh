@@ -1,0 +1,7 @@
+All malformed bundles rejected before extraction
+truncated: truncated footer: PASS (ERROR: truncated footer)
+bad_magic: bad magic: PASS (ERROR: bad magic)
+hash_mismatch: bundle hash mismatch: PASS (ERROR: bundle hash mismatch)
+path_traversal: unsafe path: PASS (ERROR: unsafe path: '../evil')
+oversize_frame: frame oversize: PASS (ERROR: frame oversize)
+duplicate_frame_id: duplicate frame id: PASS (ERROR: duplicate frame id)

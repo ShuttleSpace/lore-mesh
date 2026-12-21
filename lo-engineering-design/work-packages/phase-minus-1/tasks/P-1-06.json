@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0",
+  "id": "P-1-06",
+  "title": "Bundle 完整闭环 Spike（Import 到已有 Replica）",
+  "phase": "Phase -1",
+  "status": "PASSED",
+  "priority": "P0",
+  "risk_level": "CRITICAL",
+  "owner_role": "Bundle Engineer",
+  "depends_on": [
+    "P-1-01",
+    "P-1-02",
+    "P-1-03",
+    "P-1-04"
+  ],
+  "parallel_group": null,
+  "objective": "验证版本化 Bundle 所需的公开 Lore 导出/导入能力、完整历史与 Link 依赖；单独判断空目标 Clone/Replica 创建能力。",
+  "scope": [
+    "冻结 Repo/Branch/Revision/Link dependency snapshot。",
+    "实现临时 Bundle prototype：Manifest、Frames、Index/Footer、Hash、流式读写。",
+    "完成 Inspect/Verify 和损坏/超限/路径攻击测试。",
+    "尝试通过正式 API 导入到已存在的同身份 Replica。",
+    "验证导入后历史、引用、内容可读；Clone 新建空 Replica 仅做能力探测。"
+  ],
+  "allowed_paths": [
+    "tools/spikes/bundle/**",
+    "tests/spikes/bundle/**",
+    "docs/phase-minus-1/bundle/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [
+    "FEAS-006"
+  ],
+  "assumptions": [],
+  "acceptance_criteria": [
+    "导入/导出使用公开 API，不触碰私有格式。",
+    "完整性验证先于 Ref 更新。",
+    "Bundle 导入到已有 Replica 的行为得到 PASS 或明确 BLOCKED。",
+    "Clone 若无正式 API 必须标 DEFERRED，不准用私有 Store 实现。"
+  ],
+  "verification": [
+    "运行 Bundle create/inspect/verify/import integration tests。",
+    "对 truncated/hash mismatch/path traversal/oversize/duplicate frame 做负面测试。",
+    "验证导入 Repo/Branch/Revision identity 和读取闭环。"
+  ],
+  "expected_evidence": [
+    "bundle-format-spike.md",
+    "bundle-capability.json",
+    "roundtrip-test.log",
+    "malformed-input-tests.log",
+    "clone-api-decision.md"
+  ],
+  "resource_budget": {
+    "network": "explicitly approved only",
+    "credentials": "none unless task manifest explicitly requires them",
+    "destructive_actions": "approval required",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "Keep spike data disposable and isolated. Never modify production Lore data. Preserve raw outputs before cleanup. If an operation outcome is unknown, query the real backend before retrying.",
+  "blocker_policy": "Complete safe independent work; write a blocker handoff with exact missing input/evidence and set NEEDS_USER_INPUT. Do not invent approval, credentials, devices, API behavior, or PASS results.",
+  "forbidden_actions": [
+    "修改 Lore 私有 Store",
+    "重写 Repo/Branch/Revision IDs 或 Hash 伪装 Replica",
+    "未验证即发布 Ref"
+  ]
+}

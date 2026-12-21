@@ -1,0 +1,10 @@
+serial=adb-1579c88c-wxuWOz._adb-tls-connect._tcp
+ro.product.model=24117RK2CC
+ro.product.device=zorn
+ro.build.version.release=17
+ro.build.version.sdk=37
+ro.build.version.security_patch=2026-10-01
+ro.product.cpu.abi=arm64-v8a
+List of devices attached
+adb-1579c88c-wxuWOz._adb-tls-connect._tcp device product:zorn model:24117RK2CC device:zorn transport_id:15
+

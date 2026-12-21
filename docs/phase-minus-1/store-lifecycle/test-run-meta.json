@@ -1,0 +1,9 @@
+{
+  "source_kind": "real_lore",
+  "lore_binary": "/tmp/lore-target/release/lore",
+  "lore_version": "lore 0.16.2-nightly+local",
+  "server_binary": "/tmp/lore-target/release/loreserver",
+  "evidence_kind": "real_lore_cli_public_api_trace",
+  "workdir": "/tmp/lore-lifecycle-work",
+  "isolation": "HOME/TMPDIR isolated; local loreserver with ephemeral QUIC cert"
+}
