@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
@@ -235,8 +236,20 @@ pub extern "C" fn lo_task_create(ctx: *mut LoContext, out: *mut *mut LoTask) -> 
         }
         let handle = alloc_id();
         let id = format!("task-{handle:x}");
+        let task_id = TaskId::parse(id).expect("generated task id is valid");
+        let task_handle = if let Some(state_dir) = std::env::var_os("LO_STATE_DIR") {
+            match TaskHandle::open_at(task_id, &PathBuf::from(state_dir)) {
+                Ok(h) => h,
+                Err(e) => {
+                    set_last_error(e.message);
+                    return INTERNAL;
+                }
+            }
+        } else {
+            TaskHandle::new(task_id)
+        };
         let task = Arc::new(Mutex::new(TaskData {
-            handle: TaskHandle::new(TaskId::parse(id).expect("generated task id is valid")),
+            handle: task_handle,
         }));
         TASKS
             .lock()

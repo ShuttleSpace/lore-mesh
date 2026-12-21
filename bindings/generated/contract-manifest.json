@@ -19,7 +19,7 @@
     "contracts/json-schema/errors/cli-envelope.schema.json": "640e2e2f1846806877b1907fbe5a525fb6806c75afb1e4955c492532b1e38603",
     "contracts/json-schema/errors/exit-codes.json": "353f14d8b9a1d4b10d5a6fb3fe679db4a59bf26813b92f06583e6e216252ed3e",
     "contracts/lore-capability-map/requirement-api-evidence.csv": "66538d47e208184ee76035634a7a45e63f47b1a638473192f6c96097019d3e00",
-    "contracts/openapi/lo-control-plane-v1.yaml": "bc674a2a5ef9b32497a0ba1b8643d2abfd882bb32bd7e5cc58b6c3189040efc8",
+    "contracts/openapi/lo-control-plane-v1.yaml": "e54752e18358a91c17f3e5ff0459e5508c89230d3391b322c10841b8da328ae2",
     "contracts/protobuf/lo_data_plane.proto": "76f1e666e181b8e5ffa2e9aed6b503774cb2777ed5e4e7a1d9466aaad9a28f4a",
     "contracts/wit/lo-extension.wit": "682b814a9ead270b6a9c200c174a979aaed5cc59fe63c62cf06a5a869c6769e5"
   }

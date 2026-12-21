@@ -502,6 +502,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuditVerify"
+  /v1/tasks:
+    post:
+      operationId: createTask
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                correlation_id:
+                  type: string
+      responses:
+        "201":
+          description: Created task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
   /v1/tasks/{task_id}:
     get:
       operationId: getTask
@@ -518,6 +537,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Task"
+        "404":
+          description: Task not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   schemas:
     Health:

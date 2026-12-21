@@ -1,6 +1,7 @@
 use crate::json::{self, Json};
 use crate::model::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use lo_domain::TaskState;
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -1184,6 +1185,7 @@ impl Server {
                                 ("/v1/events/stream", op(&["get"])),
                                 ("/v1/audit/events", op(&["get"])),
                                 ("/v1/audit/verify", op(&["get"])),
+                                ("/v1/tasks", op(&["post"])),
                                 ("/v1/tasks/{task_id}", op(&["get"])),
                             ]),
                         ),
@@ -1291,6 +1293,7 @@ impl Server {
             ("GET", ["v1", "events", "stream"]) => self.sse_ticket(req),
             ("GET", ["v1", "audit", "events"]) => self.list_audit(req),
             ("GET", ["v1", "audit", "verify"]) => self.verify_audit(req),
+            ("POST", ["v1", "tasks"]) => self.create_task(req),
             ("GET", ["v1", "tasks", id]) if segs.len() == 3 => self.get_task(req, id),
             _ => Err(ApiError::new(
                 404,
@@ -2634,21 +2637,58 @@ impl Server {
         ))
     }
 
+    fn create_task(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let correlation_id = body.get_str("correlation_id").map(str::to_string);
+        let id = {
+            let mut st = self.state.lock().unwrap();
+            let who = authenticate(&st, req)?;
+            Self::require_admin(&who)?;
+            st.id("task")
+        };
+        let mut store = self.store.lock().unwrap_or_else(|e| e.into_inner());
+        store
+            .put_task(
+                &id,
+                TaskState::Created.as_str(),
+                None,
+                correlation_id.as_deref(),
+            )
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e.to_string()))?;
+        drop(store);
+        Ok(HttpResponse::json(
+            201,
+            Json::obj(vec![
+                ("task_id", s(&id)),
+                ("state", s(TaskState::Created.as_str())),
+                ("correlation_id", s(correlation_id.as_deref().unwrap_or(""))),
+            ]),
+        ))
+    }
+
     fn get_task(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
-        let st = self.state.lock().unwrap();
-        let who = authenticate(&st, req)?;
-        Self::require_admin(&who)?;
-        let event = st
-            .events
-            .iter()
-            .find(|e| e.operation_id == id || e.event_id == id)
+        {
+            let st = self.state.lock().unwrap();
+            let who = authenticate(&st, req)?;
+            Self::require_admin(&who)?;
+        }
+        let store = self.store.lock().unwrap_or_else(|e| e.into_inner());
+        let record = store
+            .get_task(id)
+            .map_err(|e| ApiError::new(500, "STORE_FAILED", e.to_string()))?
             .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "task not found"))?;
+        TaskState::parse(&record.state).ok_or_else(|| {
+            ApiError::new(500, "CORRUPT_TASK_STATE", "unknown persisted task state")
+        })?;
         Ok(HttpResponse::json(
             200,
             Json::obj(vec![
                 ("task_id", s(id)),
-                ("state", s("COMPLETED")),
-                ("correlation_id", s(&event.operation_id)),
+                ("state", s(&record.state)),
+                (
+                    "correlation_id",
+                    s(record.correlation_id.as_deref().unwrap_or("")),
+                ),
             ]),
         ))
     }

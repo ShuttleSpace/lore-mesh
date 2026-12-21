@@ -1108,3 +1108,78 @@ fn rejects_new_connections_at_configured_limit() {
     assert!(resp.contains("application/json"), "response={resp:?}");
     drop(held);
 }
+
+#[test]
+fn tasks_create_read_and_survive_restart() {
+    let dir = tmpdir("tasks");
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let srv1 = Arc::new(Server::new(cfg.clone()).unwrap());
+    let admin = srv1.admin_token().to_string();
+    let listener = srv1.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s1 = Arc::clone(&srv1);
+    thread::spawn(move || s1.serve(listener));
+    let t = TestServer {
+        srv: Arc::clone(&srv1),
+        addr,
+        dir: dir.clone(),
+        admin: admin.clone(),
+    };
+    let (st, created) = call(
+        addr,
+        "POST",
+        "/v1/tasks",
+        Some(&admin),
+        &Json::obj(vec![("correlation_id", Json::s("corr-task-1"))]),
+    );
+    assert_eq!(st, 201, "{}", created.dump());
+    let task_id = created.get_str("task_id").unwrap().to_string();
+    assert_eq!(created.get_str("state"), Some("CREATED"));
+    assert_eq!(created.get_str("correlation_id"), Some("corr-task-1"));
+
+    let (st, fetched) = call(
+        addr,
+        "GET",
+        &format!("/v1/tasks/{task_id}"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", fetched.dump());
+    assert_eq!(fetched.get_str("state"), Some("CREATED"));
+    assert_eq!(fetched.get_str("correlation_id"), Some("corr-task-1"));
+
+    let (st, _) = call(
+        addr,
+        "GET",
+        "/v1/tasks/missing-task",
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 404);
+    let (_id, plain) = create_identity(&t, "idp", "task-plain", vec![]);
+    let (st, _) = call(
+        addr,
+        "GET",
+        &format!("/v1/tasks/{task_id}"),
+        Some(&plain),
+        &Json::Null,
+    );
+    assert_eq!(st, 403);
+
+    let srv2 = Arc::new(Server::new(cfg.clone()).unwrap());
+    let listener2 = srv2.bind().unwrap();
+    let addr2 = listener2.local_addr().unwrap();
+    let s2 = Arc::clone(&srv2);
+    thread::spawn(move || s2.serve(listener2));
+    let (st, restarted) = call(
+        addr2,
+        "GET",
+        &format!("/v1/tasks/{task_id}"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", restarted.dump());
+    assert_eq!(restarted.get_str("state"), Some("CREATED"));
+    assert_eq!(restarted.get_str("correlation_id"), Some("corr-task-1"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

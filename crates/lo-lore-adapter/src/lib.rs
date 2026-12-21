@@ -777,7 +777,13 @@ impl LorePort for CliLoreAdapter {
         if url.trim().is_empty() {
             return self.run(
                 path,
-                &["repository", "create", "--offline", "--description", description],
+                &[
+                    "repository",
+                    "create",
+                    "--offline",
+                    "--description",
+                    description,
+                ],
                 progress,
             );
         }

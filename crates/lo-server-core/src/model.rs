@@ -298,7 +298,10 @@ impl FrameRecord {
             ("expected_hash", s(&self.expected_hash)),
             ("content_hash", s(&self.content_hash)),
             ("length", Json::Num(self.length as i64)),
-            ("ack_received_bytes", Json::Num(self.ack_received_bytes as i64)),
+            (
+                "ack_received_bytes",
+                Json::Num(self.ack_received_bytes as i64),
+            ),
             ("ack_state", s(&self.ack_state)),
         ])
     }

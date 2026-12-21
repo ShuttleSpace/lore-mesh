@@ -7,6 +7,7 @@ pub mod workspace;
 pub use vcs::LocalVcs;
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use lo_domain::{DomainError, OperationId, TaskId, TaskState};
@@ -874,6 +875,21 @@ impl TaskHandle {
         }
     }
 
+    /// Open or create a durable task in `state_dir/state.db`. This is the
+    /// convenience entry point for CLI/FFI callers that only know a state dir.
+    pub fn open_at(task_id: TaskId, state_dir: &Path) -> Result<Self, ApiError> {
+        std::fs::create_dir_all(state_dir).map_err(|e| {
+            ApiError::new(
+                "STATE_STORE_UNAVAILABLE",
+                ErrorCategory::Unavailable,
+                format!("create state dir: {e}"),
+            )
+        })?;
+        let mut store = Store::open(&state_dir.join("state.db")).map_err(store_api_error)?;
+        store.migrate().map_err(store_api_error)?;
+        Self::open(task_id, Arc::new(Mutex::new(store)))
+    }
+
     /// Open a task backed by the durable control-state store. Existing state
     /// and result are restored; an unseen task is created atomically.
     pub fn open(task_id: TaskId, store: Arc<Mutex<Store>>) -> Result<Self, ApiError> {
@@ -1451,6 +1467,22 @@ mod tests {
         assert_eq!(snap.state, TaskState::Running);
         assert_eq!(snap.result, Some(Value::Bytes(vec![0, 1, 255])));
         assert_eq!(snap.correlation_id.as_deref(), Some("corr-durable"));
+    }
+
+    #[test]
+    fn open_at_creates_durable_task_in_state_directory() {
+        let dir = std::env::temp_dir().join(format!("lo-api-task-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let task_id = TaskId::parse("durable-file-task").unwrap();
+        let handle = TaskHandle::open_at(task_id.clone(), &dir).unwrap();
+        handle.transition(TaskState::Validating).unwrap();
+        handle.set_correlation_id("corr-file").unwrap();
+        drop(handle);
+        let reopened = TaskHandle::open_at(task_id, &dir).unwrap();
+        let snap = reopened.snapshot();
+        assert_eq!(snap.state, TaskState::Validating);
+        assert_eq!(snap.correlation_id.as_deref(), Some("corr-file"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
