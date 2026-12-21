@@ -87,6 +87,7 @@ def main():
             assert summary["ok"] is False and summary["next_phase_allowed"] is False, (label, summary)
             lines.append(f"gate negative test passed: {label}")
         lines.append("agent loop demo passed")
+        store.close()
 
     print("\n".join(lines))
     return 0
