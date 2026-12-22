@@ -16,7 +16,7 @@ use lo_bundle::{
     BundleWriter, ManifestObject, RefUpdate,
 };
 use lo_domain::TaskState;
-use lo_lore_adapter::{default_lore_binary, CancelToken, CliLoreAdapter, LorePort, ProgressEvent};
+use lo_lore_adapter::{default_lore_binary, CapiLorePort, CancelToken, CliLoreAdapter, LorePort, ProgressEvent};
 use lo_state_store::{hash_request, ProbeOutcome, Store};
 
 const SCHEMA_VERSION: &str = "1.0";
@@ -331,8 +331,16 @@ fn index_cache_path(repo: &Path) -> PathBuf {
 }
 
 fn make_vcs() -> LocalVcs {
-    let adapter = CliLoreAdapter::new(default_lore_binary());
-    LocalVcs::new(Arc::new(adapter))
+    let cli = CliLoreAdapter::new(default_lore_binary());
+    let use_capi = std::env::var("LO_LORE_BACKEND")
+        .map(|v| v.eq_ignore_ascii_case("capi"))
+        .unwrap_or(false);
+    let adapter: Arc<dyn LorePort> = if use_capi {
+        Arc::new(CapiLorePort::new(cli))
+    } else {
+        Arc::new(cli)
+    };
+    LocalVcs::new(adapter)
 }
 
 fn scan_json(report: &ScanReport) -> String {
