@@ -2025,3 +2025,99 @@ fn event_retention_archives_old_events_and_paginates_across_archive() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn oauth_pkce_authorization_code_flow_is_one_time_and_verified() {
+    let t = start("pkce");
+    let (_, alice) = create_identity(&t, "https://idp.example", "alice", vec!["events:read"]);
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+    let (st, bad) = call(
+        t.addr,
+        "POST",
+        "/v1/oauth/authorize",
+        Some(&alice),
+        &Json::obj(vec![
+            ("client_id", Json::s("cli")),
+            ("redirect_uri", Json::s("http://127.0.0.1/cb")),
+            ("scope", Json::s("repo:read")),
+            ("code_challenge", Json::s(challenge)),
+            ("code_challenge_method", Json::s("plain")),
+        ]),
+    );
+    assert_eq!(st, 400, "{}", bad.dump());
+    let (st, auth) = call(
+        t.addr,
+        "POST",
+        "/v1/oauth/authorize",
+        Some(&alice),
+        &Json::obj(vec![
+            ("client_id", Json::s("cli")),
+            ("redirect_uri", Json::s("http://127.0.0.1/cb")),
+            ("scope", Json::s("repo:read")),
+            ("code_challenge", Json::s(challenge)),
+            ("code_challenge_method", Json::s("S256")),
+            ("state", Json::s("xyz")),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", auth.dump());
+    assert_eq!(auth.get_str("state"), Some("xyz"));
+    let code = auth.get_str("code").unwrap().to_string();
+
+    let (st, wrong) = call(
+        t.addr,
+        "POST",
+        "/v1/oauth/token",
+        None,
+        &Json::obj(vec![
+            ("grant_type", Json::s("authorization_code")),
+            ("code", Json::s(&code)),
+            ("client_id", Json::s("cli")),
+            ("code_verifier", Json::s("wrong-verifier-wrong-verifier-wrong-verifier-xx")),
+        ]),
+    );
+    assert_eq!(st, 400, "{}", wrong.dump());
+    assert_eq!(
+        wrong.get_obj("error").unwrap().get_str("code"),
+        Some("INVALID_GRANT")
+    );
+
+    let (st, tok) = call(
+        t.addr,
+        "POST",
+        "/v1/oauth/token",
+        None,
+        &Json::obj(vec![
+            ("grant_type", Json::s("authorization_code")),
+            ("code", Json::s(&code)),
+            ("client_id", Json::s("cli")),
+            ("code_verifier", Json::s(verifier)),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", tok.dump());
+    assert!(tok.get_str("access_token").is_some());
+    assert!(tok.get_str("refresh_token").is_some());
+    assert_eq!(tok.get_str("scope"), Some("repo:read"));
+    let access = tok.get_str("access_token").unwrap().to_string();
+    let (st, who) = call(t.addr, "GET", "/v1/whoami", Some(&access), &Json::Null);
+    assert_eq!(st, 200, "{}", who.dump());
+    assert_eq!(who.get_str("subject"), Some("alice"));
+
+    let (st, replay) = call(
+        t.addr,
+        "POST",
+        "/v1/oauth/token",
+        None,
+        &Json::obj(vec![
+            ("grant_type", Json::s("authorization_code")),
+            ("code", Json::s(&code)),
+            ("client_id", Json::s("cli")),
+            ("code_verifier", Json::s(verifier)),
+        ]),
+    );
+    assert_eq!(st, 400, "{}", replay.dump());
+    assert_eq!(
+        replay.get_obj("error").unwrap().get_str("code"),
+        Some("INVALID_GRANT")
+    );
+}

@@ -1,0 +1,89 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:34:1
+   |
+34 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+warning: use of deprecated associated function `rustls::ServerConfig::builder`: use `builder_with_provider()` instead
+   --> crates/lo-server-core/src/server.rs:141:22
+    |
+141 |     TlsServerConfig::builder()
+    |                      ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::ClientConfig::builder`: use `builder_with_provider()` instead
+    --> crates/lo-server-core/src/server.rs:1476:41
+     |
+1476 |         let cfg = rustls::ClientConfig::builder()
+     |                                         ^^^^^^^
+
+warning: `lo-server-core` (lib) generated 2 warnings
+warning: use of deprecated associated function `rustls::ClientConfig::builder`: use `builder_with_provider()` instead
+    --> crates/lo-server-core/tests/server_conformance.rs:1431:36
+     |
+1431 |     let client_cfg = ClientConfig::builder()
+     |                                    ^^^^^^^
+     |
+     = note: `#[warn(deprecated)]` on by default
+
+warning: unused variable: `head`
+   --> crates/lo-server-core/tests/server_conformance.rs:398:10
+    |
+398 |         |head: &str, expected: &str, new_head: &str, ids: Vec<&str>, tok: &str| -> (u16, Json) {
+    |          ^^^^ help: if this is intentional, prefix it with an underscore: `_head`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `c1`
+   --> crates/lo-server-core/tests/server_conformance.rs:396:9
+    |
+396 |     let c1 = mk(&charlie, "rev-1");
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_c1`
+
+warning: field `srv` is never read
+  --> crates/lo-server-core/tests/server_conformance.rs:31:5
+   |
+30 | struct TestServer {
+   |        ---------- field in this struct
+31 |     srv: Arc<Server>,
+   |     ^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `lo-server-core` (test "server_conformance") generated 4 warnings (run `cargo fix --test "server_conformance" -p lo-server-core` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running tests/server_conformance.rs (target/debug/build/lo-server-core/a1818f4b667f84d5/out/server_conformance-a1818f4b667f84d5)
+
+running 24 tests
+test health_openapi_and_secure_config ... ok
+test direct_tls_serves_health_and_rejects_plaintext ... ok
+test audit_http_worm_anchor_failure_blocks_critical_write ... ok
+test oauth_device_flow_and_refresh_replay_revokes_family ... ok
+test event_retention_archives_old_events_and_paginates_across_archive ... ok
+test durable_domain_aggregates_track_repository_and_branch ... ok
+test events_and_audit_pagination_are_stable_and_bounded ... ok
+test authz_identity_device_revocation_and_audit ... ok
+test audit_checkpoint_signing_and_anchor_fail_closed ... ok
+test legacy_state_json_migrates_to_sqlite_single_authority ... ok
+test oidc_discovery_fetches_jwks_at_startup ... ok
+test oidc_unknown_kid_refreshes_jwks ... ok
+test oauth_pkce_authorization_code_flow_is_one_time_and_verified ... ok
+test audit_key_rotation_preserves_old_checkpoints_and_anchor ... ok
+test oidc_jwks_eddsa_token_validation ... ok
+test organization_recovery_key_rotates_and_is_one_time ... ok
+test persistence_restart_revocation_and_audit_tamper_detection ... ok
+test sse_replay_live_and_last_event_id ... ok
+test rejects_new_connections_at_configured_limit ... ok
+test tasks_create_read_and_survive_restart ... ok
+test publish_idempotency_and_operation_journal_reconcile ... ok
+test concurrent_clients_and_connection_limit_are_bounded ... ok
+test transfer_capability_window_dedupe_hash_limits_and_confirmation ... ok
+test policy_approval_bound_publish_cas_and_revocation_recheck ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.14s
+

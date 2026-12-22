@@ -186,6 +186,44 @@ impl DeviceAuthorization {
     }
 }
 #[derive(Clone, Debug)]
+pub struct AuthorizationCode {
+    pub code_hash: String,
+    pub client_id: String,
+    pub identity_id: String,
+    pub redirect_uri: String,
+    pub scope: String,
+    pub code_challenge: String,
+    pub status: String,
+    pub expires_at: i64,
+}
+impl AuthorizationCode {
+    pub fn to_json(&self) -> Json {
+        Json::obj(vec![
+            ("code_hash", s(&self.code_hash)),
+            ("client_id", s(&self.client_id)),
+            ("identity_id", s(&self.identity_id)),
+            ("redirect_uri", s(&self.redirect_uri)),
+            ("scope", s(&self.scope)),
+            ("code_challenge", s(&self.code_challenge)),
+            ("status", s(&self.status)),
+            ("expires_at", Json::Num(self.expires_at)),
+        ])
+    }
+    pub fn from_json(v: &Json) -> Self {
+        Self {
+            code_hash: get_str(v, "code_hash"),
+            client_id: get_str(v, "client_id"),
+            identity_id: get_str(v, "identity_id"),
+            redirect_uri: get_str(v, "redirect_uri"),
+            scope: get_str(v, "scope"),
+            code_challenge: get_str(v, "code_challenge"),
+            status: get_str(v, "status"),
+            expires_at: v.get_i64("expires_at").unwrap_or(0),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Team {
     pub team_id: String,
     pub org_id: String,

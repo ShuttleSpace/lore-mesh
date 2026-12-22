@@ -317,6 +317,7 @@ pub struct WebState {
     pub sessions: BTreeMap<String, TransferSession>,
     pub refresh_tokens: BTreeMap<String, RefreshToken>,
     pub device_auths: BTreeMap<String, DeviceAuthorization>,
+    pub auth_codes: BTreeMap<String, AuthorizationCode>,
     pub events: Vec<EventRec>,
     pub audit: Vec<AuditRecord>,
     pub next_id: u64,
@@ -341,6 +342,7 @@ impl WebState {
             sessions: BTreeMap::new(),
             refresh_tokens: BTreeMap::new(),
             device_auths: BTreeMap::new(),
+            auth_codes: BTreeMap::new(),
             events: Vec::new(),
             audit: Vec::new(),
             next_id: 1,
@@ -415,6 +417,10 @@ impl WebState {
             (
                 "device_auths",
                 Json::Arr(self.device_auths.values().map(|x| x.to_json()).collect()),
+            ),
+            (
+                "auth_codes",
+                Json::Arr(self.auth_codes.values().map(|x| x.to_json()).collect()),
             ),
             (
                 "events",
@@ -513,6 +519,12 @@ impl WebState {
             for x in arr {
                 let t = DeviceAuthorization::from_json(x);
                 st.device_auths.insert(t.device_code_hash.clone(), t);
+            }
+        }
+        if let Some(arr) = v.get_arr("auth_codes") {
+            for x in arr {
+                let t = AuthorizationCode::from_json(x);
+                st.auth_codes.insert(t.code_hash.clone(), t);
             }
         }
         if let Some(arr) = v.get_arr("events") {
@@ -1368,6 +1380,27 @@ fn b64url_decode(s: &str) -> Result<Vec<u8>, String> {
     }
     Ok(out)
 }
+fn b64url_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b0 = bytes[i] as u32;
+        let b1 = if i + 1 < bytes.len() { bytes[i + 1] as u32 } else { 0 };
+        let b2 = if i + 2 < bytes.len() { bytes[i + 2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(ALPHABET[((n >> 18) & 63) as usize] as char);
+        out.push(ALPHABET[((n >> 12) & 63) as usize] as char);
+        if i + 1 < bytes.len() {
+            out.push(ALPHABET[((n >> 6) & 63) as usize] as char);
+        }
+        if i + 2 < bytes.len() {
+            out.push(ALPHABET[(n & 63) as usize] as char);
+        }
+        i += 3;
+    }
+    out
+}
 fn parse_jwks(v: &Json) -> Result<Vec<OidcKey>, String> {
     let arr = v.get_arr("keys").ok_or("JWKS missing keys array")?;
     let mut keys = Vec::new();
@@ -1894,6 +1927,7 @@ impl Server {
                                 ("/v1/audit/rotate-key", op(&["post"])),
                                 ("/v1/oauth/device_authorization", op(&["post"])),
                                 ("/v1/oauth/device/approve", op(&["post"])),
+                                ("/v1/oauth/authorize", op(&["post"])),
                                 ("/v1/oauth/token", op(&["post"])),
                                 ("/v1/orgs/{org_id}/recovery/rotate", op(&["post"])),
                                 ("/v1/orgs/{org_id}/recovery", op(&["post"])),
@@ -2009,6 +2043,7 @@ impl Server {
             ("POST", ["v1", "audit", "rotate-key"]) => self.rotate_audit_key_endpoint(req),
             ("POST", ["v1", "oauth", "device_authorization"]) => self.oauth_device_authorization(req),
             ("POST", ["v1", "oauth", "device", "approve"]) => self.oauth_device_approve(req),
+            ("POST", ["v1", "oauth", "authorize"]) => self.oauth_authorize(req),
             ("POST", ["v1", "oauth", "token"]) => self.oauth_token(req),
             ("POST", ["v1", "orgs", id, "recovery", "rotate"]) if segs.len() == 5 => {
                 self.rotate_org_recovery(req, id)
@@ -3607,6 +3642,65 @@ impl Server {
         ))
     }
 
+    fn oauth_authorize(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let client_id = need_str(&body, "client_id")?.to_string();
+        let redirect_uri = need_str(&body, "redirect_uri")?.to_string();
+        let code_challenge = need_str(&body, "code_challenge")?.to_string();
+        let method = body.get_str("code_challenge_method").unwrap_or("S256");
+        if method != "S256" {
+            return Err(ApiError::new(400, "VALIDATION", "code_challenge_method must be S256"));
+        }
+        if code_challenge.len() < 43
+            || code_challenge.len() > 128
+            || !code_challenge
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+        {
+            return Err(ApiError::new(400, "VALIDATION", "invalid code_challenge"));
+        }
+        let scope = body.get_str("scope").unwrap_or("repo:read").to_string();
+        let code = random_token("ac");
+        let rec = AuthorizationCode {
+            code_hash: sha256_hex(code.as_bytes()),
+            client_id,
+            identity_id: who.identity_id.clone(),
+            redirect_uri: redirect_uri.clone(),
+            scope,
+            code_challenge,
+            status: "ACTIVE".into(),
+            expires_at: now() + 300,
+        };
+        st.auth_codes.insert(rec.code_hash.clone(), rec);
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "oauth.authorize",
+            &redirect_uri,
+            None,
+            "OK",
+            &who.identity_id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        let state = body.get_str("state").map(str::to_string);
+        let mut obj = vec![
+            ("code", s(code)),
+            ("redirect_uri", s(redirect_uri)),
+            ("expires_in", Json::Num(300)),
+            ("token_type", s("Bearer")),
+        ];
+        if let Some(stv) = state {
+            obj.push(("state", s(stv)));
+        }
+        Ok(HttpResponse::json(200, Json::obj(obj)))
+    }
+
     fn oauth_device_authorization(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
         let body = body_json(req)?;
         let client_id = need_str(&body, "client_id")?.to_string();
@@ -3778,6 +3872,99 @@ impl Server {
                         ("identity_id", s(identity_id)),
                         ("device_id", s(device_id)),
                         ("family_id", s(family_id)),
+                    ]),
+                ))
+            }
+            "authorization_code" => {
+                let code = need_str(&body, "code")?.to_string();
+                let client_id = need_str(&body, "client_id")?.to_string();
+                let verifier = need_str(&body, "code_verifier")?.to_string();
+                if verifier.len() < 43
+                    || verifier.len() > 128
+                    || !verifier
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+                {
+                    return Err(ApiError::new(400, "INVALID_GRANT", "invalid code_verifier"));
+                }
+                let hash = sha256_hex(code.as_bytes());
+                let Some(mut auth) = st.auth_codes.get(&hash).cloned() else {
+                    return Err(ApiError::new(400, "INVALID_GRANT", "unknown authorization code"));
+                };
+                if auth.status != "ACTIVE" {
+                    return Err(ApiError::new(400, "INVALID_GRANT", "authorization code already used"));
+                }
+                if auth.expires_at <= now() {
+                    return Err(ApiError::new(400, "EXPIRED_TOKEN", "authorization code expired"));
+                }
+                if auth.client_id != client_id {
+                    return Err(ApiError::new(400, "INVALID_GRANT", "client_id mismatch"));
+                }
+                let computed = b64url_encode(&unhex(&sha256_hex(verifier.as_bytes())).unwrap_or_default());
+                if computed != auth.code_challenge {
+                    return Err(ApiError::new(400, "INVALID_GRANT", "PKCE verification failed"));
+                }
+                let Some(identity) = st.identities.get(&auth.identity_id).cloned() else {
+                    return Err(ApiError::new(400, "INVALID_GRANT", "identity missing"));
+                };
+                if identity.status != "ACTIVE" {
+                    return Err(ApiError::new(403, "FORBIDDEN", "identity inactive"));
+                }
+                auth.status = "CONSUMED".into();
+                st.auth_codes.insert(hash, auth.clone());
+                let device_id = if let Some(d) = st
+                    .devices
+                    .values()
+                    .find(|d| d.subject == identity.subject && d.status == "ACTIVE")
+                    .cloned()
+                {
+                    d.device_id
+                } else {
+                    let id = st.id("dev");
+                    st.devices.insert(
+                        id.clone(),
+                        Device {
+                            device_id: id.clone(),
+                            subject: identity.subject.clone(),
+                            status: "ACTIVE".into(),
+                            created_at: now(),
+                        },
+                    );
+                    id
+                };
+                let access_token = new_token(&mut st, "at");
+                st.tokens.insert(
+                    sha256_hex(access_token.as_bytes()),
+                    identity.identity_id.clone(),
+                );
+                let (refresh_token, family_id) = self
+                    .issue_refresh_token(&mut st, &identity.identity_id, &device_id, None, 1)
+                    .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+                self.append_audit(
+                    &mut st,
+                    &identity.subject,
+                    &identity.kind,
+                    &device_id,
+                    "oauth.token.issue",
+                    &identity.identity_id,
+                    None,
+                    "OK",
+                    &family_id,
+                )
+                .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+                self.persist(&st)
+                    .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+                Ok(HttpResponse::json(
+                    200,
+                    Json::obj(vec![
+                        ("access_token", s(access_token)),
+                        ("refresh_token", s(refresh_token)),
+                        ("token_type", s("Bearer")),
+                        ("expires_in", Json::Num(3600)),
+                        ("identity_id", s(identity.identity_id)),
+                        ("device_id", s(device_id)),
+                        ("family_id", s(family_id)),
+                        ("scope", s(auth.scope)),
                     ]),
                 ))
             }
