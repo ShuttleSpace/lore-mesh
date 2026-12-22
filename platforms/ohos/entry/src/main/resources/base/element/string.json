@@ -1,0 +1,8 @@
+{
+  "string": [
+    {"name": "module_desc", "value": "Lore Mesh HarmonyOS NAPI host"},
+    {"name": "EntryAbility_desc", "value": "Lore Mesh entry ability"},
+    {"name": "EntryAbility_label", "value": "Lore Mesh"},
+    {"name": "bridge_title", "value": "Lore Mesh NAPI Host"}
+  ]
+}

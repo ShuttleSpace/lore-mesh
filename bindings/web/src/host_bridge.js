@@ -13,7 +13,7 @@ function decodeBytes(value) {
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
   if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
   if (typeof value === 'string') return new TextEncoder().encode(value);
-  throw bridgeError('INVALID_ARGUMENT', 'data must be Uint8Array or string');
+  throw bridgeError('INVALID_ARGUMENT', `data must be Uint8Array or string (got ${typeof value} ${value?.constructor?.name || ''})`);
 }
 
 function pathFromUri(uri) {

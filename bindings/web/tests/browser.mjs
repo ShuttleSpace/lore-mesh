@@ -41,6 +41,23 @@ window.runScenario = async function(phase) {
     if (phase === 'write') {
       const caps = await LocalRepo.capabilities();
       if (!caps.localVcs || caps.remoteSync !== 'UNSUPPORTED_NO_BROWSER_GATEWAY' || !caps.persistence.includes('opfs') || !caps.persistence.includes('indexeddb')) throw new Error('capability contract mismatch');
+      const { callHost, createWebHostBridge } = await import('./src/index.js');
+      const mem = new Map();
+      const root = {
+        async readFile(path) { if (!mem.has(path)) { const e = new Error('not found'); e.name = 'NotFoundError'; throw e; } return mem.get(path).slice(); },
+        async writeFile(path, bytes) { mem.set(path, bytes.slice()); },
+        async atomicWrite(path, bytes) { mem.set(path, bytes.slice()); },
+      };
+      const hostBridge = createWebHostBridge({ root });
+      globalThis.__loremeshHostBridge = hostBridge;
+      globalThis.loHostCall = (method, args) => hostBridge.call(method, args);
+      const handle = await callHost('open', ['opfs://mem/bridge.txt', true, true]);
+      await callHost('write', [handle.opaque_id, 0, new Uint8Array([104, 105])]);
+      await callHost('fsync', [handle.opaque_id]);
+      if (await callHost('size', [handle.opaque_id]) !== 2) throw new Error('wasm host bridge size failed');
+      const bridgeBytes = await callHost('read', [handle.opaque_id, 0, 2]);
+      if (Array.from(bridgeBytes).join(',') !== '104,105') throw new Error('wasm host bridge read failed');
+      await callHost('close', [handle.opaque_id]);
       await LocalRepo.remove('browser-demo');
       await LocalRepo.remove('browser-imported');
       const repo = await LocalRepo.create('browser-demo', { author: 'browser-e2e', repoId: 'repo-browser-demo' });
@@ -266,5 +283,7 @@ try {
 } finally {
   server.close();
   if (chromeProc) chromeProc.kill('SIGKILL');
-  if (userDir) fs.rmSync(userDir, { recursive: true, force: true });
+  if (userDir) {
+    try { fs.rmSync(userDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* best-effort temp cleanup */ }
+  }
 }

@@ -120,6 +120,11 @@
       "owner": "Platform Integration Lead",
       "phase": "Post-Phase 4 experimental",
       "admission_adr": "ADR-009"
+    },
+    "lo-napi-ohos": {
+      "owner": "Platform Integration Lead",
+      "phase": "Post-Phase 4 experimental",
+      "admission_adr": "ADR-012"
     }
   },
   "allowed_edges": {
@@ -149,7 +154,10 @@
       "lo-host"
     ],
     "lo-host-web": [
-      "lo-host"
+      "lo-host",
+      "js-sys",
+      "wasm-bindgen",
+      "wasm-bindgen-futures"
     ],
     "lo-state-store": [
       "lo-domain",
@@ -234,10 +242,16 @@
       "lo-api"
     ],
     "lo-wasm": [
+      "lo-host-web",
       "serde",
       "serde_json",
       "sha2",
-      "wasm-bindgen"
+      "wasm-bindgen",
+      "wasm-bindgen-futures"
+    ],
+    "lo-napi-ohos": [
+      "lo-host",
+      "lo-host-ohos"
     ]
   },
   "forbidden_dependencies": {

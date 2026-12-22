@@ -29,3 +29,12 @@ docs/phase-3/evidence/P3-03-IOS/ios_smoke_sim
 /platforms/spikes/**/build/
 /bindings/web/pkg/
 /bindings/web/browser-e2e.log
+
+# HarmonyOS build outputs / staged native libraries
+platforms/ohos/entry/build/
+platforms/ohos/entry/libs/
+platforms/ohos/.hvigor/
+platforms/ohos/oh_modules/
+platforms/ohos/local.properties
+platforms/ohos/.idea/
+*.hap

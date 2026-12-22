@@ -1,0 +1,11 @@
+[package]
+name = "lo-napi-ohos"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+lo-host = { path = "../lo-host" }
+lo-host-ohos = { path = "../lo-host-ohos" }

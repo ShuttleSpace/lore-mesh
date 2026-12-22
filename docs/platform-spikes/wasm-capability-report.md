@@ -7,6 +7,7 @@ Status: Experimental local VCS WASM PASS in headless Chromium (Lo-free adapter);
 | TypeScript SDK ESM import in headless Chromium | PASS | `BROWSER_SMOKE PASS`: ESM import, EventEnvelope validator, CapabilityHandle, WebCrypto SHA-256, injected-fetch client health |
 | Browser WebCrypto and JSON Schema validators | PASS | `bindings/typescript/tests/runtime_browser.mjs` |
 | Browser SSE/server conformance | NEEDS_USER_INPUT / NOT_VERIFIED | Lo Server does not send CORS headers; cross-origin browser fetch/SSE cannot be verified without a configured same-origin proxy or server CORS policy |
+| Rust/WASM async host bridge | PASS (Experimental) | wasm-bindgen `host_call` calls the JS host bridge asynchronously; headless Chromium verifies open/write/fsync/size/read/close through OPFS bridge. |
 | Browser local VCS via WASM | PASS (Experimental, Lo-free) | `crates/lo-wasm` + `bindings/web`: WASM local VCS with OPFS/IndexedDB, Worker, persistence, path validation and LMWB1 bundle roundtrip; `BROWSER_LOCAL_VCS PASS` in headless Chromium. Not Lore-compatible and not a Lore client. |
 | OPFS / IndexedDB persistence | PASS (Chromium) | Browser E2E covers write/reopen, Worker access, bundle export/import, corrupted-bundle rejection and path traversal rejection. Quota/eviction stress not verified. |
 | WebKit/Safari automated runtime test | NEEDS_USER_INPUT | Safari 27.0 + safaridriver exists, but WebDriver session refused: "You must enable 'Allow remote automation' in the Developer section of Safari Settings" |

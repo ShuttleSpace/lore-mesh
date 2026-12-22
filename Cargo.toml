@@ -9,6 +9,7 @@ members = [
   "crates/lo-host-apple",
   "crates/lo-host-android",
   "crates/lo-host-ohos",
+  "crates/lo-napi-ohos",
   "crates/lo-host-web",
   "crates/lo-state-store",
   "crates/lo-testkit",

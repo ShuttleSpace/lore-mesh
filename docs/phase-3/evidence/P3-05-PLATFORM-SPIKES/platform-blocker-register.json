@@ -11,10 +11,10 @@
     },
     {
       "platform": "harmonyos",
-      "capability": "device-e2e-hap",
+      "capability": "device-e2e",
       "status": "BLOCKED",
       "disposition": "NEEDS_USER_INPUT",
-      "reason": "hdc list targets returned [Empty]; no HarmonyOS device/emulator connected"
+      "reason": "HAP packaging build verified (unsigned); device E2E remains blocked: hdc list targets returned [Empty]; no HarmonyOS device/emulator or signing profile connected"
     },
     {
       "platform": "web-chromium",

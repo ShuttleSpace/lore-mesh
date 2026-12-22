@@ -1,19 +1,19 @@
-# HarmonyOS Capability Report (V0.1 Spike)
+# HarmonyOS Capability Report
 
-Status: PARTIAL — native cross-compile VERIFIED; on-device runtime E2E BLOCKED / NEEDS_USER_INPUT.
+Status: NAPI/ArkTS packaging BUILD_VERIFIED; device install and runtime E2E NEEDS_USER_INPUT.
 
 | Capability | Result | Evidence |
 |---|---|---|
-| HarmonyOS Rust library cross-compile (`aarch64-unknown-linux-ohos`) | PASS | `liblo_ffi.so` (ELF 64-bit ARM aarch64 shared object, 414K) and `liblo_ffi.a` built with OpenHarmony SDK clang + Rust 1.99.1 target |
-| C ABI exports in cross-compiled library | PASS | `llvm-nm -D` lists `lo_abi_version`, `lo_context_*`, `lo_task_*`, `lo_contract_version`, `lo_last_error_message`, `lo_string_free` |
-| HarmonyOS/ArkTS Stage application packaging (HAP) | BLOCKED / NEEDS_USER_INPUT | DevEco Studio + hvigor available, but no HarmonyOS device/emulator target (`hdc list targets` => `[Empty]`) and no ArkTS binding project scaffolded |
-| Real Harmony device install and offline-capability E2E | BLOCKED / NEEDS_USER_INPUT | No connected Harmony device; user must connect a device or start a DevEco emulator with `hdc` access, then run the HAP smoke |
+| HarmonyOS Rust library cross-compile (`aarch64-unknown-linux-ohos`) | PASS | `liblo_ffi.so` / `liblo_ffi.a` built with OpenHarmony SDK clang + Rust 1.99.1 target |
+| Rust NAPI module (`liblo_ohos.so`) | PASS (build only) | `lo-napi-ohos` exposes `getCapabilities`/`writeFile`/`readFile`; exports `napi_register_module_v1` and `.init_array` registration; NEEDED `libace_napi.z.so` |
+| ArkTS stage project + unsigned HAP packaging | PASS (build only) | `platforms/ohos/` stage app imports `liblo_ohos.so`; `entry-default-unsigned.hap` contains `libs/arm64-v8a/liblo_ohos.so`, `ets/modules.abc`, `module.json` |
+| Real Harmony device install and ArkTS smoke E2E | NEEDS_USER_INPUT | `hdc list targets` is empty; no HarmonyOS device/emulator and no signing profile |
 
 Toolchain locations:
 - DevEco Studio: `/Applications/DevEco-Studio.app`
 - OpenHarmony SDK: `/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony`
-- `hdc`: `/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc`
-- `ohpm`: 26.0.1.220; `hvigorw` present
 - Rust target: `aarch64-unknown-linux-ohos` under toolchain `1.99.1-aarch64-apple-darwin`
+- Build/test: `python3 platforms/ohos/build_ohos.py`, `python3 tests/platform/ohos/run_ohos_tests.py`
+- Evidence: `docs/phase-5/evidence/P5-03-OHOS-PACKAGING/ohos-packaging-summary.json`
 
-The cross-compiled library is not claimed as device-verified. No HarmonyOS support level above Experimental is claimed for V0.1.
+The NAPI library and HAP are build-verified only, unsigned, and not device-verified. ArkTS smoke (`getCapabilities`/`writeFile`/`readFile`) is implemented but not executed without a device. No HarmonyOS support level above Experimental is claimed.

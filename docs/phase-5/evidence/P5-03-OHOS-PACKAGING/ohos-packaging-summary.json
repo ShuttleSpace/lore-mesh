@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "triple": "aarch64-unknown-linux-ohos",
+  "status": "BUILD_PACKAGING_PASS_DEVICE_E2E_NEEDS_USER_INPUT",
+  "napi_library": {
+    "path": "platforms/ohos/entry/libs/arm64-v8a/liblo_ohos.so",
+    "bytes": 386152,
+    "sha256": "2c763db87235731e4aaca000c84aa530c3f82748f17a30000a3e3038beb2eb6d",
+    "needed": "libace_napi.z.so",
+    "exports_napi_register_module_v1": true
+  },
+  "hap": {
+    "path": "platforms/ohos/entry/build/default/outputs/default/entry-default-unsigned.hap",
+    "bytes": 405546,
+    "sha256": "4e1776ee4529d48cd3130d52c4e7348caccd28d2cce451c3eddc2809034fea72",
+    "unsigned": true,
+    "contains": [
+      "libs/arm64-v8a/liblo_ohos.so",
+      "ets/modules.abc",
+      "module.json"
+    ]
+  },
+  "device_e2e": "NEEDS_USER_INPUT: hdc list targets empty; no HarmonyOS device/emulator and no signing profile",
+  "arkts_smoke": "UI smoke implemented in Index.ets (getCapabilities/writeFile/readFile); not executed without device"
+}

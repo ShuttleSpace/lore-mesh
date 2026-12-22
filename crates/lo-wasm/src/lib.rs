@@ -704,6 +704,14 @@ pub fn remove_worktree(state_json: &str, path: &str) -> Result<String, JsValue> 
     remove_worktree_core(state_json, path).map_err(js_err)
 }
 
+/// Async adapter from Rust/WASM to the browser host bridge
+/// (`globalThis.loHostCall(method, args)` installed by `bindings/web/src/host_bridge.js`).
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen]
+pub async fn host_call(method: String, args: JsValue) -> Result<JsValue, JsValue> {
+    lo_host_web::wasm_bridge::host_call_raw(&method, args).await
+}
+
 fn js_err(message: String) -> JsValue {
     JsValue::from_str(&message)
 }
