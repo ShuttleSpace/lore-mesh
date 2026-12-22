@@ -1901,3 +1901,55 @@ fn oidc_unknown_kid_refreshes_jwks() {
     idp.join().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn audit_http_worm_anchor_failure_blocks_critical_write() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let worm_addr = listener.local_addr().unwrap();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen2 = Arc::clone(&seen);
+    let worm = thread::spawn(move || {
+        for idx in 0..2 {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let n = s.read(&mut buf).unwrap_or(0);
+            seen2.lock().unwrap().push(String::from_utf8_lossy(&buf[..n]).to_string());
+            let resp = if idx == 0 {
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+            } else {
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 4\r\nConnection: close\r\n\r\nfail"
+            };
+            let _ = s.write_all(resp.as_bytes());
+        }
+    });
+    let dir = tmpdir("wormhttp");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.audit_checkpoint_interval = 1;
+    cfg.audit_worm_url = Some(format!("http://{worm_addr}/worm"));
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv);
+    thread::spawn(move || s.serve(listener));
+    let admin = srv.admin_token().to_string();
+    let (st, out) = call(
+        addr,
+        "POST",
+        "/v1/identities",
+        Some(&admin),
+        &Json::obj(vec![
+            ("issuer", Json::s("https://idp.example")),
+            ("subject", Json::s("worm-denied")),
+            ("scopes", Json::Arr(vec![Json::s("events:read")])),
+        ]),
+    );
+    assert_eq!(st, 503, "{}", out.dump());
+    worm.join().unwrap();
+    let requests = seen.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    for req in requests.iter() {
+        assert!(req.starts_with("POST /worm HTTP/1.1"), "{req}");
+        assert!(req.contains("X-WORM-Idempotency-Key:"), "{req}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

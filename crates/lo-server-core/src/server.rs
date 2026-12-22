@@ -47,6 +47,7 @@ pub struct ServerConfig {
     pub max_body: usize,
     pub max_connections: usize,
     pub audit_anchor: Option<PathBuf>,
+    pub audit_worm_url: Option<String>,
     pub audit_checkpoint_interval: u64,
     pub oidc_issuer: Option<String>,
     pub oidc_audience: Option<String>,
@@ -64,6 +65,7 @@ impl ServerConfig {
             max_body: 8 * 1024 * 1024,
             max_connections: 256,
             audit_anchor: None,
+            audit_worm_url: None,
             audit_checkpoint_interval: 32,
             oidc_issuer: None,
             oidc_audience: None,
@@ -856,6 +858,17 @@ fn verify_audit_anchor(
     Ok(last)
 }
 
+
+fn append_anchor_for_config(config: &ServerConfig, cp: &Json) -> Result<(), String> {
+    if let Some(anchor) = &config.audit_anchor {
+        append_audit_anchor(anchor, cp)?;
+    }
+    if let Some(url) = &config.audit_worm_url {
+        append_audit_anchor_http(url, cp)?;
+    }
+    Ok(())
+}
+
 pub struct Server {
     pub config: ServerConfig,
     state: Arc<Mutex<WebState>>,
@@ -1013,16 +1026,16 @@ impl Server {
         {
             let cp = make_audit_checkpoint(&audit_key, head_seq, &head_hash);
             write_checkpoint_file(&config.state_dir, &cp)?;
+            append_anchor_for_config(&config, &cp)?;
+        } else {
             if let Some(anchor) = &config.audit_anchor {
-                append_audit_anchor(anchor, &cp)?;
-            }
-        } else if let Some(anchor) = &config.audit_anchor {
-            let anchor_last = verify_audit_anchor(anchor, &audit_keys, &st.audit)?;
-            if anchor_last.as_ref().map(|(s, h)| (*s, h.as_str()))
-                != Some((head_seq, head_hash.as_str()))
-            {
-                let cp = make_audit_checkpoint(&audit_key, head_seq, &head_hash);
-                append_audit_anchor(anchor, &cp)?;
+                let anchor_last = verify_audit_anchor(anchor, &audit_keys, &st.audit)?;
+                if anchor_last.as_ref().map(|(s, h)| (*s, h.as_str()))
+                    != Some((head_seq, head_hash.as_str()))
+                {
+                    let cp = make_audit_checkpoint(&audit_key, head_seq, &head_hash);
+                    append_anchor_for_config(&config, &cp)?;
+                }
             }
         }
         let state_revision = if stored_state.is_none() {
@@ -1256,9 +1269,7 @@ impl Server {
                 make_audit_checkpoint(&key, rec.seq, &rec.hash)
             };
             write_checkpoint_file(&self.config.state_dir, &cp)?;
-            if let Some(anchor) = &self.config.audit_anchor {
-                append_audit_anchor(anchor, &cp)?;
-            }
+            append_anchor_for_config(&self.config, &cp)?;
         }
         Ok(rec)
     }
@@ -1365,10 +1376,15 @@ fn parse_jwks(v: &Json) -> Result<Vec<OidcKey>, String> {
     Ok(keys)
 }
 
-fn http_get_text(url: &str) -> Result<String, String> {
+fn http_json_request(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&str>,
+) -> Result<(String, String), String> {
     let (scheme, rest) = url
         .split_once("://")
-        .ok_or_else(|| format!("invalid OIDC URL {url}"))?;
+        .ok_or_else(|| format!("invalid HTTP URL {url}"))?;
     let (authority, path) = match rest.split_once('/') {
         Some((a, p)) => (a, format!("/{p}")),
         None => (rest, "/".to_string()),
@@ -1377,18 +1393,25 @@ fn http_get_text(url: &str) -> Result<String, String> {
         Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => {
             (h, p.parse::<u16>().map_err(|_| format!("invalid port in {url}"))?)
         }
-        _ => (
-            authority,
-            if scheme == "https" { 443 } else { 80 },
-        ),
+        _ => (authority, if scheme == "https" { 443 } else { 80 }),
     };
     let mut tcp = std::net::TcpStream::connect((host, port))
-        .map_err(|e| format!("OIDC discovery connect {host}:{port}: {e}"))?;
+        .map_err(|e| format!("HTTP connect {host}:{port}: {e}"))?;
     tcp.set_read_timeout(Some(Duration::from_secs(15))).ok();
     tcp.set_write_timeout(Some(Duration::from_secs(15))).ok();
-    let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: {authority}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {authority}\r\nAccept: application/json\r\nConnection: close\r\n"
     );
+    for (k, v) in headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    if let Some(b) = body {
+        req.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", b.len()));
+    }
+    req.push_str("\r\n");
+    if let Some(b) = body {
+        req.push_str(b);
+    }
     let raw = if scheme == "https" {
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -1396,43 +1419,41 @@ fn http_get_text(url: &str) -> Result<String, String> {
             .with_root_certificates(roots)
             .with_no_client_auth();
         let server_name = rustls::pki_types::ServerName::try_from(host.to_string())
-            .map_err(|_| format!("invalid OIDC TLS host {host}"))?;
+            .map_err(|_| format!("invalid TLS host {host}"))?;
         let conn = rustls::ClientConnection::new(Arc::new(cfg), server_name)
-            .map_err(|e| format!("OIDC TLS setup: {e}"))?;
+            .map_err(|e| format!("TLS setup: {e}"))?;
         let mut tls = rustls::StreamOwned::new(conn, tcp);
-        tls.write_all(request.as_bytes())
-            .map_err(|e| format!("OIDC discovery write: {e}"))?;
+        tls.write_all(req.as_bytes())
+            .map_err(|e| format!("HTTP write: {e}"))?;
         let mut out = Vec::new();
         tls.read_to_end(&mut out)
-            .map_err(|e| format!("OIDC discovery read: {e}"))?;
+            .map_err(|e| format!("HTTP read: {e}"))?;
         out
     } else if scheme == "http" {
-        tcp.write_all(request.as_bytes())
-            .map_err(|e| format!("OIDC discovery write: {e}"))?;
+        tcp.write_all(req.as_bytes())
+            .map_err(|e| format!("HTTP write: {e}"))?;
         let mut out = Vec::new();
         tcp.read_to_end(&mut out)
-            .map_err(|e| format!("OIDC discovery read: {e}"))?;
+            .map_err(|e| format!("HTTP read: {e}"))?;
         out
     } else {
-        return Err(format!("unsupported OIDC URL scheme in {url}"));
+        return Err(format!("unsupported URL scheme in {url}"));
     };
     let split = raw
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
         .ok_or_else(|| format!("malformed HTTP response from {url}"))?;
-    let headers = String::from_utf8_lossy(&raw[..split]);
-    let status = headers
+    let resp_headers = String::from_utf8_lossy(&raw[..split]);
+    let status = resp_headers
         .lines()
         .next()
         .and_then(|l| l.split_whitespace().nth(1))
-        .unwrap_or("");
-    if status != "200" {
-        return Err(format!("OIDC discovery {url} returned HTTP {status}"));
-    }
-    let mut body = raw[split + 4..].to_vec();
-    if headers.to_ascii_lowercase().contains("transfer-encoding: chunked") {
-        let mut decoded = Vec::new();
-        let mut rest = &body[..];
+        .unwrap_or("")
+        .to_string();
+    let mut decoded = raw[split + 4..].to_vec();
+    if resp_headers.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        let mut out = Vec::new();
+        let mut rest = &decoded[..];
         loop {
             let Some(pos) = rest.windows(2).position(|w| w == b"\r\n") else { break };
             let size_line = String::from_utf8_lossy(&rest[..pos]);
@@ -1443,15 +1464,41 @@ fn http_get_text(url: &str) -> Result<String, String> {
             if rest.len() < size + 2 {
                 return Err(format!("truncated chunk from {url}"));
             }
-            decoded.extend_from_slice(&rest[..size]);
+            out.extend_from_slice(&rest[..size]);
             rest = &rest[size + 2..];
         }
-        body = decoded;
+        decoded = out;
     }
-    if body.len() > 2 * 1024 * 1024 {
-        return Err(format!("OIDC response from {url} exceeds 2 MiB"));
+    if decoded.len() > 2 * 1024 * 1024 {
+        return Err(format!("HTTP response from {url} exceeds 2 MiB"));
     }
-    String::from_utf8(body).map_err(|_| format!("OIDC response from {url} is not UTF-8"))
+    let text = String::from_utf8(decoded)
+        .map_err(|_| format!("HTTP response from {url} is not UTF-8"))?;
+    Ok((status, text))
+}
+
+fn http_get_text(url: &str) -> Result<String, String> {
+    let (status, body) = http_json_request("GET", url, &[], None)?;
+    if status != "200" {
+        return Err(format!("HTTP GET {url} returned HTTP {status}"));
+    }
+    Ok(body)
+}
+
+fn append_audit_anchor_http(url: &str, checkpoint: &Json) -> Result<(), String> {
+    let body = checkpoint.dump();
+    let key = sha256_hex(body.as_bytes());
+    let (status, _) = http_json_request(
+        "POST",
+        url,
+        &[("X-WORM-Idempotency-Key", &key)],
+        Some(&body),
+    )
+    .map_err(|e| format!("audit WORM anchor unavailable: {e}"))?;
+    if !(200..300).contains(&status.parse::<u16>().unwrap_or(0)) {
+        return Err(format!("audit WORM anchor unavailable: HTTP {status}"));
+    }
+    Ok(())
 }
 
 /// Fetch the OIDC JWKS from a pinned file or the issuer's discovery document.
@@ -3485,18 +3532,16 @@ impl Server {
         };
         write_checkpoint_file(&self.config.state_dir, &cp)
             .map_err(|e| ApiError::new(500, "AUDIT_ROTATION_FAILED", e))?;
-        if let Some(anchor) = &self.config.audit_anchor {
-            let new_vk = self.audit_key.lock().unwrap().verifying_key();
-            let keys = load_audit_keyring(&self.config.state_dir, &new_vk)
-                .map_err(|e| ApiError::new(500, "AUDIT_ROTATION_FAILED", e))?;
-            let anchor_last = verify_audit_anchor(anchor, &keys, &st.audit)
-                .map_err(|e| ApiError::new(503, "AUDIT_ANCHOR_UNAVAILABLE", e))?;
-            if anchor_last.as_ref().map(|(s, h)| (*s, h.as_str()))
-                != Some((head_seq, head_hash.as_str()))
-            {
-                append_audit_anchor(anchor, &cp)
+        if self.config.audit_anchor.is_some() || self.config.audit_worm_url.is_some() {
+            if let Some(anchor) = &self.config.audit_anchor {
+                let new_vk = self.audit_key.lock().unwrap().verifying_key();
+                let keys = load_audit_keyring(&self.config.state_dir, &new_vk)
+                    .map_err(|e| ApiError::new(500, "AUDIT_ROTATION_FAILED", e))?;
+                let _ = verify_audit_anchor(anchor, &keys, &st.audit)
                     .map_err(|e| ApiError::new(503, "AUDIT_ANCHOR_UNAVAILABLE", e))?;
             }
+            append_anchor_for_config(&self.config, &cp)
+                .map_err(|e| ApiError::new(503, "AUDIT_ANCHOR_UNAVAILABLE", e))?;
         }
         self.append_audit(
             &mut st,
