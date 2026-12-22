@@ -49,6 +49,7 @@ pub struct ServerConfig {
     pub audit_anchor: Option<PathBuf>,
     pub audit_worm_url: Option<String>,
     pub audit_checkpoint_interval: u64,
+    pub event_retention: usize,
     pub oidc_issuer: Option<String>,
     pub oidc_audience: Option<String>,
     pub oidc_jwks: Option<PathBuf>,
@@ -67,6 +68,7 @@ impl ServerConfig {
             audit_anchor: None,
             audit_worm_url: None,
             audit_checkpoint_interval: 32,
+            event_retention: 100_000,
             oidc_issuer: None,
             oidc_audience: None,
             oidc_jwks: None,
@@ -1296,6 +1298,29 @@ impl Server {
             payload,
         };
         st.events.push(rec.clone());
+        if self.config.event_retention > 0 && st.events.len() > self.config.event_retention
+        {
+            let excess = st.events.len() - self.config.event_retention;
+            let archived: Vec<EventRec> = st.events[..excess].to_vec();
+            let path = self.config.state_dir.join("events-archive.jsonl");
+            let mut opts = OpenOptions::new();
+            opts.create(true).append(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut f = opts
+                .open(&path)
+                .map_err(|e| format!("event archive unavailable: {e}"))?;
+            for ev in &archived {
+                f.write_all((ev.to_json().dump() + "\n").as_bytes())
+                    .map_err(|e| format!("event archive unavailable: {e}"))?;
+            }
+            f.sync_data()
+                .map_err(|e| format!("event archive unavailable: {e}"))?;
+            st.events.drain(..excess);
+        }
         self.persist(st)?;
         Ok(rec)
     }
@@ -3354,21 +3379,30 @@ impl Server {
             .and_then(|v| v.parse().ok())
             .unwrap_or(100)
             .clamp(1, 1000);
-        let matching: Vec<_> = st.events.iter().filter(|e| e.seq > start).collect();
+        let mut matching: Vec<EventRec> = Vec::new();
+        let first_retained = st.events.first().map(|e| e.seq).unwrap_or(u64::MAX);
+        let archive_path = self.config.state_dir.join("events-archive.jsonl");
+        if start + 1 < first_retained && archive_path.exists() {
+            let raw = fs::read_to_string(&archive_path)
+                .map_err(|e| ApiError::new(500, "ARCHIVE_UNAVAILABLE", e.to_string()))?;
+            for line in raw.lines() {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let v = json::parse(line)
+                    .map_err(|e| ApiError::new(500, "ARCHIVE_UNAVAILABLE", e.to_string()))?;
+                let ev = EventRec::from_json(&v);
+                if ev.seq > start && ev.seq < first_retained {
+                    matching.push(ev);
+                }
+            }
+        }
+        matching.extend(st.events.iter().filter(|e| e.seq > start).cloned());
+        matching.sort_by_key(|e| e.seq);
         let has_more = matching.len() > limit;
-        let items: Vec<Json> = matching
-            .into_iter()
-            .take(limit)
-            .map(|e| e.to_json())
-            .collect();
+        let items: Vec<Json> = matching.iter().take(limit).map(|e| e.to_json()).collect();
         let next_cursor = if has_more {
-            let last_seq = st
-                .events
-                .iter()
-                .filter(|e| e.seq > start)
-                .nth(limit - 1)
-                .map(|e| e.seq)
-                .unwrap_or(start);
+            let last_seq = matching.get(limit - 1).map(|e| e.seq).unwrap_or(start);
             Json::s(&last_seq.to_string())
         } else {
             Json::Null

@@ -13,3 +13,6 @@ Lo Server keeps its mutable control-plane state in one SQLite database (`state.d
 ## Lore operation boundary
 
 Lore mutations must remain outside the control-state transaction. A future Lore data-plane operation is recorded in the control state as an intent with an idempotency key, expected control revision, operation id, target repository/branch, and requested action; the Lore adapter performs the operation and records an observed result; recovery reconciles an `OUTCOME_UNKNOWN` intent by probing Lore state before retrying. The control store now backs publish idempotency (`operation_id` + request hash) and startup reconciliation of `RUNNING` operations to `OUTCOME_UNKNOWN`; `GET /v1/operations/{id}` exposes the journal entry. The Lore data plane itself is still not wired to the real C API, so this document fixes the boundary and does not claim Lore mutation journaling is implemented.
+
+
+Event retention is configurable with `--event-retention` (default 100000 in-memory events). Older events are appended to `events-archive.jsonl` and paginated by `GET /v1/events` across the archive and retained in-memory tail.

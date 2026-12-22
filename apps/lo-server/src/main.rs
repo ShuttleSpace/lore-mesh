@@ -440,6 +440,7 @@ fn serve(args: &[String]) {
     let mut tls_key = None;
     let mut audit_anchor: Option<PathBuf> = None;
     let mut audit_worm_url: Option<String> = None;
+    let mut event_retention: usize = 100_000;
     let mut oidc_issuer = None;
     let mut oidc_audience = None;
     let mut oidc_jwks = None;
@@ -483,6 +484,13 @@ fn serve(args: &[String]) {
                 i += 1;
                 audit_worm_url = Some(args.get(i).cloned().unwrap_or_else(|| usage()));
             }
+            "--event-retention" => {
+                i += 1;
+                event_retention = args
+                    .get(i)
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or_else(|| usage());
+            }
             "--oidc-issuer" => {
                 i += 1;
                 oidc_issuer = Some(args.get(i).cloned().unwrap_or_else(|| usage()));
@@ -512,6 +520,7 @@ fn serve(args: &[String]) {
     cfg.tls_key = tls_key;
     cfg.audit_anchor = audit_anchor;
     cfg.audit_worm_url = audit_worm_url;
+    cfg.event_retention = event_retention;
     cfg.oidc_issuer = oidc_issuer;
     cfg.oidc_audience = oidc_audience;
     cfg.oidc_jwks = oidc_jwks;

@@ -1953,3 +1953,75 @@ fn audit_http_worm_anchor_failure_blocks_critical_write() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn event_retention_archives_old_events_and_paginates_across_archive() {
+    let dir = tmpdir("retention");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.event_retention = 2;
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv);
+    thread::spawn(move || s.serve(listener));
+    let admin = srv.admin_token().to_string();
+    for name in ["r1", "r2", "r3"] {
+        let (st, out) = call(
+            addr,
+            "POST",
+            "/v1/orgs",
+            Some(&admin),
+            &Json::obj(vec![("name", Json::s(name))]),
+        );
+        assert_eq!(st, 201, "{}", out.dump());
+    }
+    let archive = dir.join("events-archive.jsonl");
+    assert!(archive.exists());
+    let archived = std::fs::read_to_string(&archive).unwrap();
+    assert_eq!(archived.lines().filter(|l| !l.trim().is_empty()).count(), 1);
+
+    let (st, all) = call(
+        addr,
+        "GET",
+        "/v1/events?since=0&limit=100",
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", all.dump());
+    let seqs: Vec<u64> = all
+        .get_arr("items")
+        .unwrap()
+        .iter()
+        .map(|v| v.get_i64("seq").unwrap() as u64)
+        .collect();
+    assert_eq!(seqs, vec![1, 2, 3]);
+
+    let (st, page) = call(
+        addr,
+        "GET",
+        "/v1/events?since=1&limit=1",
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", page.dump());
+    assert_eq!(page.get_bool("has_more"), Some(true));
+    assert_eq!(page.get_str("next_cursor"), Some("2"));
+    assert_eq!(
+        page.get_arr("items").unwrap()[0].get_i64("seq"),
+        Some(2)
+    );
+    let (st, page2) = call(
+        addr,
+        "GET",
+        "/v1/events?cursor=2&limit=10",
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", page2.dump());
+    assert_eq!(page2.get_bool("has_more"), Some(false));
+    assert_eq!(
+        page2.get_arr("items").unwrap()[0].get_i64("seq"),
+        Some(3)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
