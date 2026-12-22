@@ -5,7 +5,7 @@ use rustls::{ServerConfig as TlsServerConfig, ServerConnection, StreamOwned};
 use lo_domain::{
     Branch, BranchId, BranchState, RepoId, Repository, RevisionId, TaskState,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener};
@@ -425,10 +425,6 @@ impl WebState {
                         .map(|(k, v)| (k.clone(), s(v)))
                         .collect(),
                 ),
-            ),
-            (
-                "sessions",
-                Json::Arr(self.sessions.values().map(|x| x.to_json()).collect()),
             ),
             (
                 "refresh_tokens",
@@ -1031,6 +1027,7 @@ pub struct Server {
     active_connections: Arc<AtomicUsize>,
     audit_log_records: Arc<AtomicUsize>,
     event_log_records: Arc<AtomicUsize>,
+    dirty_sessions: Mutex<BTreeSet<String>>,
 }
 
 struct ConnectionGuard {
@@ -1179,6 +1176,14 @@ impl Server {
         write_events_file_atomic(&events_active, "event log", &st.events)?;
         let event_log_records = st.events.len();
         st.next_event_seq = full_events.last().map(|e| e.seq + 1).unwrap_or(1);
+        // Transfer sessions live in their own snapshot file so control-state
+        // persistence does not rewrite frame/ack state on unrelated requests.
+        let sessions_path = config.state_dir.join(SESSIONS_FILE);
+        if sessions_path.exists() {
+            st.sessions = parse_sessions_file(&sessions_path)?;
+        } else if !st.sessions.is_empty() {
+            write_sessions_file(&config.state_dir, &st.sessions)?;
+        }
         // Load and verify the full audit chain (independent append-only ledger)
         // before validating checkpoints, then bound the in-memory tail.
         let full_audit = load_full_audit(&config.state_dir)?;
@@ -1266,6 +1271,7 @@ impl Server {
             tls_config,
             active_connections: Arc::new(AtomicUsize::new(0)),
             audit_log_records: Arc::new(AtomicUsize::new(audit_log_records)),
+            dirty_sessions: Mutex::new(BTreeSet::new()),
             event_log_records: Arc::new(AtomicUsize::new(event_log_records)),
         })
     }
@@ -1390,6 +1396,21 @@ impl Server {
             .map_err(|e| format!("persist control state: {e}"))?;
         self.state_revision.store(next, Ordering::SeqCst);
         drop(store);
+        let dirty: Vec<String> = self
+            .dirty_sessions
+            .lock()
+            .map_err(|_| "session dirty lock poisoned".to_string())?
+            .iter()
+            .cloned()
+            .collect();
+        if !dirty.is_empty() {
+            write_sessions_file(&self.config.state_dir, &st.sessions)?;
+            if let Ok(mut d) = self.dirty_sessions.lock() {
+                for id in dirty {
+                    d.remove(&id);
+                }
+            }
+        }
         private_file(&self.config.state_dir.join(CONTROL_DB_FILE))?;
         for side in ["state.db-wal", "state.db-shm"] {
             let p = self.config.state_dir.join(side);
@@ -1509,6 +1530,48 @@ impl Server {
         self.persist(st)?;
         Ok(rec)
     }
+}
+
+const SESSIONS_FILE: &str = "sessions.json";
+fn parse_sessions_file(path: &Path) -> Result<BTreeMap<String, TransferSession>, String> {
+    if !path.exists() {
+        return Ok(BTreeMap::new());
+    }
+    let raw = fs::read_to_string(path).map_err(|e| format!("read {SESSIONS_FILE}: {e}"))?;
+    let v = json::parse(&raw).map_err(|e| format!("parse {SESSIONS_FILE}: {e}"))?;
+    let mut out = BTreeMap::new();
+    let arr = v
+        .as_arr()
+        .ok_or_else(|| format!("{SESSIONS_FILE} must be an array"))?;
+    for item in arr {
+        let sess = TransferSession::from_json(item);
+        out.insert(sess.session_id.clone(), sess);
+    }
+    Ok(out)
+}
+fn write_sessions_file(
+    state_dir: &Path,
+    sessions: &BTreeMap<String, TransferSession>,
+) -> Result<(), String> {
+    let path = state_dir.join(SESSIONS_FILE);
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    let mut opts = OpenOptions::new();
+    opts.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(&tmp).map_err(|e| format!("write {SESSIONS_FILE}: {e}"))?;
+    private_file(&tmp)?;
+    let arr = Json::Arr(sessions.values().map(|x| x.to_json()).collect());
+    f.write_all(arr.dump().as_bytes())
+        .map_err(|e| format!("write {SESSIONS_FILE}: {e}"))?;
+    f.sync_all().map_err(|e| format!("sync {SESSIONS_FILE}: {e}"))?;
+    drop(f);
+    fs::rename(&tmp, &path).map_err(|e| format!("commit {SESSIONS_FILE}: {e}"))?;
+    sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
+    Ok(())
 }
 
 const EVENTS_ACTIVE_FILE: &str = "events.jsonl";
@@ -3348,6 +3411,7 @@ impl Server {
         )
         .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
         st.sessions.insert(sid.clone(), session.clone());
+        if let Ok(mut d) = self.dirty_sessions.lock() { d.insert(sid.clone()); }
         self.add_event(
             &mut st,
             "transfer.session.created",
@@ -3553,6 +3617,7 @@ impl Server {
         sess.objects_verified
             .insert(object_id.clone(), actual_hash.clone());
         sess.state = "HASH_VERIFIED".into();
+        if let Ok(mut d) = self.dirty_sessions.lock() { d.insert(id.to_string()); }
         let out = Json::obj(vec![
             ("accepted", Json::Bool(true)),
             ("duplicate", Json::Bool(false)),
@@ -3617,6 +3682,7 @@ impl Server {
         if let Some(s) = st.sessions.get_mut(id) {
             s.state = "REGISTERED".into();
         }
+        if let Ok(mut d) = self.dirty_sessions.lock() { d.insert(id.to_string()); }
         let updated = st.sessions.get(id).unwrap().clone();
         self.add_event(
             &mut st,

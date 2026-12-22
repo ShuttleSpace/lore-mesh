@@ -649,6 +649,11 @@ fn transfer_capability_window_dedupe_hash_limits_and_confirmation() {
     assert_eq!(st, 201, "{}", sess.dump());
     let sid = sess.get_str("session_id").unwrap().to_string();
     assert_eq!(sess.get_str("state"), Some("QUEUED"));
+    let sessions_file = t.dir.join("sessions.json");
+    assert!(std::fs::read_to_string(&sessions_file).unwrap().contains(&sid));
+    let store = lo_state_store::Store::open(&t.dir.join("state.db")).unwrap();
+    let (_, raw_state) = store.load_control_state().unwrap().unwrap();
+    assert!(!raw_state.contains("\"sessions\""));
     let send = |fid: &str, seq: i64, obj: &str, data: &[u8], hash: &str| -> (u16, Json) {
         let (st, _, out) = raw(
             t.addr,
