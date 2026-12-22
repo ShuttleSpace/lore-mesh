@@ -8,7 +8,7 @@ use lo_domain::{
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -857,6 +857,9 @@ impl Server {
         if !migration.integrity_ok {
             return Err("control db integrity check failed".into());
         }
+        store
+            .reconcile_interrupted_operations()
+            .map_err(|e| format!("reconcile interrupted operations: {e}"))?;
         private_file(&db_path)?;
         for side in ["state.db-wal", "state.db-shm"] {
             let p = config.state_dir.join(side);
@@ -1463,6 +1466,7 @@ impl Server {
                                 ("/v1/orgs/{org_id}/recovery", op(&["post"])),
                                 ("/v1/tasks", op(&["post"])),
                                 ("/v1/tasks/{task_id}", op(&["get"])),
+                                ("/v1/operations/{operation_id}", op(&["get"])),
                             ]),
                         ),
                     ]),
@@ -1581,6 +1585,7 @@ impl Server {
             }
             ("POST", ["v1", "tasks"]) => self.create_task(req),
             ("GET", ["v1", "tasks", id]) if segs.len() == 3 => self.get_task(req, id),
+            ("GET", ["v1", "operations", id]) if segs.len() == 3 => self.get_operation(req, id),
             _ => Err(ApiError::new(
                 404,
                 "NOT_FOUND",
@@ -2192,6 +2197,57 @@ impl Server {
         let key = ref_key(id, &branch);
         let policy = st.policies.get(&key).cloned();
         let current = st.refs.get(&key).cloned().unwrap_or_default();
+        let pre_op = body
+            .get_str("operation_id")
+            .or_else(|| req.headers.get("x-operation-id").map(|x| x.as_str()))
+            .filter(|v| !v.is_empty())
+            .map(str::to_string);
+        if let Some(op_id) = &pre_op {
+            let exists = self
+                .store
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .operation_status(op_id)
+                .map_err(|e| ApiError::new(500, "STORE_FAILED", e.to_string()))?
+                .is_some();
+            if exists {
+                let req_hash = sha256_hex(format!("{id}:{}", body.dump()).as_bytes());
+                let outcome = self
+                    .store
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .begin_operation(op_id, &req_hash)
+                    .map_err(|e| ApiError::new(500, "STORE_FAILED", e.to_string()))?;
+                match outcome {
+                    lo_state_store::BeginOutcome::Existing { status, result_json } => {
+                        if status == "COMPLETED" {
+                            let saved = result_json
+                                .and_then(|raw| json::parse(&raw).ok())
+                                .unwrap_or(Json::Null);
+                            return Ok(HttpResponse::json(200, saved));
+                        }
+                        if status == "OUTCOME_UNKNOWN"
+                            && current == new_head
+                        {
+                        } else {
+                            return Err(ApiError::new(
+                                409,
+                                if status == "RUNNING" { "OPERATION_IN_PROGRESS" } else { "OUTCOME_UNKNOWN" },
+                                format!("operation {op_id} is {status}"),
+                            ));
+                        }
+                    }
+                    lo_state_store::BeginOutcome::Conflict => {
+                        return Err(ApiError::new(
+                            409,
+                            "IDEMPOTENCY_CONFLICT",
+                            "operation_id was reused with a different request",
+                        ));
+                    }
+                    lo_state_store::BeginOutcome::Started => {}
+                }
+            }
+        }
         let expected_present = body.get("expected_head").is_some();
         if !expected_present {
             return Err(ApiError::new(
@@ -2317,11 +2373,52 @@ impl Server {
                 "approvals provided but no branch policy exists",
             ));
         }
-        let trace = body
+        let explicit_op = body
             .get_str("operation_id")
             .or_else(|| req.headers.get("x-operation-id").map(|x| x.as_str()))
-            .unwrap_or(&new_head)
-            .to_string();
+            .filter(|v| !v.is_empty())
+            .map(str::to_string);
+        if let Some(op_id) = &explicit_op {
+            let req_hash = sha256_hex(format!("{id}:{}", body.dump()).as_bytes());
+            let outcome = self
+                .store
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .begin_operation(op_id, &req_hash)
+                .map_err(|e| ApiError::new(500, "STORE_FAILED", e.to_string()))?;
+            match outcome {
+                lo_state_store::BeginOutcome::Existing { status, result_json } => {
+                    if status == "COMPLETED" {
+                        let saved = result_json
+                            .and_then(|raw| json::parse(&raw).ok())
+                            .unwrap_or(Json::Null);
+                        return Ok(HttpResponse::json(200, saved));
+                    }
+                    if status == "OUTCOME_UNKNOWN"
+                        && st.refs.get(&key).map(String::as_str) == Some(new_head.as_str())
+                    {
+                        // Reconcile-by-probe: the ref already reflects the publish.
+                    } else {
+                        return Err(ApiError::new(
+                            409,
+                            if status == "RUNNING" { "OPERATION_IN_PROGRESS" } else { "OUTCOME_UNKNOWN" },
+                            format!("operation {op_id} is {status}"),
+                        ));
+                    }
+                }
+                lo_state_store::BeginOutcome::Conflict => {
+                    return Err(ApiError::new(
+                        409,
+                        "IDEMPOTENCY_CONFLICT",
+                        "operation_id was reused with a different request",
+                    ));
+                }
+                lo_state_store::BeginOutcome::Started => {}
+            }
+        }
+        let trace = explicit_op
+            .clone()
+            .unwrap_or_else(|| new_head.clone());
         self.append_audit(
             &mut st,
             &who.subject,
@@ -2357,21 +2454,26 @@ impl Server {
             ]),
         )
         .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
-        Ok(HttpResponse::json(
-            200,
-            Json::obj(vec![
-                ("repo_id", s(id)),
-                ("branch", s(&branch)),
-                ("head", s(&new_head)),
-                ("previous_head", s(&current)),
-                (
-                    "policy_version",
-                    policy_version
-                        .map(|v| Json::Num(v as i64))
-                        .unwrap_or(Json::Null),
-                ),
-            ]),
-        ))
+        let result = Json::obj(vec![
+            ("repo_id", s(id)),
+            ("branch", s(&branch)),
+            ("head", s(&new_head)),
+            ("previous_head", s(&current)),
+            (
+                "policy_version",
+                policy_version
+                    .map(|v| Json::Num(v as i64))
+                    .unwrap_or(Json::Null),
+            ),
+        ]);
+        if let Some(op_id) = &explicit_op {
+            self.store
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .complete_operation(op_id, &result.dump())
+                .map_err(|e| ApiError::new(500, "STORE_FAILED", e.to_string()))?;
+        }
+        Ok(HttpResponse::json(200, result))
     }
 
     fn create_capability(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
@@ -3502,6 +3604,27 @@ impl Server {
                     "correlation_id",
                     s(record.correlation_id.as_deref().unwrap_or("")),
                 ),
+            ]),
+        ))
+    }
+
+    fn get_operation(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        {
+            let st = self.state.lock().unwrap();
+            let who = authenticate(&st, req)?;
+            Self::require_admin(&who)?;
+        }
+        let store = self.store.lock().unwrap_or_else(|e| e.into_inner());
+        let (status, result_json) = store
+            .operation_status(id)
+            .map_err(|e| ApiError::new(500, "STORE_FAILED", e.to_string()))?
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "operation not found"))?;
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![
+                ("operation_id", s(id)),
+                ("status", s(&status)),
+                ("result", result_json.and_then(|raw| json::parse(&raw).ok()).unwrap_or(Json::Null)),
             ]),
         ))
     }

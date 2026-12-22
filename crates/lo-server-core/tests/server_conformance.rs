@@ -1499,3 +1499,115 @@ fn events_and_audit_pagination_are_stable_and_bounded() {
     let seq2 = a2.get("items").unwrap().as_arr().unwrap()[0].get_i64("seq").unwrap();
     assert_eq!(seq2, seq1 + 1);
 }
+
+#[test]
+fn publish_idempotency_and_operation_journal_reconcile() {
+    let t = start("operations");
+    let repo = create_repo(&t, &t.admin.clone(), "idem-repo");
+    let body = Json::obj(vec![
+        ("branch", Json::s("main")),
+        ("expected_head", Json::s("")),
+        ("new_head", Json::s("rev-idem-1")),
+        ("operation_id", Json::s("op-publish-1")),
+    ]);
+    let path = format!("/v1/repositories/{repo}/publish");
+    let (st, first) = call(t.addr, "POST", &path, Some(&t.admin), &body);
+    assert_eq!(st, 200, "{}", first.dump());
+    assert_eq!(first.get_str("head"), Some("rev-idem-1"));
+    let (st, replay) = call(t.addr, "POST", &path, Some(&t.admin), &body);
+    assert_eq!(st, 200, "{}", replay.dump());
+    assert_eq!(replay.dump(), first.dump());
+    let conflict_body = Json::obj(vec![
+        ("branch", Json::s("main")),
+        ("expected_head", Json::s("")),
+        ("new_head", Json::s("rev-idem-2")),
+        ("operation_id", Json::s("op-publish-1")),
+    ]);
+    let (st, conflict) = call(t.addr, "POST", &path, Some(&t.admin), &conflict_body);
+    assert_eq!(st, 409, "{}", conflict.dump());
+    assert_eq!(
+        conflict.get_obj("error").unwrap().get_str("code"),
+        Some("IDEMPOTENCY_CONFLICT")
+    );
+    let (st, op) = call(
+        t.addr,
+        "GET",
+        "/v1/operations/op-publish-1",
+        Some(&t.admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", op.dump());
+    assert_eq!(op.get_str("status"), Some("COMPLETED"));
+    assert_eq!(op.get_obj("result").unwrap().get_str("head"), Some("rev-idem-1"));
+
+    // A RUNNING operation left by a crash is reconciled to OUTCOME_UNKNOWN on restart.
+    let dir = tmpdir("opreconcile");
+    {
+        let mut store = lo_state_store::Store::open(dir.join("state.db")).unwrap();
+        store.migrate().unwrap();
+        store.begin_operation("op-crash", "hash").unwrap();
+    }
+    let srv = Server::new(ServerConfig::loopback("127.0.0.1:0", dir.clone())).unwrap();
+    let _ = srv;
+    let store = lo_state_store::Store::open(dir.join("state.db")).unwrap();
+    let (status, _) = store.operation_status("op-crash").unwrap().unwrap();
+    assert_eq!(status, "OUTCOME_UNKNOWN");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn concurrent_clients_and_connection_limit_are_bounded() {
+    let t = start("load");
+    let admin = t.admin.clone();
+    let addr = t.addr;
+    let mut workers = Vec::new();
+    for i in 0..12 {
+        let admin = admin.clone();
+        workers.push(thread::spawn(move || {
+            for j in 0..4 {
+                let (st, _) = call(
+                    addr,
+                    "POST",
+                    "/v1/identities",
+                    Some(&admin),
+                    &Json::obj(vec![
+                        ("issuer", Json::s("https://load.example")),
+                        ("subject", Json::s(&format!("load-{i}-{j}"))),
+                        ("scopes", Json::Arr(vec![Json::s("events:read")])),
+                    ]),
+                );
+                assert_eq!(st, 201);
+                let (st, _) = call(addr, "GET", "/health", None, &Json::Null);
+                assert_eq!(st, 200);
+            }
+        }));
+    }
+    for w in workers {
+        w.join().unwrap();
+    }
+    let (st, ver) = call(addr, "GET", "/v1/audit/verify", Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    assert_eq!(ver.get_bool("valid"), Some(true));
+
+    // One idle connection consumes the only slot; the next connection is rejected.
+    let dir = tmpdir("connlimit");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.max_connections = 1;
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let caddr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv);
+    thread::spawn(move || s.serve(listener));
+    let _idle = TcpStream::connect(caddr).unwrap();
+    thread::sleep(Duration::from_millis(150));
+    let mut second = TcpStream::connect(caddr).unwrap();
+    second.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    second
+        .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut output = Vec::new();
+    let _ = second.read_to_end(&mut output);
+    let text = String::from_utf8_lossy(&output);
+    assert!(text.contains("503") || text.contains("MAX_CONNECTIONS"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

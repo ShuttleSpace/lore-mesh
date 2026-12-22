@@ -652,8 +652,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /v1/operations/{operation_id}:
+    get:
+      operationId: getOperation
+      parameters:
+        - name: operation_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Durable operation status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Operation"
+        "404":
+          description: Operation not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   schemas:
+    Operation:
+      type: object
+      required: [operation_id, status, result]
+      properties:
+        operation_id:
+          type: string
+        status:
+          type: string
+          enum: [RUNNING, COMPLETED, FAILED, OUTCOME_UNKNOWN]
+        result:
+          type: object
+          nullable: true
     Health:
       type: object
       required: [status, contract_version]
