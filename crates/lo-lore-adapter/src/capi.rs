@@ -49,7 +49,7 @@ struct LoreGlobalArgs {
     identity_token: LoreString,
     access_token: LoreString,
     stats: u32,
-    cancel_token: u64,
+    cancel_token: u32,
     event_interval_ms: u64,
     auth_mode: u32,
     trust_remote: u8,
@@ -65,6 +65,14 @@ struct LoreRepositoryCreateArgs {
     vfs: u32,
     use_shared_store: u32,
     shared_store_path: LoreString,
+}
+
+#[repr(C)]
+struct LoreBranchCreateArgs {
+    branch: LoreString,
+    category: LoreString,
+    id: LoreString,
+    scope: LoreString,
 }
 
 #[repr(C)]
@@ -110,11 +118,17 @@ type RepositoryCreateFn = unsafe extern "C" fn(
     *const LoreRepositoryCreateArgs,
     LoreEventCallbackConfig,
 ) -> i32;
+type BranchCreateFn = unsafe extern "C" fn(
+    *const LoreGlobalArgs,
+    *const LoreBranchCreateArgs,
+    LoreEventCallbackConfig,
+) -> i32;
 type ShutdownFn = unsafe extern "C" fn() -> i32;
 
 pub struct CapiLore {
     lib: libloading::Library,
     create_repository: RepositoryCreateFn,
+    branch_create: BranchCreateFn,
     shutdown: ShutdownFn,
 }
 
@@ -152,11 +166,15 @@ impl CapiLore {
             *lib.get::<RepositoryCreateFn>(b"lore_repository_create\0")
                 .map_err(|e| CapiError(format!("symbol lore_repository_create: {e}")))?
         };
+        let branch_create = unsafe {
+            *lib.get::<BranchCreateFn>(b"lore_branch_create\0")
+                .map_err(|e| CapiError(format!("symbol lore_branch_create: {e}")))?
+        };
         let shutdown = unsafe {
             *lib.get::<ShutdownFn>(b"lore_shutdown\0")
                 .map_err(|e| CapiError(format!("symbol lore_shutdown: {e}")))?
         };
-        Ok(Self { lib, create_repository, shutdown })
+        Ok(Self { lib, create_repository, branch_create, shutdown })
     }
 
     /// Create an offline repository at `repository_path` using the public API.
@@ -174,6 +192,7 @@ impl CapiLore {
             g.local = 1;
             g
         };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
         let args = LoreRepositoryCreateArgs {
             repository_url: name,
             description: LoreString { ptr: ptr::null(), len: 0 },
@@ -182,24 +201,52 @@ impl CapiLore {
             use_shared_store: 0,
             shared_store_path: LoreString { ptr: ptr::null(), len: 0 },
         };
-        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
-        let callback = LoreEventCallbackConfig {
-            user_context: &state as *const CallbackState as u64,
-            func: Some(on_event),
-        };
-        let rc = unsafe { (self.create_repository)(&globals, &args, callback) };
-        if rc != 0 {
-            return Err(CapiError(format!("lore_repository_create returned {rc}")));
-        }
-        let status = state.status.load(Ordering::SeqCst);
-        if status != 0 {
-            return Err(CapiError(format!("lore_repository_create status {status}")));
-        }
-        if !state.ended.load(Ordering::SeqCst) {
-            return Err(CapiError("lore_repository_create callback did not deliver END".into()));
-        }
-        Ok(())
+        let rc = unsafe { (self.create_repository)(&globals, &args, callback_config(&state)) };
+        check_call("lore_repository_create", rc, &state)
     }
+
+    /// Create a branch in an existing repository through the public C API.
+    pub fn branch_create(&self, repository_path: &Path, branch: &str) -> Result<(), CapiError> {
+        let path = repository_path
+            .to_str()
+            .ok_or_else(|| CapiError("repository path is not UTF-8".into()))?;
+        let globals = unsafe {
+            let mut g: LoreGlobalArgs = std::mem::zeroed();
+            g.repository_path = LoreString::from_bytes(path);
+            g.offline = 1;
+            g.local = 1;
+            g
+        };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let args = LoreBranchCreateArgs {
+            branch: LoreString::from_bytes(branch),
+            category: LoreString { ptr: ptr::null(), len: 0 },
+            id: LoreString { ptr: ptr::null(), len: 0 },
+            scope: LoreString { ptr: ptr::null(), len: 0 },
+        };
+        let rc = unsafe { (self.branch_create)(&globals, &args, callback_config(&state)) };
+        check_call("lore_branch_create", rc, &state)
+    }
+}
+
+fn callback_config(state: &CallbackState) -> LoreEventCallbackConfig {
+    // CallbackState lives on the caller's stack; synchronous calls deliver all
+    // events before returning.
+    LoreEventCallbackConfig { user_context: state as *const CallbackState as u64, func: Some(on_event) }
+}
+
+fn check_call(name: &str, rc: i32, state: &CallbackState) -> Result<(), CapiError> {
+    if rc != 0 {
+        return Err(CapiError(format!("{name} returned {rc}")));
+    }
+    let status = state.status.load(Ordering::SeqCst);
+    if status != 0 {
+        return Err(CapiError(format!("{name} status {status}")));
+    }
+    if !state.ended.load(Ordering::SeqCst) {
+        return Err(CapiError(format!("{name} callback did not deliver END")));
+    }
+    Ok(())
 }
 
 impl Drop for CapiLore {
@@ -235,6 +282,27 @@ mod tests {
         assert!(out.status.success(), "status stderr: {}", String::from_utf8_lossy(&out.stderr));
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(text.contains("branch") || text.contains("revision"), "status output: {text}");
+        std::fs::write(dir.join("seed.txt"), "hello\n").unwrap();
+        for args in [
+            vec!["stage", "seed.txt"],
+            vec!["commit", "initial commit"],
+        ] {
+            let out = std::process::Command::new("/tmp/lore-target/release/lore")
+                .args(&args)
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "lore {:?} stderr: {}", args, String::from_utf8_lossy(&out.stderr));
+        }
+        lore.branch_create(&dir, "feature-capi").unwrap();
+        let branches = std::process::Command::new("/tmp/lore-target/release/lore")
+            .args(["branch", "list", "--json"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(branches.status.success(), "branch list stderr: {}", String::from_utf8_lossy(&branches.stderr));
+        let listed = String::from_utf8_lossy(&branches.stdout);
+        assert!(listed.contains("feature-capi"), "branch list output: {listed}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
