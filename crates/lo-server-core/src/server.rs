@@ -1,6 +1,7 @@
 use crate::json::{self, Json};
 use crate::model::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use rustls::{ServerConfig as TlsServerConfig, ServerConnection, StreamOwned};
 use lo_domain::{
     Branch, BranchId, BranchState, RepoId, Repository, RevisionId, TaskState,
 };
@@ -94,7 +95,6 @@ impl ServerConfig {
         if let (Some(cert), Some(key)) = (&self.tls_cert, &self.tls_key) {
             validate_pem_file(cert, "CERTIFICATE")?;
             validate_pem_file(key, "PRIVATE KEY")?;
-            return Err("direct TLS termination is not compiled in; terminate TLS at a reverse proxy and pass --trusted-proxy".into());
         }
         for p in &self.trusted_proxies {
             if p.parse::<IpAddr>().is_err() && !p.contains('/') {
@@ -112,6 +112,28 @@ impl ServerConfig {
         Ok(())
     }
 }
+fn load_tls_config(cert_path: &Path, key_path: &Path) -> Result<TlsServerConfig, String> {
+    let cert_file = &mut std::io::BufReader::new(
+        std::fs::File::open(cert_path).map_err(|e| format!("open TLS cert: {e}"))?,
+    );
+    let certs: Vec<_> = rustls_pemfile::certs(cert_file)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("parse TLS cert: {e}"))?;
+    if certs.is_empty() {
+        return Err("TLS certificate file contains no certificates".into());
+    }
+    let key_file = &mut std::io::BufReader::new(
+        std::fs::File::open(key_path).map_err(|e| format!("open TLS key: {e}"))?,
+    );
+    let key = rustls_pemfile::private_key(key_file)
+        .map_err(|e| format!("parse TLS key: {e}"))?
+        .ok_or_else(|| "TLS key file contains no private key".to_string())?;
+    TlsServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .map_err(|e| format!("build TLS config: {e}"))
+}
+
 fn validate_pem_file(path: &Path, marker: &str) -> Result<(), String> {
     let data =
         fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -804,6 +826,7 @@ pub struct Server {
     state_revision: Arc<AtomicU64>,
     admin_token: String,
     audit_key: Mutex<SigningKey>,
+    tls_config: Option<Arc<rustls::ServerConfig>>,
     active_connections: Arc<AtomicUsize>,
 }
 
@@ -976,6 +999,12 @@ impl Server {
         } else {
             initial_revision
         };
+        let tls_config = match (&config.tls_cert, &config.tls_key) {
+            (Some(cert_path), Some(key_path)) => {
+                Some(Arc::new(load_tls_config(cert_path, key_path)?))
+            }
+            _ => None,
+        };
         Ok(Self {
             config,
             state: Arc::new(Mutex::new(st)),
@@ -983,6 +1012,7 @@ impl Server {
             state_revision: Arc::new(AtomicU64::new(state_revision)),
             admin_token,
             audit_key: Mutex::new(audit_key),
+            tls_config,
             active_connections: Arc::new(AtomicUsize::new(0)),
         })
     }
@@ -2802,15 +2832,44 @@ impl Server {
             .get("since")
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
-        let items: Vec<Json> = st
-            .events
-            .iter()
-            .filter(|e| e.seq > since)
+        let cursor: u64 = req
+            .query
+            .get("cursor")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        let start = since.max(cursor);
+        let limit: usize = req
+            .query
+            .get("limit")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(100)
+            .clamp(1, 1000);
+        let matching: Vec<_> = st.events.iter().filter(|e| e.seq > start).collect();
+        let has_more = matching.len() > limit;
+        let items: Vec<Json> = matching
+            .into_iter()
+            .take(limit)
             .map(|e| e.to_json())
             .collect();
+        let next_cursor = if has_more {
+            let last_seq = st
+                .events
+                .iter()
+                .filter(|e| e.seq > start)
+                .nth(limit - 1)
+                .map(|e| e.seq)
+                .unwrap_or(start);
+            Json::s(&last_seq.to_string())
+        } else {
+            Json::Null
+        };
         Ok(HttpResponse::json(
             200,
-            Json::obj(vec![("items", Json::Arr(items))]),
+            Json::obj(vec![
+                ("items", Json::Arr(items)),
+                ("has_more", Json::Bool(has_more)),
+                ("next_cursor", next_cursor),
+            ]),
         ))
     }
 
@@ -2848,12 +2907,49 @@ impl Server {
         if !has_scope(&who, "audit:read") {
             return Err(ApiError::new(403, "FORBIDDEN", "audit:read scope required"));
         }
+        let since_seq: u64 = req
+            .query
+            .get("since_seq")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        let cursor: u64 = req
+            .query
+            .get("cursor")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        let start = since_seq.max(cursor);
+        let limit: usize = req
+            .query
+            .get("limit")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(100)
+            .clamp(1, 1000);
+        let matching: Vec<_> = st.audit.iter().filter(|a| a.seq > start).collect();
+        let has_more = matching.len() > limit;
+        let items: Vec<Json> = matching
+            .into_iter()
+            .take(limit)
+            .map(|a| a.to_json())
+            .collect();
+        let next_cursor = if has_more {
+            let last_seq = st
+                .audit
+                .iter()
+                .filter(|a| a.seq > start)
+                .nth(limit - 1)
+                .map(|a| a.seq)
+                .unwrap_or(start);
+            Json::s(&last_seq.to_string())
+        } else {
+            Json::Null
+        };
         Ok(HttpResponse::json(
             200,
-            Json::obj(vec![(
-                "items",
-                Json::Arr(st.audit.iter().map(|a| a.to_json()).collect()),
-            )]),
+            Json::obj(vec![
+                ("items", Json::Arr(items)),
+                ("has_more", Json::Bool(has_more)),
+                ("next_cursor", next_cursor),
+            ]),
         ))
     }
 
@@ -3437,9 +3533,28 @@ impl Server {
                         active: Arc::clone(&self.active_connections),
                     };
                     let srv = Arc::clone(&self);
+                    let tls = self.tls_config.clone();
                     thread::spawn(move || {
                         let _guard = guard;
-                        let _ = handle_connection(srv, s);
+                        let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+                        let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
+                        let peer_ip = s.peer_addr().ok().map(|a| a.ip());
+                        match tls {
+                            Some(cfg) => match ServerConnection::new(cfg) {
+                                Ok(conn) => {
+                                    let mut stream = StreamOwned::new(conn, s);
+                                    let _ = handle_connection(srv, &mut stream, peer_ip);
+                                    stream.conn.send_close_notify();
+                                    let _ = stream.conn.write_tls(&mut stream.sock);
+                                    let _ = stream.sock.flush();
+                                }
+                                Err(_) => {}
+                            },
+                            None => {
+                                let mut stream = s;
+                                let _ = handle_connection(srv, &mut stream, peer_ip);
+                            }
+                        }
                     });
                 }
                 Err(_) => thread::sleep(Duration::from_millis(10)),
@@ -3471,10 +3586,12 @@ fn status_text(code: u16) -> &'static str {
     }
 }
 
-fn handle_connection(server: Arc<Server>, mut stream: TcpStream) -> std::io::Result<()> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-    let peer_ip = stream.peer_addr().ok().map(|a| a.ip());
+fn handle_connection<S: Read + Write>(
+    server: Arc<Server>,
+    stream: &mut S,
+    peer_ip: Option<IpAddr>,
+) -> std::io::Result<()> {
+    let mut stream: &mut S = stream;
     let mut buf: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 4096];
     let header_end = loop {
@@ -3552,7 +3669,7 @@ fn handle_connection(server: Arc<Server>, mut stream: TcpStream) -> std::io::Res
     write_response(&mut stream, &resp)
 }
 
-fn write_response(stream: &mut TcpStream, resp: &HttpResponse) -> std::io::Result<()> {
+fn write_response<S: Write>(stream: &mut S, resp: &HttpResponse) -> std::io::Result<()> {
     let mut head = format!("HTTP/1.1 {} {}\r\n", resp.status, status_text(resp.status));
     for (k, v) in &resp.headers {
         head.push_str(&format!("{k}: {v}\r\n"));
@@ -3566,7 +3683,7 @@ fn write_response(stream: &mut TcpStream, resp: &HttpResponse) -> std::io::Resul
     stream.flush()
 }
 
-fn stream_sse(server: &Server, stream: &mut TcpStream, since: u64) -> std::io::Result<()> {
+fn stream_sse<S: Write>(server: &Server, stream: &mut S, since: u64) -> std::io::Result<()> {
     let mut last = since;
     let started = std::time::Instant::now();
     let mut last_beat = std::time::Instant::now();

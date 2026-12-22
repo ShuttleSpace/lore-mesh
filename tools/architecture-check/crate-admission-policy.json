@@ -185,7 +185,9 @@
       "lo-state-store",
       "sha2",
       "getrandom",
-      "ed25519-dalek"
+      "ed25519-dalek",
+      "rustls",
+      "rustls-pemfile"
     ],
     "lo-server": [
       "lo-server-core",

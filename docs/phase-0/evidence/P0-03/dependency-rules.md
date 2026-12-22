@@ -19,3 +19,5 @@ Architecture check is implemented by `tools/architecture-check/check_arch.py` an
 Last run: `architecture check passed: 13 workspace crates` (see `architecture-check.log`).
 
 6. **Standard compression** — `lo-bundle` may depend on `zstd` (`=0.13.3`) under ADR-010 for the standard Zstandard bundle stream; decoding stays bounded and `zstd-raw` remains readable.
+
+7. **Direct TLS** — `lo-server-core` may depend on `rustls` and `rustls-pemfile` under ADR-011 for direct TLS termination; public bind without TLS still requires explicit trusted-proxy configuration.

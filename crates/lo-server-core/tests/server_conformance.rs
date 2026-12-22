@@ -205,15 +205,9 @@ fn health_openapi_and_secure_config() {
         .validate()
         .unwrap_err()
         .contains("not a PEM CERTIFICATE"));
-    std::fs::write(
-        &cert,
-        "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----",
-    )
-    .unwrap();
-    assert!(tls
-        .validate()
-        .unwrap_err()
-        .contains("direct TLS termination is not compiled"));
+    std::fs::write(&cert, include_bytes!("fixtures/tls_cert.pem")).unwrap();
+    std::fs::write(&key, include_bytes!("fixtures/tls_key.pem")).unwrap();
+    assert!(tls.validate().is_ok());
     // loopback is allowed without flags
     assert!(ServerConfig::loopback("127.0.0.1:8787", d)
         .validate()
@@ -1411,4 +1405,97 @@ fn organization_recovery_key_rotates_and_is_one_time() {
     );
     assert_eq!(st, 200, "{}", rec2.dump());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn direct_tls_serves_health_and_rejects_plaintext() {
+    use rustls::pki_types::ServerName;
+    use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+    let dir = tmpdir("tls");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.tls_cert = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tls_cert.pem"));
+    cfg.tls_key = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tls_key.pem"));
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv);
+    thread::spawn(move || s.serve(listener));
+
+    let cert_pem = include_bytes!("fixtures/tls_cert.pem");
+    let mut cursor = &cert_pem[..];
+    let certs: Vec<_> = rustls_pemfile::certs(&mut cursor).collect::<Result<Vec<_>, _>>().unwrap();
+    let mut roots = RootCertStore::empty();
+    for cert in certs {
+        roots.add(cert).unwrap();
+    }
+    let client_cfg = ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let conn = ClientConnection::new(
+        Arc::new(client_cfg),
+        ServerName::try_from("localhost").unwrap(),
+    )
+    .unwrap();
+    let tcp = TcpStream::connect(addr).unwrap();
+    tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut tls = StreamOwned::new(conn, tcp);
+    tls.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    tls.flush().unwrap();
+    let mut out = Vec::new();
+    let _ = tls.read_to_end(&mut out);
+    let text = String::from_utf8_lossy(&out);
+    assert!(text.starts_with("HTTP/1.1 200"), "{text}");
+    assert!(text.contains("\"status\":\"ok\""), "{text}");
+
+    let mut plain = TcpStream::connect(addr).unwrap();
+    plain.set_read_timeout(Some(Duration::from_millis(800))).unwrap();
+    let _ = plain.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let mut plain_out = Vec::new();
+    let _ = plain.read_to_end(&mut plain_out);
+    assert!(!String::from_utf8_lossy(&plain_out).contains("200 OK"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn events_and_audit_pagination_are_stable_and_bounded() {
+    let t = start("pagination");
+    let admin = t.admin.clone();
+    let _repo = create_repo(&t, &admin, "page-repo");
+    for i in 0..4 {
+        create_repo(&t, &admin, &format!("page-extra-{i}"));
+    }
+    let (st, p1) = call(t.addr, "GET", "/v1/events?limit=2", Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    let (st, p2) = call(
+        t.addr,
+        "GET",
+        &format!(
+            "/v1/events?limit=2&cursor={}",
+            p1.get_str("next_cursor").unwrap_or("0")
+        ),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200);
+    assert!(p1.get("items").unwrap().as_arr().unwrap().len() <= 2);
+    assert!(p2.get("items").unwrap().as_arr().unwrap().len() <= 2);
+    let (st, a1) = call(t.addr, "GET", "/v1/audit/events?limit=1", Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    assert_eq!(a1.get("items").unwrap().as_arr().unwrap().len(), 1);
+    assert_eq!(a1.get_bool("has_more"), Some(true));
+    let (st, a2) = call(
+        t.addr,
+        "GET",
+        &format!(
+            "/v1/audit/events?limit=1&cursor={}",
+            a1.get_str("next_cursor").unwrap_or("0")
+        ),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200);
+    let seq1 = a1.get("items").unwrap().as_arr().unwrap()[0].get_i64("seq").unwrap();
+    let seq2 = a2.get("items").unwrap().as_arr().unwrap()[0].get_i64("seq").unwrap();
+    assert_eq!(seq2, seq1 + 1);
 }

@@ -19,7 +19,7 @@ V0.1 ships as a local single-admin, single-organization deployment with an optio
 
 - External OIDC discovery/JWKS validation, PKCE/authorization-code flow, and third-party IdP session mapping are **not** implemented in V0.1. The built-in device flow uses a client identifier and admin approval; production deployments should put an authenticating identity provider in front of or replace this boundary before claiming external OIDC interoperability.
 - The local admin token path remains an explicit development/local mode.
-- TLS termination and trusted-proxy deployment are the operator's responsibility until the HTTP protocol replacement lands; bind to loopback for local use.
+- Direct TLS termination is supported with `--tls-cert`/`--tls-key` (rustls); a TLS listener does not serve plaintext requests. Trusted reverse-proxy deployment with `--trusted-proxy` remains supported. HTTP/2, gRPC and Datagram transports are not implemented yet; the server speaks HTTP/1.1.
 
 ## Audit key lifecycle
 

@@ -9,3 +9,5 @@ lo-state-store = { path = "../lo-state-store" }
 sha2 = "0.10.9"
 getrandom = "0.2"
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "2"
