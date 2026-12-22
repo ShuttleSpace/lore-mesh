@@ -204,7 +204,8 @@
       "chacha20poly1305",
       "hkdf",
       "pbkdf2",
-      "getrandom"
+      "getrandom",
+      "zstd"
     ],
     "lo-diff-core": [],
     "lo-extension-api": [],

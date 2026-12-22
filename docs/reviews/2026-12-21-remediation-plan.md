@@ -64,8 +64,8 @@ Acceptance: two-node E2E passes against real Lore; no production path falls back
 | Milestone | Scope | Exit criteria |
 |---|---|---|
 | M0 | This plan | Reviewed plan committed; remediation doc links to it |
-| M1 | Workstream A | CLI modules + durable task/batch/domain persistence; all existing tests green |
-| M2 | Workstream B | Standard zstd + multi-volume bundle tests green |
+| M1 | Workstream A | **Completed (`55b5e5e`):** CLI modules + durable task/batch/domain persistence; all existing tests green |
+| M2 | Workstream B | **Completed:** standard zstd + multi-volume bundle tests green |
 | M3 | Workstream C | Audit rotation/WORM + OIDC/device auth tests green |
 | M4 | Workstream D | TLS/gRPC contracts + partitioned control state + load tests green |
 | M5 | Workstream E | Real two-node Lore E2E + durable recovery evidence |

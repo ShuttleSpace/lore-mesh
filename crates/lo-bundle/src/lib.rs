@@ -116,6 +116,13 @@ pub struct BundleEncryption {
     pub frame_nonce_base: String,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VolumeInfo {
+    pub index: u32,
+    pub count: u32,
+    pub bytes: u64,
+    pub sha256: String,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BundleManifest {
     pub bundle_id: String,
     pub format_version: u32,
@@ -126,6 +133,8 @@ pub struct BundleManifest {
     pub requires_clone_semantics: bool,
     pub signature: Option<BundleSignature>,
     pub encryption: Option<BundleEncryption>,
+    /// Non-empty only for multi-volume containers; single-volume manifests omit it.
+    pub volumes: Vec<VolumeInfo>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BundleObject {
@@ -531,6 +540,34 @@ fn zstd_raw_decode(
     Ok(out)
 }
 
+fn zstd_encode(data: &[u8]) -> Result<Vec<u8>, BundleError> {
+    zstd::stream::encode_all(data, 3).map_err(|e| BundleError::Io(format!("zstd encode: {e}")))
+}
+fn zstd_decode(
+    data: &[u8],
+    declared: u64,
+    max_out: usize,
+    max_ratio: u64,
+) -> Result<Vec<u8>, BundleError> {
+    if declared > max_out as u64 {
+        return Err(BundleError::CompressionBomb);
+    }
+    let limit = declared.saturating_mul(max_ratio).min(max_out as u64);
+    let dec = zstd::stream::read::Decoder::new(std::io::Cursor::new(data))
+        .map_err(|_| BundleError::InvalidContainer("bad zstd stream".into()))?;
+    let mut out = Vec::new();
+    dec.take(limit.saturating_add(1))
+        .read_to_end(&mut out)
+        .map_err(|_| BundleError::InvalidContainer("bad zstd stream".into()))?;
+    if out.len() as u64 > limit {
+        return Err(BundleError::CompressionBomb);
+    }
+    if out.len() as u64 != declared {
+        return Err(BundleError::InvalidContainer("zstd output size mismatch".into()));
+    }
+    Ok(out)
+}
+
 // ---------------- path / id safety ----------------
 pub fn safe_id(s: &str) -> Result<(), BundleError> {
     if s.is_empty() || s.len() > 256 {
@@ -667,6 +704,21 @@ fn manifest_to_cbor(m: &BundleManifest) -> Cbor {
             Cbor::Bool(m.requires_clone_semantics),
         ),
     ];
+    if !m.volumes.is_empty() {
+        let vols = m
+            .volumes
+            .iter()
+            .map(|v| {
+                Cbor::Map(vec![
+                    (Cbor::Text("index".into()), Cbor::UInt(v.index as u64)),
+                    (Cbor::Text("count".into()), Cbor::UInt(v.count as u64)),
+                    (Cbor::Text("bytes".into()), Cbor::UInt(v.bytes)),
+                    (Cbor::Text("sha256".into()), Cbor::Text(v.sha256.clone())),
+                ])
+            })
+            .collect();
+        pairs.push((Cbor::Text("volumes".into()), Cbor::Array(vols)));
+    }
     if let Some(enc) = &m.encryption {
         pairs.push((
             Cbor::Text("encryption".into()),
@@ -1120,7 +1172,7 @@ fn cbor_to_manifest(v: &Cbor, limits: &BundleLimits) -> Result<BundleManifest, B
             ));
         }
         let compression = as_str(must_get(om, "compression")?)?;
-        if !matches!(compression.as_str(), "none" | "zstd-raw") {
+        if !matches!(compression.as_str(), "none" | "zstd-raw" | "zstd") {
             return Err(BundleError::UnsupportedCompression(compression));
         }
         out_objects.push(ManifestObject {
@@ -1198,6 +1250,39 @@ fn cbor_to_manifest(v: &Cbor, limits: &BundleLimits) -> Result<BundleManifest, B
             return Err(BundleError::InvalidContainer(
                 "requires_clone_semantics must be bool".into(),
             ))
+        }
+    };
+    let volumes = match map_get(m, "volumes") {
+        None | Some(Cbor::Null) => Vec::new(),
+        Some(v) => {
+            let arr = match v {
+                Cbor::Array(a) => a,
+                _ => return Err(BundleError::InvalidContainer("volumes must be array".into())),
+            };
+            if arr.len() > 1024 {
+                return Err(BundleError::ResourceLimit("too many volumes".into()));
+            }
+            let mut out = Vec::new();
+            let mut total_bytes = 0u64;
+            for (pos, item) in arr.iter().enumerate() {
+                let vm = as_map(item)?;
+                let index = as_uint(must_get(vm, "index")?)? as u32;
+                let count = as_uint(must_get(vm, "count")?)? as u32;
+                let bytes = as_uint(must_get(vm, "bytes")?)?;
+                let sha = as_str(must_get(vm, "sha256")?)?;
+                if count as usize != arr.len() || index as usize != pos || bytes == 0 || !valid_hash(&sha) {
+                    return Err(BundleError::InvalidContainer("invalid volume table".into()));
+                }
+                total_bytes = total_bytes.saturating_add(bytes);
+                if total_bytes > limits.max_bundle_bytes {
+                    return Err(BundleError::ResourceLimit("volumes exceed bundle limit".into()));
+                }
+                out.push(VolumeInfo { index, count, bytes, sha256: sha });
+            }
+            if arr.len() == 1 {
+                return Err(BundleError::InvalidContainer("multi-volume table must list >1 volume".into()));
+            }
+            out
         }
     };
     let signature = match map_get(m, "signature") {
@@ -1302,6 +1387,7 @@ fn cbor_to_manifest(v: &Cbor, limits: &BundleLimits) -> Result<BundleManifest, B
         requires_clone_semantics: requires,
         signature,
         encryption,
+        volumes,
     })
 }
 
@@ -1309,6 +1395,12 @@ fn cbor_to_manifest(v: &Cbor, limits: &BundleLimits) -> Result<BundleManifest, B
 /// Hash bytes the same way bundle objects and IDs are bound.
 pub fn content_hash(bytes: &[u8]) -> String {
     sha256_hex(bytes)
+}
+
+#[derive(Debug, Clone)]
+pub struct WrittenVolumes {
+    pub paths: Vec<PathBuf>,
+    pub index: Index,
 }
 
 pub struct BundleWriter;
@@ -1425,6 +1517,7 @@ impl BundleWriter {
             let payload = match obj_meta.compression.as_str() {
                 "none" => obj.bytes.clone(),
                 "zstd-raw" => zstd_raw_encode(&obj.bytes)?,
+                "zstd" => zstd_encode(&obj.bytes)?,
                 _ => {
                     return Err(BundleError::UnsupportedCompression(
                         obj_meta.compression.clone(),
@@ -1508,6 +1601,270 @@ impl BundleWriter {
         }
         sync_parent(path).map_err(|e| BundleError::Io(e.to_string()))?;
         Ok(index)
+    }
+    /// Write a multi-volume container. Volumes are named `<base>.part000`,
+    /// `.part001`, ... and concatenated frames form the logical stream described
+    /// by the manifest `volumes` table. Volume 0 also holds header+manifest;
+    /// the last volume holds index+footer.
+    pub fn write_volumes(
+        base_path: &Path,
+        manifest: &BundleManifest,
+        objects: &[BundleObject],
+        limits: &BundleLimits,
+        security: BundleWriteSecurity,
+        max_volume_bytes: u64,
+    ) -> Result<WrittenVolumes, BundleError> {
+        if manifest.signature.is_some() || manifest.encryption.is_some() || !manifest.volumes.is_empty() {
+            return Err(BundleError::InvalidContainer(
+                "manifest security/volume metadata must be produced by the writer".into(),
+            ));
+        }
+        if max_volume_bytes == 0 {
+            return Err(BundleError::ResourceLimit("max_volume_bytes must be > 0".into()));
+        }
+        if manifest.format_version != FORMAT_VERSION {
+            return Err(BundleError::UnsupportedVersion(manifest.format_version));
+        }
+        let mut owned = manifest.clone();
+        let data_key = match &security.encryption {
+            Some(target) => Some(encrypt_manifest(&mut owned, target)?),
+            None => None,
+        };
+        if let Some((key, key_id)) = &security.signing_key {
+            owned.signature = Some(BundleSignature {
+                algorithm: "ed25519".into(),
+                key_id: key_id.clone(),
+                public_key: key.public_key_hex(),
+                signature: "0".repeat(128),
+            });
+        }
+        let by_id: BTreeMap<&str, &BundleObject> = objects.iter().map(|o| (o.object_id.as_str(), o)).collect();
+        if by_id.len() != objects.len() {
+            return Err(BundleError::InvalidContainer("duplicate object payload".into()));
+        }
+        if by_id.len() > limits.max_objects {
+            return Err(BundleError::ResourceLimit("too many objects".into()));
+        }
+        let mut prepared: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+        let mut frame_lengths: Vec<u64> = Vec::new();
+        let mut total_payload = 0u64;
+        for obj_meta in &owned.objects {
+            let obj = by_id.get(obj_meta.object_id.as_str()).ok_or_else(|| {
+                BundleError::InvalidContainer(format!("missing payload for {}", obj_meta.object_id))
+            })?;
+            if obj.bytes.len() as u64 > limits.max_object_bytes as u64 {
+                return Err(BundleError::ResourceLimit("object too large".into()));
+            }
+            if obj.bytes.len() as u64 != obj_meta.size {
+                return Err(BundleError::InvalidContainer("object size mismatch".into()));
+            }
+            if sha256_hex(&obj.bytes) != obj_meta.content_hash {
+                return Err(BundleError::BadHash {
+                    object: obj_meta.object_id.clone(),
+                    expected: obj_meta.content_hash.clone(),
+                    actual: sha256_hex(&obj.bytes),
+                });
+            }
+            total_payload += obj_meta.size;
+            if total_payload > limits.max_total_bytes {
+                return Err(BundleError::ResourceLimit("bundle total size exceeded".into()));
+            }
+            let payload = match obj_meta.compression.as_str() {
+                "none" => obj.bytes.clone(),
+                "zstd-raw" => zstd_raw_encode(&obj.bytes)?,
+                "zstd" => zstd_encode(&obj.bytes)?,
+                _ => return Err(BundleError::UnsupportedCompression(obj_meta.compression.clone())),
+            };
+            let enc_len = if data_key.is_some() { 16usize } else { 0 };
+            let payload_len = payload.len() + enc_len;
+            if payload_len > limits.max_frame_payload {
+                return Err(BundleError::ResourceLimit("frame payload too large".into()));
+            }
+            let dummy_frame = Cbor::Map(vec![
+                (Cbor::Text("object_id".into()), Cbor::Text(obj_meta.object_id.clone())),
+                (Cbor::Text("content_hash".into()), Cbor::Text(obj_meta.content_hash.clone())),
+                (Cbor::Text("compression".into()), Cbor::Text(obj_meta.compression.clone())),
+                (Cbor::Text("declared_uncompressed_len".into()), Cbor::UInt(obj_meta.size)),
+                (Cbor::Text("payload".into()), Cbor::Bytes(vec![0u8; payload_len])),
+            ]);
+            let frame_len = cbor_encode(&dummy_frame).len() as u64;
+            if 4 + frame_len > max_volume_bytes {
+                return Err(BundleError::ResourceLimit("frame exceeds volume size".into()));
+            }
+            frame_lengths.push(4 + frame_len);
+            prepared.push((payload, obj_meta.object_id.as_bytes().to_vec()));
+        }
+        // Plan deterministic volume boundaries over frame bytes.
+        let mut chunks: Vec<(usize, usize, u64)> = Vec::new();
+        let mut start = 0usize;
+        let mut bytes = 0u64;
+        for (i, flen) in frame_lengths.iter().enumerate() {
+            if bytes > 0 && bytes + flen > max_volume_bytes {
+                chunks.push((start, i, bytes));
+                start = i;
+                bytes = 0;
+            }
+            bytes += flen;
+        }
+        if start < frame_lengths.len() {
+            chunks.push((start, frame_lengths.len(), bytes));
+        }
+        if chunks.len() < 2 {
+            return Err(BundleError::ResourceLimit(
+                "multi-volume write requires at least two volumes".into(),
+            ));
+        }
+        let count = chunks.len() as u32;
+        owned.volumes = chunks
+            .iter()
+            .enumerate()
+            .map(|(i, (_, _, b))| VolumeInfo {
+                index: i as u32,
+                count,
+                bytes: *b,
+                sha256: "0".repeat(64),
+            })
+            .collect();
+        let placeholder_manifest = manifest_cbor(&owned);
+        if placeholder_manifest.len() > limits.max_manifest_bytes {
+            return Err(BundleError::ResourceLimit("manifest too large".into()));
+        }
+        let _ = cbor_to_manifest(
+            &decode_cbor_canonical(&placeholder_manifest, limits.max_cbor_depth)?,
+            limits,
+        )?;
+        let base = (HEADER_LEN + placeholder_manifest.len()) as u64;
+        let mut frames: Vec<Vec<u8>> = Vec::new();
+        let mut index = Index { entries: BTreeMap::new() };
+        let mut offset = base;
+        for (pos, obj_meta) in owned.objects.iter().enumerate() {
+            let payload = prepared[pos].0.clone();
+            let payload = if let Some(key) = &data_key {
+                let enc = owned.encryption.as_ref().ok_or_else(|| {
+                    BundleError::InvalidContainer("missing encryption metadata".into())
+                })?;
+                encrypt_frame(
+                    key,
+                    payload,
+                    enc,
+                    &obj_meta.object_id,
+                    &obj_meta.content_hash,
+                    offset,
+                )?
+            } else {
+                payload
+            };
+            let frame = Cbor::Map(vec![
+                (Cbor::Text("object_id".into()), Cbor::Text(obj_meta.object_id.clone())),
+                (Cbor::Text("content_hash".into()), Cbor::Text(obj_meta.content_hash.clone())),
+                (Cbor::Text("compression".into()), Cbor::Text(obj_meta.compression.clone())),
+                (Cbor::Text("declared_uncompressed_len".into()), Cbor::UInt(obj_meta.size)),
+                (Cbor::Text("payload".into()), Cbor::Bytes(payload)),
+            ]);
+            let frame_bytes = cbor_encode(&frame);
+            let frame_len = u32::try_from(frame_bytes.len())
+                .map_err(|_| BundleError::ResourceLimit("frame too large".into()))?;
+            if frame_bytes.len() > limits.max_frame_payload + 1024 {
+                return Err(BundleError::ResourceLimit("frame too large".into()));
+            }
+            let mut prefixed = Vec::with_capacity(4 + frame_bytes.len());
+            prefixed.extend_from_slice(&frame_len.to_le_bytes());
+            prefixed.extend_from_slice(&frame_bytes);
+            if prefixed.len() as u64 != frame_lengths[pos] {
+                return Err(BundleError::InvalidContainer("frame length changed".into()));
+            }
+            index.entries.entry(obj_meta.object_id.clone()).or_default().push(IndexEntry {
+                object_id: obj_meta.object_id.clone(),
+                frame_offset: offset,
+                frame_len,
+                content_hash: obj_meta.content_hash.clone(),
+            });
+            offset += prefixed.len() as u64;
+            frames.push(prefixed);
+        }
+        // Finalize volume payload hashes.
+        let mut chunks_bytes: Vec<Vec<u8>> = Vec::new();
+        for (i, (s, e, expect_len)) in chunks.iter().enumerate() {
+            let mut chunk = Vec::new();
+            for f in &frames[*s..*e] {
+                chunk.extend_from_slice(f);
+            }
+            if chunk.len() as u64 != *expect_len {
+                return Err(BundleError::InvalidContainer("volume size changed".into()));
+            }
+            owned.volumes[i].sha256 = sha256_hex(&chunk);
+            chunks_bytes.push(chunk);
+        }
+        let unsigned_len = manifest_cbor(&owned).len();
+        if unsigned_len != placeholder_manifest.len() {
+            return Err(BundleError::InvalidContainer("manifest length changed".into()));
+        }
+        if let Some((key, key_id)) = &security.signing_key {
+            key.sign_manifest(&mut owned, key_id)?;
+        }
+        let final_manifest = manifest_cbor(&owned);
+        if final_manifest.len() != placeholder_manifest.len() {
+            return Err(BundleError::InvalidContainer("signed manifest length changed".into()));
+        }
+        let header = {
+            let mut h = Vec::new();
+            h.extend_from_slice(MAGIC);
+            h.extend_from_slice(&(FORMAT_VERSION as u16).to_le_bytes());
+            h.extend_from_slice(&0u16.to_le_bytes());
+            h.extend_from_slice(&(final_manifest.len() as u32).to_le_bytes());
+            h.extend_from_slice(&(owned.objects.len() as u32).to_le_bytes());
+            h
+        };
+        let index_cbor = index_to_cbor(&index);
+        let index_offset = base + chunks.iter().map(|c| c.2).sum::<u64>();
+        let mut hasher = Sha256::new();
+        let mut paths = Vec::new();
+        let mut tmps = Vec::new();
+        for i in 0..count as usize {
+            let path = PathBuf::from(format!("{}.part{:03}", base_path.display(), i));
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).map_err(|e| BundleError::Io(e.to_string()))?;
+            }
+            let tmp = temp_path(&path);
+            let mut f = File::create(&tmp).map_err(|e| BundleError::Io(e.to_string()))?;
+            if i == 0 {
+                f.write_all(&header).map_err(|e| BundleError::Io(e.to_string()))?;
+                hasher.update(&header);
+                f.write_all(&final_manifest).map_err(|e| BundleError::Io(e.to_string()))?;
+                hasher.update(&final_manifest);
+            }
+            f.write_all(&chunks_bytes[i]).map_err(|e| BundleError::Io(e.to_string()))?;
+            hasher.update(&chunks_bytes[i]);
+            if i + 1 == count as usize {
+                f.write_all(&index_cbor).map_err(|e| BundleError::Io(e.to_string()))?;
+                hasher.update(&index_cbor);
+            }
+            f.sync_all().map_err(|e| BundleError::Io(e.to_string()))?;
+            drop(f);
+            paths.push(path);
+            tmps.push(tmp);
+        }
+        let bundle_hash = hasher.finalize();
+        let mut footer = Vec::new();
+        footer.extend_from_slice(&index_offset.to_le_bytes());
+        footer.extend_from_slice(&(index_cbor.len() as u32).to_le_bytes());
+        footer.extend_from_slice(&(index.entries.len() as u32).to_le_bytes());
+        footer.extend_from_slice(&bundle_hash);
+        if let Some(last_tmp) = tmps.last() {
+            let mut f = OpenOptions::new()
+                .append(true)
+                .open(last_tmp)
+                .map_err(|e| BundleError::Io(e.to_string()))?;
+            f.write_all(&footer).map_err(|e| BundleError::Io(e.to_string()))?;
+            f.sync_all().map_err(|e| BundleError::Io(e.to_string()))?;
+        }
+        for (tmp, path) in tmps.iter().zip(paths.iter()) {
+            replace_file(tmp, path).map_err(|e| BundleError::Io(e.to_string()))?;
+        }
+        if let Some(parent) = base_path.parent() {
+            let _ = sync_parent(parent);
+        }
+        Ok(WrittenVolumes { paths, index })
     }
 }
 static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -1607,9 +1964,52 @@ fn index_from_cbor(v: &Cbor, limits: &BundleLimits) -> Result<Index, BundleError
 }
 
 // ---------------- Reader ----------------
+#[derive(Debug, Clone)]
+pub struct VolumeSlice {
+    pub path: PathBuf,
+    pub logical_start: u64,
+    pub file_start: u64,
+    pub len: u64,
+}
+fn read_exact_slices(slices: &[VolumeSlice], mut offset: u64, mut buf: &mut [u8]) -> Result<(), BundleError> {
+    while !buf.is_empty() {
+        let sl = slices
+            .iter()
+            .find(|s| offset >= s.logical_start && offset < s.logical_start.saturating_add(s.len))
+            .ok_or_else(|| BundleError::Truncated("logical offset outside bundle".into()))?;
+        let within = offset - sl.logical_start;
+        let avail = (sl.len - within).min(buf.len() as u64) as usize;
+        let mut f = File::open(&sl.path).map_err(|e| BundleError::Io(e.to_string()))?;
+        f.seek(SeekFrom::Start(sl.file_start + within))
+            .map_err(|e| BundleError::Io(e.to_string()))?;
+        let (head, tail) = buf.split_at_mut(avail);
+        f.read_exact(head)
+            .map_err(|_| BundleError::Truncated("unexpected eof".into()))?;
+        offset += avail as u64;
+        buf = tail;
+    }
+    Ok(())
+}
+fn hash_slices(slices: &[VolumeSlice], start: u64, end: u64) -> Result<[u8; 32], BundleError> {
+    let mut hasher = Sha256::new();
+    let mut pos = start;
+    let mut buf = [0u8; 64 * 1024];
+    while pos < end {
+        let n = ((end - pos).min(buf.len() as u64)) as usize;
+        read_exact_slices(slices, pos, &mut buf[..n])?;
+        hasher.update(&buf[..n]);
+        pos += n as u64;
+    }
+    let out = hasher.finalize();
+    let mut arr = [0u8; 32];
+    arr.copy_from_slice(&out);
+    Ok(arr)
+}
+
 #[derive(Debug)]
 pub struct BundleReader {
     path: PathBuf,
+    pub slices: Vec<VolumeSlice>,
     limits: BundleLimits,
     pub manifest: BundleManifest,
     pub index: Index,
@@ -1620,28 +2020,41 @@ pub struct BundleReader {
 }
 impl BundleReader {
     pub fn open(path: &Path, limits: BundleLimits) -> Result<Self, BundleError> {
-        Self::open_inner(path, limits, None)
+        Self::open_impl(&[path.to_path_buf()], limits, None, false)
     }
     pub fn open_with_secret(
         path: &Path,
         limits: BundleLimits,
         secret: &BundleSecret,
     ) -> Result<Self, BundleError> {
-        Self::open_inner(path, limits, Some(secret))
+        Self::open_impl(&[path.to_path_buf()], limits, Some(secret), false)
     }
-    fn open_inner(
-        path: &Path,
+    pub fn open_volumes(paths: &[PathBuf], limits: BundleLimits) -> Result<Self, BundleError> {
+        Self::open_impl(paths, limits, None, true)
+    }
+    pub fn open_volumes_with_secret(
+        paths: &[PathBuf],
+        limits: BundleLimits,
+        secret: &BundleSecret,
+    ) -> Result<Self, BundleError> {
+        Self::open_impl(paths, limits, Some(secret), true)
+    }
+    fn open_impl(
+        paths: &[PathBuf],
         limits: BundleLimits,
         secret: Option<&BundleSecret>,
+        allow_multi: bool,
     ) -> Result<Self, BundleError> {
+        if paths.is_empty() {
+            return Err(BundleError::InvalidContainer("no bundle volume".into()));
+        }
+        let path = &paths[0];
         let meta = fs::metadata(path).map_err(|e| BundleError::Io(e.to_string()))?;
         let file_len = meta.len();
-        if file_len < (HEADER_LEN + FOOTER_LEN) as u64 {
-            return Err(BundleError::Truncated(
-                "bundle shorter than header+footer".into(),
-            ));
+        if file_len < HEADER_LEN as u64 {
+            return Err(BundleError::Truncated("bundle shorter than header".into()));
         }
-        if file_len > limits.max_bundle_bytes {
+        if !allow_multi && file_len > limits.max_bundle_bytes {
             return Err(BundleError::ResourceLimit("bundle too large".into()));
         }
         let mut f = File::open(path).map_err(|e| BundleError::Io(e.to_string()))?;
@@ -1660,7 +2073,7 @@ impl BundleReader {
         if manifest_len > limits.max_manifest_bytes {
             return Err(BundleError::ResourceLimit("manifest too large".into()));
         }
-        if (HEADER_LEN + manifest_len) as u64 > file_len - FOOTER_LEN as u64 {
+        if (HEADER_LEN + manifest_len) as u64 > file_len {
             return Err(BundleError::Truncated("manifest exceeds container".into()));
         }
         let mut manifest_bytes = vec![0u8; manifest_len];
@@ -1676,87 +2089,193 @@ impl BundleReader {
             }
             None => None,
         };
+        let base = (HEADER_LEN + manifest_len) as u64;
+        let mut slices: Vec<VolumeSlice> = Vec::new();
         let mut footer = [0u8; FOOTER_LEN];
-        f.seek(SeekFrom::End(-(FOOTER_LEN as i64)))
-            .map_err(|e| BundleError::Io(e.to_string()))?;
-        f.read_exact(&mut footer)
-            .map_err(|e| BundleError::Io(e.to_string()))?;
-        let index_offset = u64::from_le_bytes(footer[0..8].try_into().unwrap());
-        let index_len = u32::from_le_bytes(footer[8..12].try_into().unwrap());
-        let index_count = u32::from_le_bytes(footer[12..16].try_into().unwrap());
-        let bundle_hash: [u8; 32] = footer[16..48].try_into().unwrap();
-        let data_end = file_len - FOOTER_LEN as u64;
-        if index_offset > data_end || index_offset + index_len as u64 != data_end {
-            return Err(BundleError::Truncated(
-                "index bounds outside container".into(),
-            ));
-        }
-        let frames_start = (HEADER_LEN + manifest_len) as u64;
-        if index_offset < frames_start {
-            return Err(BundleError::InvalidContainer(
-                "index overlaps manifest".into(),
-            ));
-        }
-        // Verify full-container hash by streaming (detects truncation/corruption).
-        let mut checker = File::open(path).map_err(|e| BundleError::Io(e.to_string()))?;
-        let mut remaining = data_end;
-        let mut hasher = Sha256::new();
-        let mut buf = [0u8; 64 * 1024];
-        while remaining > 0 {
-            let want = remaining.min(buf.len() as u64) as usize;
-            let n = checker
-                .read(&mut buf[..want])
-                .map_err(|e| BundleError::Io(e.to_string()))?;
-            if n == 0 {
-                return Err(BundleError::Truncated("unexpected eof".into()));
+        let mut index_offset;
+        let mut index_len;
+        let mut index_count;
+        let mut bundle_hash: [u8; 32];
+        if manifest.volumes.is_empty() {
+            if paths.len() != 1 || !allow_multi && false {
+                return Err(BundleError::InvalidContainer("unexpected extra volume paths".into()));
             }
-            hasher.update(&buf[..n]);
-            remaining -= n as u64;
+            if file_len < (HEADER_LEN + FOOTER_LEN) as u64 {
+                return Err(BundleError::Truncated("bundle shorter than header+footer".into()));
+            }
+            slices.push(VolumeSlice {
+                path: path.clone(),
+                logical_start: 0,
+                file_start: 0,
+                len: file_len,
+            });
+            read_exact_slices(&slices, file_len - FOOTER_LEN as u64, &mut footer)?;
+            index_offset = u64::from_le_bytes(footer[0..8].try_into().unwrap());
+            index_len = u32::from_le_bytes(footer[8..12].try_into().unwrap());
+            index_count = u32::from_le_bytes(footer[12..16].try_into().unwrap());
+            bundle_hash = footer[16..48].try_into().unwrap();
+            let data_end = file_len - FOOTER_LEN as u64;
+            if index_offset > data_end || index_offset + index_len as u64 != data_end {
+                return Err(BundleError::Truncated("index bounds outside container".into()));
+            }
+            if index_offset < base {
+                return Err(BundleError::InvalidContainer("index overlaps manifest".into()));
+            }
+        } else {
+            if !allow_multi {
+                return Err(BundleError::InvalidContainer(
+                    "multi-volume bundle requires open_volumes".into(),
+                ));
+            }
+            let vols = &manifest.volumes;
+            if paths.len() != vols.len() {
+                return Err(BundleError::InvalidContainer(
+                    "multi-volume bundle is missing volumes".into(),
+                ));
+            }
+            let mut seen = BTreeSet::new();
+            for p in paths {
+                let canon = fs::canonicalize(p)
+                    .map_err(|e| BundleError::Io(e.to_string()))?
+                    .to_string_lossy()
+                    .to_string();
+                if !seen.insert(canon) {
+                    return Err(BundleError::InvalidContainer(
+                        "duplicate volume path".into(),
+                    ));
+                }
+            }
+            let n = vols.len();
+            if n < 2 {
+                return Err(BundleError::InvalidContainer("invalid volume count".into()));
+            }
+            let last_meta = fs::metadata(&paths[n - 1]).map_err(|e| BundleError::Io(e.to_string()))?;
+            if last_meta.len() < FOOTER_LEN as u64 {
+                return Err(BundleError::Truncated("last volume shorter than footer".into()));
+            }
+            let mut lf = File::open(&paths[n - 1]).map_err(|e| BundleError::Io(e.to_string()))?;
+            lf.seek(SeekFrom::End(-(FOOTER_LEN as i64)))
+                .map_err(|e| BundleError::Io(e.to_string()))?;
+            lf.read_exact(&mut footer)
+                .map_err(|e| BundleError::Io(e.to_string()))?;
+            index_offset = u64::from_le_bytes(footer[0..8].try_into().unwrap());
+            index_len = u32::from_le_bytes(footer[8..12].try_into().unwrap());
+            index_count = u32::from_le_bytes(footer[12..16].try_into().unwrap());
+            bundle_hash = footer[16..48].try_into().unwrap();
+            slices.push(VolumeSlice {
+                path: paths[0].clone(),
+                logical_start: 0,
+                file_start: 0,
+                len: base,
+            });
+            let mut total = 0u64;
+            for i in 0..n {
+                let v = &vols[i];
+                if v.index != i as u32 || v.count != n as u32 || v.bytes == 0 {
+                    return Err(BundleError::InvalidContainer("invalid volume table".into()));
+                }
+                let md = fs::metadata(&paths[i]).map_err(|e| BundleError::Io(e.to_string()))?;
+                if i == 0 {
+                    if md.len() != base + v.bytes {
+                        return Err(BundleError::Truncated("volume 0 size mismatch".into()));
+                    }
+                } else if i + 1 < n {
+                    if md.len() != v.bytes {
+                        return Err(BundleError::Truncated("middle volume size mismatch".into()));
+                    }
+                } else {
+                    if md.len() != v.bytes + index_len as u64 + FOOTER_LEN as u64 {
+                        return Err(BundleError::Truncated("last volume size mismatch".into()));
+                    }
+                }
+                let logical_start = base + total;
+                let file_start = if i == 0 { base } else { 0 };
+                slices.push(VolumeSlice {
+                    path: paths[i].clone(),
+                    logical_start,
+                    file_start,
+                    len: v.bytes,
+                });
+                total = total.saturating_add(v.bytes);
+                if total > limits.max_bundle_bytes {
+                    return Err(BundleError::ResourceLimit("volumes exceed bundle limit".into()));
+                }
+            }
+            let data_end = base + total;
+            if index_offset != data_end
+                || index_offset.saturating_add(index_len as u64).saturating_add(FOOTER_LEN as u64)
+                    != data_end.saturating_add(index_len as u64).saturating_add(FOOTER_LEN as u64)
+                || data_end
+                    .saturating_add(index_len as u64)
+                    .saturating_add(FOOTER_LEN as u64)
+                    > limits.max_bundle_bytes
+            {
+                return Err(BundleError::Truncated("volume index bounds outside container".into()));
+            }
+            let last = &vols[n - 1];
+            slices.push(VolumeSlice {
+                path: paths[n - 1].clone(),
+                logical_start: data_end,
+                file_start: last.bytes,
+                len: index_len as u64,
+            });
         }
-        let actual_hash = hasher.finalize();
+        let data_end = index_offset;
+        let content_end = data_end
+            .checked_add(index_len as u64)
+            .ok_or_else(|| BundleError::Truncated("bundle offsets overflow".into()))?;
+        let actual_hash = hash_slices(&slices, 0, content_end)?;
         if actual_hash.as_slice() != bundle_hash {
             return Err(BundleError::BadHash {
                 object: "bundle-footer".into(),
                 expected: hex_bytes(&bundle_hash),
-                actual: format!("{:x}", actual_hash),
+                actual: format!("{:x}", Sha256::digest(actual_hash)),
             });
         }
+        if !manifest.volumes.is_empty() {
+            for (i, v) in manifest.volumes.iter().enumerate() {
+                let sl = &slices[i + 1];
+                let actual = sha256_hex(&{
+                    let mut buf = vec![0u8; v.bytes as usize];
+                    read_exact_slices(&slices, sl.logical_start, &mut buf)?;
+                    buf
+                });
+                if actual != v.sha256 {
+                    return Err(BundleError::BadHash {
+                        object: format!("volume-{i}"),
+                        expected: v.sha256.clone(),
+                        actual,
+                    });
+                }
+            }
+        }
         let mut index_bytes = vec![0u8; index_len as usize];
-        f.seek(SeekFrom::Start(index_offset))
-            .map_err(|e| BundleError::Io(e.to_string()))?;
-        f.read_exact(&mut index_bytes)
-            .map_err(|e| BundleError::Io(e.to_string()))?;
+        read_exact_slices(&slices, data_end, &mut index_bytes)?;
         let index_val = decode_cbor_canonical(&index_bytes, limits.max_cbor_depth)?;
         let index = index_from_cbor(&index_val, &limits)?;
         if index.entries.len() != index_count as usize {
             return Err(BundleError::InvalidContainer("index count mismatch".into()));
         }
-        // Verify index offsets are within frames region and correspond to manifest objects.
         for (oid, entries) in &index.entries {
             if !manifest.objects.iter().any(|o| &o.object_id == oid) {
-                return Err(BundleError::InvalidContainer(
-                    "index object missing from manifest".into(),
-                ));
+                return Err(BundleError::InvalidContainer("index object missing from manifest".into()));
             }
             for e in entries {
-                if e.frame_offset < frames_start
+                if e.frame_offset < base
                     || e.frame_offset + 4 + e.frame_len as u64 > index_offset
                 {
-                    return Err(BundleError::Truncated(
-                        "index frame offset out of range".into(),
-                    ));
+                    return Err(BundleError::Truncated("index frame offset out of range".into()));
                 }
             }
         }
         for o in &manifest.objects {
             if !index.entries.contains_key(&o.object_id) {
-                return Err(BundleError::InvalidContainer(
-                    "manifest object missing from index".into(),
-                ));
+                return Err(BundleError::InvalidContainer("manifest object missing from index".into()));
             }
         }
         Ok(Self {
             path: path.to_path_buf(),
+            slices,
             limits,
             manifest,
             index,
@@ -1768,12 +2287,8 @@ impl BundleReader {
     }
 
     pub fn frame_at(&self, offset: u64) -> Result<(String, Vec<u8>), BundleError> {
-        let mut f = File::open(&self.path).map_err(|e| BundleError::Io(e.to_string()))?;
-        f.seek(SeekFrom::Start(offset))
-            .map_err(|e| BundleError::Io(e.to_string()))?;
         let mut lenb = [0u8; 4];
-        f.read_exact(&mut lenb)
-            .map_err(|_| BundleError::Truncated("frame header".into()))?;
+        read_exact_slices(&self.slices, offset, &mut lenb)?;
         let len = u32::from_le_bytes(lenb) as usize;
         if len > self.limits.max_frame_payload + 1024 {
             return Err(BundleError::ResourceLimit("frame too large".into()));
@@ -1782,8 +2297,7 @@ impl BundleReader {
             return Err(BundleError::Truncated("frame extends past index".into()));
         }
         let mut bytes = vec![0u8; len];
-        f.read_exact(&mut bytes)
-            .map_err(|_| BundleError::Truncated("frame body".into()))?;
+        read_exact_slices(&self.slices, offset + 4, &mut bytes)?;
         let val = decode_cbor_canonical(&bytes, self.limits.max_cbor_depth)?;
         let m = as_map(&val)?;
         let object_id = as_str(must_get(m, "object_id")?)?;
@@ -1792,17 +2306,10 @@ impl BundleReader {
         let declared = as_uint(must_get(m, "declared_uncompressed_len")?)?;
         let mut payload = match must_get(m, "payload")? {
             Cbor::Bytes(b) => b.clone(),
-            _ => {
-                return Err(BundleError::InvalidContainer(
-                    "frame payload must be bytes".into(),
-                ))
-            }
+            _ => return Err(BundleError::InvalidContainer("frame payload must be bytes".into())),
         };
         if let Some(enc) = &self.manifest.encryption {
-            let key = self
-                .data_key
-                .as_ref()
-                .ok_or(BundleError::EncryptedBundleRequiresKey)?;
+            let key = self.data_key.as_ref().ok_or(BundleError::EncryptedBundleRequiresKey)?;
             payload = decrypt_frame(key, &payload, enc, &object_id, &content_hash, offset)?;
         }
         if payload.len() > self.limits.max_frame_payload {
@@ -1811,13 +2318,17 @@ impl BundleReader {
         let data = match compression.as_str() {
             "none" => {
                 if declared != payload.len() as u64 {
-                    return Err(BundleError::InvalidContainer(
-                        "declared length mismatch".into(),
-                    ));
+                    return Err(BundleError::InvalidContainer("declared length mismatch".into()));
                 }
                 payload
             }
             "zstd-raw" => zstd_raw_decode(
+                &payload,
+                declared,
+                self.limits.max_object_bytes,
+                self.limits.max_compression_ratio,
+            )?,
+            "zstd" => zstd_decode(
                 &payload,
                 declared,
                 self.limits.max_object_bytes,
@@ -1836,14 +2347,11 @@ impl BundleReader {
         Ok((object_id, data))
     }
 
-    /// Verify manifest, frame bounds, hashes and sizes without materializing
-    /// the whole container.
     pub fn verify_all(&self) -> Result<u64, BundleError> {
         let mut verified = 0u64;
         let mut seen = BTreeSet::new();
         let mut frame_cursor = (HEADER_LEN + manifest_cbor(&self.manifest).len()) as u64;
         let mut totals: BTreeMap<&str, u64> = BTreeMap::new();
-        // Index entries are keyed by object id (lexicographic), not physical order.
         let mut physical: Vec<(&str, &IndexEntry)> = self
             .index
             .entries
@@ -1857,9 +2365,7 @@ impl BundleReader {
                 .objects
                 .iter()
                 .find(|o| o.object_id == oid)
-                .ok_or_else(|| {
-                    BundleError::InvalidContainer("index object absent from manifest".into())
-                })?;
+                .ok_or_else(|| BundleError::InvalidContainer("index object absent from manifest".into()))?;
             if e.content_hash != meta.content_hash {
                 return Err(BundleError::BadHash {
                     object: oid.to_string(),
@@ -1868,15 +2374,11 @@ impl BundleReader {
                 });
             }
             if e.frame_offset != frame_cursor {
-                return Err(BundleError::InvalidContainer(
-                    "non-contiguous frame order".into(),
-                ));
+                return Err(BundleError::InvalidContainer("non-contiguous frame order".into()));
             }
             let (f_oid, data) = self.frame_at(e.frame_offset)?;
             if f_oid != oid {
-                return Err(BundleError::InvalidContainer(
-                    "frame object id mismatch".into(),
-                ));
+                return Err(BundleError::InvalidContainer("frame object id mismatch".into()));
             }
             let total = totals.entry(oid).or_insert(0);
             *total += data.len() as u64;
@@ -1889,9 +2391,7 @@ impl BundleReader {
         for meta in &self.manifest.objects {
             let total = totals.get(meta.object_id.as_str()).copied().unwrap_or(0);
             if total != meta.size {
-                return Err(BundleError::InvalidContainer(
-                    "object assembled size mismatch".into(),
-                ));
+                return Err(BundleError::InvalidContainer("object assembled size mismatch".into()));
             }
             if sha256_hex(&self.read_object(&meta.object_id)?.1) != meta.content_hash {
                 return Err(BundleError::BadHash {
@@ -1903,20 +2403,14 @@ impl BundleReader {
             verified += total;
         }
         if frame_cursor != self.index_offset {
-            return Err(BundleError::Truncated(
-                "trailing frame bytes before index".into(),
-            ));
+            return Err(BundleError::Truncated("trailing frame bytes before index".into()));
         }
         if seen.len() != self.manifest.objects.len() {
-            return Err(BundleError::InvalidContainer(
-                "manifest object has no frames".into(),
-            ));
+            return Err(BundleError::InvalidContainer("manifest object has no frames".into()));
         }
         Ok(verified)
     }
 
-    /// Index-directed object read (seek directly to known frame offsets) or
-    /// streaming fallback when object has multiple frames concatenated.
     pub fn read_object(&self, object_id: &str) -> Result<(ManifestObject, Vec<u8>), BundleError> {
         let meta = self
             .manifest
@@ -1934,9 +2428,7 @@ impl BundleReader {
         for e in entries {
             let (oid, part) = self.frame_at(e.frame_offset)?;
             if oid != object_id {
-                return Err(BundleError::InvalidContainer(
-                    "frame object mismatch".into(),
-                ));
+                return Err(BundleError::InvalidContainer("frame object mismatch".into()));
             }
             data.extend_from_slice(&part);
         }
@@ -1960,12 +2452,8 @@ impl BundleReader {
     ) -> Result<(), BundleError> {
         let mut offset = (HEADER_LEN + manifest_cbor(&self.manifest).len()) as u64;
         while offset < self.index_offset {
-            let mut f = File::open(&self.path).map_err(|e| BundleError::Io(e.to_string()))?;
-            f.seek(SeekFrom::Start(offset))
-                .map_err(|e| BundleError::Io(e.to_string()))?;
             let mut lb = [0u8; 4];
-            f.read_exact(&mut lb)
-                .map_err(|_| BundleError::Truncated("stream frame header".into()))?;
+            read_exact_slices(&self.slices, offset, &mut lb)?;
             let len = u32::from_le_bytes(lb) as usize;
             if offset + 4 + len as u64 > self.index_offset {
                 return Err(BundleError::Truncated("stream frame beyond index".into()));
@@ -2211,6 +2699,7 @@ mod tests {
             requires_clone_semantics: false,
             signature: None,
             encryption: None,
+            volumes: vec![],
         }
     }
     #[test]
@@ -2283,6 +2772,7 @@ mod tests {
             requires_clone_semantics: false,
             signature: None,
             encryption: None,
+            volumes: vec![],
         };
         BundleWriter::write(&path, &m, &objects, &BundleLimits::default()).unwrap();
         let r = BundleReader::open(&path, BundleLimits::default()).unwrap();
@@ -2618,6 +3108,89 @@ mod tests {
         );
         assert_eq!(pr.verify_all().unwrap(), 12);
         assert_eq!(pr.read_object("obj/a").unwrap().1, b"hello bundle");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn standard_zstd_roundtrip_and_bounded_decode() {
+        let dir = std::env::temp_dir().join(format!("lo-bundle-zstd-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let data = vec![42u8; 4096];
+        let mut m = manifest();
+        m.objects[0].compression = "zstd".into();
+        m.objects[0].size = data.len() as u64;
+        m.objects[0].content_hash = sha256_hex(&data);
+        let path = dir.join("zstd.lo");
+        BundleWriter::write(
+            &path,
+            &m,
+            &[BundleObject { object_id: "obj/a".into(), bytes: data.clone() }],
+            &BundleLimits::default(),
+        )
+        .unwrap();
+        let r = BundleReader::open(&path, BundleLimits::default()).unwrap();
+        assert_eq!(r.verify_all().unwrap(), data.len() as u64);
+        assert_eq!(r.read_object("obj/a").unwrap().1, data);
+        assert!(zstd_decode(&zstd_encode(b"abcdef").unwrap(), 99, 1000, 100).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn multi_volume_roundtrip_rejects_single_reader_and_malformed_volumes() {
+        let dir = std::env::temp_dir().join(format!("lo-bundle-vol-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut m = manifest();
+        m.bundle_id = "bundle-vol".into();
+        m.objects.clear();
+        let mut objects = Vec::new();
+        for i in 0..3 {
+            let bytes = vec![(i + 1) as u8; 220];
+            let oid = format!("obj/{i}");
+            m.objects.push(ManifestObject {
+                object_id: oid.clone(),
+                content_hash: sha256_hex(&bytes),
+                size: bytes.len() as u64,
+                compression: "none".into(),
+            });
+            objects.push(BundleObject { object_id: oid, bytes });
+        }
+        let base = dir.join("multi.lo");
+        let written = BundleWriter::write_volumes(
+            &base,
+            &m,
+            &objects,
+            &BundleLimits::default(),
+            BundleWriteSecurity::default(),
+            512,
+        )
+        .unwrap();
+        assert!(written.paths.len() >= 2);
+        let r = BundleReader::open_volumes(&written.paths, BundleLimits::default()).unwrap();
+        assert_eq!(r.manifest.volumes.len(), written.paths.len());
+        let total: u64 = objects.iter().map(|o| o.bytes.len() as u64).sum();
+        assert_eq!(r.verify_all().unwrap(), total);
+        for o in &objects {
+            assert_eq!(r.read_object(&o.object_id).unwrap().1, o.bytes);
+        }
+        // single-volume reader explicitly refuses multi-volume input
+        assert!(matches!(
+            BundleReader::open(&written.paths[0], BundleLimits::default()),
+            Err(BundleError::InvalidContainer(_))
+        ));
+        // missing volume / duplicate / out-of-order / corrupted volume
+        assert!(BundleReader::open_volumes(&written.paths[..written.paths.len() - 1], BundleLimits::default()).is_err());
+        let mut dup = written.paths.clone();
+        dup[1] = dup[0].clone();
+        assert!(BundleReader::open_volumes(&dup, BundleLimits::default()).is_err());
+        let mut swapped = written.paths.clone();
+        swapped.swap(0, 1);
+        assert!(BundleReader::open_volumes(&swapped, BundleLimits::default()).is_err());
+        let mut bad = fs::read(&written.paths[1]).unwrap();
+        bad[0] ^= 0xff;
+        fs::write(&written.paths[1], bad).unwrap();
+        assert!(BundleReader::open_volumes(&written.paths, BundleLimits::default()).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 }
