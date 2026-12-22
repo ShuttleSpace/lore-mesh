@@ -16,4 +16,4 @@ The pinned Lore source (`/tmp/lore-upstream`, baseline commit `8359fdf770ec19e21
 
 ## Progress
 - `lo-lore-adapter::capi::CapiLore` dynamically loads the public Lore shared library (path from `LO_LORE_CAPI_LIB` or the local artifact default), forwards the zero-initialized C argument structs, captures COMPLETE/END callback events, and has real tests for offline create → stage → commit → branch-create plus remote create → stage → commit → push against a real `loreserver` with a second `lore clone` verifying the pushed file, and status parsing branch/revision/number from the real C status event.
-- Still open: broader real two-node Lore E2E across all operations, attachment/fragment preservation and conflict-session publication. Durable operation journal wiring and per-remote/ref sync cursor persistence/reconciliation are now implemented.
+- Attachment/fragment references and conflict-session publication are now preserved through sync/CAS/domain transitions with tests; OHOS local-filesystem Host and browser OPFS bridge scaffold are in place. Still open: broader real two-node Lore E2E across all operations and platform packaging/wasm-bindgen async bridge wiring.

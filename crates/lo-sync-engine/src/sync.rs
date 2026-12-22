@@ -1,6 +1,7 @@
 //! Sync planning, remote coordination, Link Closure validation, Ref CAS and
 //! recoverable multi-remote operation state. No remote-to-remote bridging and
 //! no last-writer-wins publication.
+use lo_domain::ConflictResolutionSession;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,11 +18,22 @@ pub struct LinkRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentRef {
+    pub id: String,
+    pub content_hash: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RevisionNode {
     pub revision_id: String,
     pub parents: Vec<String>,
     pub links: Vec<LinkRecord>,
     pub payload_hash: String,
+    #[serde(default)]
+    pub fragments: Vec<ContentRef>,
+    #[serde(default)]
+    pub attachments: Vec<ContentRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,9 +52,44 @@ pub struct LocalRepo {
 pub struct RemoteStore {
     pub remote_id: String,
     pub revisions: BTreeMap<String, RevisionNode>,
+    pub fragments: BTreeMap<String, ContentRef>,
+    pub attachments: BTreeMap<String, ContentRef>,
     pub refs: BTreeMap<String, RefState>,
     pub version: u64,
     pub next_token: u64,
+}
+
+fn valid_content_ref(r: &ContentRef) -> bool {
+    !r.id.is_empty()
+        && r.content_hash.len() == 64
+        && r.content_hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn merge_content_map(
+    map: &mut BTreeMap<String, ContentRef>,
+    incoming: &[ContentRef],
+    kind: &str,
+) -> Result<(), SyncError> {
+    for r in incoming {
+        if !valid_content_ref(r) {
+            return Err(SyncError::InvalidState(format!(
+                "invalid {kind} reference {}",
+                r.id
+            )));
+        }
+        if let Some(existing) = map.get(&r.id) {
+            if existing != r {
+                return Err(SyncError::InvalidState(format!(
+                    "conflicting {kind} reference {}",
+                    r.id
+                )));
+            }
+        }
+    }
+    for r in incoming {
+        map.insert(r.id.clone(), r.clone());
+    }
+    Ok(())
 }
 
 impl RemoteStore {
@@ -50,6 +97,8 @@ impl RemoteStore {
         Self {
             remote_id: remote_id.into(),
             revisions: BTreeMap::new(),
+            fragments: BTreeMap::new(),
+            attachments: BTreeMap::new(),
             refs: BTreeMap::new(),
             version: 1,
             next_token: 1,
@@ -70,6 +119,12 @@ impl RemoteStore {
         );
     }
     pub fn seed_revision(&mut self, rev: RevisionNode) {
+        for r in &rev.fragments {
+            self.fragments.insert(r.id.clone(), r.clone());
+        }
+        for r in &rev.attachments {
+            self.attachments.insert(r.id.clone(), r.clone());
+        }
         self.revisions.insert(rev.revision_id.clone(), rev);
     }
     /// Compare-and-swap ref publication. Never overwrites a new remote head.
@@ -90,6 +145,14 @@ impl RemoteStore {
                 actual: actual_head.map(str::to_string),
             });
         }
+        let mut fragments = self.fragments.clone();
+        let mut attachments = self.attachments.clone();
+        for n in nodes {
+            merge_content_map(&mut fragments, &n.fragments, "fragment")?;
+            merge_content_map(&mut attachments, &n.attachments, "attachment")?;
+        }
+        self.fragments = fragments;
+        self.attachments = attachments;
         for n in nodes {
             if n.revision_id != new_head && !self.revisions.contains_key(&n.revision_id) {
                 self.revisions
@@ -356,7 +419,7 @@ impl SyncEngine {
             plan_id,
             remote_id: remote.remote_id.clone(),
             ref_name: ref_name.into(),
-            direction,
+            direction: direction.clone(),
             local_head,
             remote_head,
             expected_remote_head: remote_ref.map(|r| r.head.clone()),
@@ -364,7 +427,7 @@ impl SyncEngine {
             policy_version: policy_version.into(),
             capability_snapshot: capability_snapshot.into(),
             upload_revisions: upload,
-            requires_conflict_session: false,
+            requires_conflict_session: direction == SyncDirection::Diverged,
             created_tick: 1,
         }
     }
@@ -401,6 +464,12 @@ impl SyncEngine {
         }
         if let Some(rh) = &plan.remote_head {
             available.insert(rh.clone());
+        }
+        let mut seen_fragments = remote.fragments.clone();
+        let mut seen_attachments = remote.attachments.clone();
+        for n in &plan.upload_revisions {
+            merge_content_map(&mut seen_fragments, &n.fragments, "fragment")?;
+            merge_content_map(&mut seen_attachments, &n.attachments, "attachment")?;
         }
         let mut missing = Vec::new();
         for n in &plan.upload_revisions {
@@ -635,7 +704,7 @@ impl SyncEngine {
             esc(&op.plan.remote_id)
         ));
         s.push_str(&format!(
-            "plan\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "plan\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             esc(&op.plan.ref_name),
             op.plan.direction.as_str(),
             esc(op.plan.local_head.as_deref().unwrap_or("")),
@@ -644,7 +713,8 @@ impl SyncEngine {
             op.plan.expected_remote_token.unwrap_or(0),
             esc(&op.plan.policy_version),
             esc(&op.plan.capability_snapshot),
-            op.plan.created_tick
+            op.plan.created_tick,
+            op.plan.requires_conflict_session
         ));
         for n in &op.plan.upload_revisions {
             let parents = n
@@ -667,11 +737,13 @@ impl SyncEngine {
                 .collect::<Vec<_>>()
                 .join("::");
             s.push_str(&format!(
-                "rev\t{}\t{}\t{}\t{}\n",
+                "rev\t{}\t{}\t{}\t{}\t{}\t{}\n",
                 esc(&n.revision_id),
                 parents,
                 links,
-                esc(&n.payload_hash)
+                esc(&n.payload_hash),
+                encode_content_refs(&n.fragments),
+                encode_content_refs(&n.attachments)
             ));
         }
         let uploaded = op
@@ -698,6 +770,7 @@ impl SyncEngine {
     pub fn load_operation(path: &Path) -> Result<SyncOperation, SyncError> {
         let text = fs::read_to_string(path).map_err(|e| SyncError::Io(e.to_string()))?;
         let mut op_id = String::new();
+        let mut plan_id = String::new();
         let mut state = OpState::Failed;
         let mut cursor = 0;
         let mut remote_id = String::new();
@@ -710,6 +783,7 @@ impl SyncEngine {
         let mut policy = String::new();
         let mut cap = String::new();
         let mut tick = 1u64;
+        let mut requires_conflict_session = false;
         let mut revisions = Vec::new();
         let mut uploaded = BTreeSet::new();
         let mut published = Vec::new();
@@ -719,6 +793,7 @@ impl SyncEngine {
             match p.first().copied() {
                 Some("op") if p.len() >= 6 => {
                     op_id = unesc(p[1]);
+                    plan_id = unesc(p[2]);
                     state = OpState::parse(p[3]);
                     cursor = p[4].parse().unwrap_or(0);
                     remote_id = unesc(p[5]);
@@ -738,6 +813,7 @@ impl SyncEngine {
                     policy = unesc(p[7]);
                     cap = unesc(p[8]);
                     tick = p[9].parse().unwrap_or(1);
+                    requires_conflict_session = p.get(10).map(|v| *v == "true").unwrap_or(false);
                 }
                 Some("rev") if p.len() >= 5 => {
                     let parents = if p[2].is_empty() {
@@ -771,6 +847,16 @@ impl SyncEngine {
                         parents,
                         links,
                         payload_hash: unesc(p[4]),
+                        fragments: if p.len() > 5 {
+                            decode_content_refs(p[5])?
+                        } else {
+                            vec![]
+                        },
+                        attachments: if p.len() > 6 {
+                            decode_content_refs(p[6])?
+                        } else {
+                            vec![]
+                        },
                     });
                 }
                 Some("state") if p.len() >= 4 => {
@@ -795,7 +881,7 @@ impl SyncEngine {
             Some(expected_token)
         };
         let plan = SyncPlan {
-            plan_id: String::new(),
+            plan_id,
             remote_id,
             ref_name,
             direction,
@@ -806,7 +892,7 @@ impl SyncEngine {
             policy_version: policy,
             capability_snapshot: cap,
             upload_revisions: revisions,
-            requires_conflict_session: false,
+            requires_conflict_session,
             created_tick: tick,
         };
         Ok(SyncOperation {
@@ -819,6 +905,120 @@ impl SyncEngine {
             last_remote_token: last_token,
         })
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConflictPublishResult {
+    pub revision_id: String,
+    pub cas_token: u64,
+    pub published_nodes: usize,
+}
+
+/// Publish the revision selected by a resolved conflict session using CAS
+/// against the session's observed remote head. Content references
+/// (attachments/fragments) travel with the uploaded revision nodes and are
+/// preserved in the remote CAS store.
+pub fn publish_conflict_session(
+    remote: &mut RemoteStore,
+    local: &LocalRepo,
+    ref_name: &str,
+    session: &mut ConflictResolutionSession,
+    expected_version: u64,
+) -> Result<ConflictPublishResult, SyncError> {
+    let decision = session
+        .decision
+        .as_ref()
+        .ok_or_else(|| SyncError::InvalidState("conflict session has no decision".into()))?;
+    let target = decision.revision().as_str().to_string();
+    let session_remote = session.remote.as_str().to_string();
+    let remote_head = remote.head(ref_name).cloned();
+    if remote_head.as_ref().map(|r| r.head.as_str()) != Some(session_remote.as_str()) {
+        return Err(SyncError::CasConflict {
+            expected: Some(session_remote.clone()),
+            actual: remote_head.map(|r| r.head),
+        });
+    }
+    let token =
+        remote_head
+            .as_ref()
+            .map(|r| r.cas_token)
+            .ok_or_else(|| SyncError::CasConflict {
+                expected: Some(session_remote.clone()),
+                actual: None,
+            })?;
+    let mut preview = session.clone();
+    preview
+        .publish(expected_version)
+        .map_err(|e| SyncError::InvalidState(e.to_string()))?;
+
+    // Collect target and all missing local ancestors/link targets needed for
+    // closure. Existing remote revisions need not be uploaded again.
+    let mut upload_map = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![target.clone()];
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id.clone()) || remote.revisions.contains_key(&id) {
+            continue;
+        }
+        let node = local
+            .revisions
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| SyncError::UnknownRevision(id.clone()))?;
+        for parent in &node.parents {
+            stack.push(parent.clone());
+        }
+        for link in &node.links {
+            stack.push(link.target_revision.clone());
+        }
+        upload_map.insert(id, node);
+    }
+    if target != session_remote
+        && !remote.revisions.contains_key(&target)
+        && !upload_map.contains_key(&target)
+    {
+        return Err(SyncError::UnknownRevision(target));
+    }
+    let nodes: Vec<RevisionNode> = upload_map.into_values().collect();
+
+    let mut fragments = remote.fragments.clone();
+    let mut attachments = remote.attachments.clone();
+    for n in &nodes {
+        merge_content_map(&mut fragments, &n.fragments, "fragment")?;
+        merge_content_map(&mut attachments, &n.attachments, "attachment")?;
+    }
+    let mut available: BTreeSet<String> = remote.revisions.keys().cloned().collect();
+    for n in &nodes {
+        available.insert(n.revision_id.clone());
+    }
+    available.insert(target.clone());
+    let mut missing = Vec::new();
+    for n in &nodes {
+        for l in &n.links {
+            if !available.contains(&l.target_revision) {
+                missing.push(format!(
+                    "{} -> {} (link {})",
+                    n.revision_id, l.target_revision, l.link_id
+                ));
+            }
+        }
+    }
+    if !missing.is_empty() {
+        return Err(SyncError::LinkClosureIncomplete { missing });
+    }
+    let cas_token = remote.cas_publish_ref(
+        ref_name,
+        Some(&session_remote),
+        Some(token),
+        &target,
+        &nodes,
+    )?;
+    *session = preview;
+    Ok(ConflictPublishResult {
+        revision_id: target,
+        cas_token,
+        published_nodes: nodes.len(),
+    })
 }
 
 fn esc(s: &str) -> String {
@@ -848,4 +1048,38 @@ fn unesc(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).to_string()
+}
+
+fn encode_content_refs(refs: &[ContentRef]) -> String {
+    refs.iter()
+        .map(|r| format!("{}~{}~{}", esc(&r.id), esc(&r.content_hash), r.size))
+        .collect::<Vec<_>>()
+        .join("::")
+}
+
+fn decode_content_refs(raw: &str) -> Result<Vec<ContentRef>, SyncError> {
+    if raw.is_empty() {
+        return Ok(vec![]);
+    }
+    raw.split("::")
+        .map(|item| {
+            let mut it = item.split('~');
+            let id = unesc(it.next().unwrap_or(""));
+            let content_hash = unesc(it.next().unwrap_or(""));
+            let size = it
+                .next()
+                .unwrap_or("0")
+                .parse::<u64>()
+                .map_err(|_| SyncError::InvalidState("invalid content ref size".into()))?;
+            let r = ContentRef {
+                id,
+                content_hash,
+                size,
+            };
+            if !valid_content_ref(&r) || it.next().is_some() {
+                return Err(SyncError::InvalidState("invalid content ref".into()));
+            }
+            Ok(r)
+        })
+        .collect()
 }

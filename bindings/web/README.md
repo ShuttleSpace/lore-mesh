@@ -41,3 +41,7 @@ object, and supports export/restore as the backup path.
   when the page/worker is closed.
 - No remote sync or Lore gateway; `capabilities().remoteSync` is `UNSUPPORTED_NO_BROWSER_GATEWAY`.
 - Safari/Firefox and large-repository/quota stress tests are not verified yet.
+
+## Host bridge
+
+`src/host_bridge.js` provides the browser-side OPFS Host bridge scaffold (`createWebHostBridge`, `createOpfsWebHostBridge`, `installWebHostBridge`) with handle-based read/write/seek/fsync/lock/atomic-replace/close operations and a Promise-based `call(method, args)` protocol. Run `npm run test:host` for the Node protocol test. The Rust/WASM async adapter that forwards `lo-host-web` calls into this bridge is still pending.

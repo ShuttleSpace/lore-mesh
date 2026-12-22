@@ -1,7 +1,9 @@
 //! Durable sync-operation and transfer-session persistence through the
 //! control store's versioned aggregate table.
 use crate::sync::{OpState, RemoteStore, SyncError, SyncOperation};
-use crate::transfer::{Direction, TransferCapability, TransferItem, TransferSession, TransferState};
+use crate::transfer::{
+    Direction, TransferCapability, TransferItem, TransferSession, TransferState,
+};
 use lo_state_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
 
@@ -65,7 +67,11 @@ impl SyncCursor {
         }
     }
 
-    pub fn save_to_store(&self, store: &mut Store, expected_version: u64) -> Result<u64, SyncError> {
+    pub fn save_to_store(
+        &self,
+        store: &mut Store,
+        expected_version: u64,
+    ) -> Result<u64, SyncError> {
         let json = serde_json::to_string(self).map_err(|e| SyncError::Io(e.to_string()))?;
         let id = Self::cursor_id(&self.remote_id, &self.ref_name);
         store
@@ -85,8 +91,8 @@ impl SyncCursor {
         else {
             return Ok(None);
         };
-        let cursor = serde_json::from_str(&rec.state_json)
-            .map_err(|e| SyncError::Io(e.to_string()))?;
+        let cursor =
+            serde_json::from_str(&rec.state_json).map_err(|e| SyncError::Io(e.to_string()))?;
         Ok(Some((cursor, rec.version)))
     }
 
@@ -328,6 +334,8 @@ mod tests {
                     parents: vec![],
                     links: vec![],
                     payload_hash: "h".into(),
+                    fragments: vec![],
+                    attachments: vec![],
                 },
             )]),
             refs: BTreeMap::from([("main".into(), "r1".into())]),
@@ -417,6 +425,8 @@ mod tests {
             parents: vec![],
             links: vec![],
             payload_hash: "h1".into(),
+            fragments: vec![],
+            attachments: vec![],
         };
         remote.seed_revision(base.clone());
         remote.seed_ref("main", "r1");
@@ -428,6 +438,8 @@ mod tests {
                     parents: vec!["r1".into()],
                     links: vec![],
                     payload_hash: "h2".into(),
+                    fragments: vec![],
+                    attachments: vec![],
                 },
             )]),
             refs: BTreeMap::from([("main".into(), "r2".into())]),
@@ -463,5 +475,4 @@ mod tests {
             Err(SyncError::Io(_))
         ));
     }
-
 }

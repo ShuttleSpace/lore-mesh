@@ -146,6 +146,8 @@ mod tests {
             parents: vec![],
             links: vec![],
             payload_hash: "h1".into(),
+            fragments: vec![],
+            attachments: vec![],
         };
         remote.seed_revision(base.clone());
         remote.seed_ref("main", "r1");
@@ -158,6 +160,8 @@ mod tests {
                 target_path: None,
             }],
             payload_hash: "h2".into(),
+            fragments: vec![],
+            attachments: vec![],
         };
         let local = LocalRepo {
             revisions: BTreeMap::from([("r1".into(), base.clone()), ("r2".into(), l2.clone())]),
@@ -225,6 +229,8 @@ mod tests {
                 target_path: None,
             }],
             payload_hash: "h3".into(),
+            fragments: vec![],
+            attachments: vec![],
         };
         let mut local_bad = local.clone();
         local_bad.revisions.insert("r3".into(), bad);
@@ -280,6 +286,8 @@ mod tests {
                     parents: vec!["r1".into()],
                     links: vec![],
                     payload_hash: "h9".into(),
+                    fragments: vec![],
+                    attachments: vec![],
                 },
             )]),
             ..RemoteStore::new("origin")
@@ -309,5 +317,152 @@ mod tests {
         drop(ops);
         assert_eq!(r_ok.head("main").unwrap().head, "r2");
         assert_eq!(r_fail.head("main").unwrap().head, "r1");
+    }
+    fn content_ref(id: &str, byte: char) -> ContentRef {
+        ContentRef {
+            id: id.into(),
+            content_hash: std::iter::repeat(byte).take(64).collect(),
+            size: 42,
+        }
+    }
+
+    #[test]
+    fn attachments_and_fragments_preserved_through_push_and_operation_persistence() {
+        let mut remote = RemoteStore::new("origin");
+        let frag = content_ref("frag-1", 'a');
+        let att = content_ref("att-1", 'b');
+        let node = RevisionNode {
+            revision_id: "r1".into(),
+            parents: vec![],
+            links: vec![],
+            payload_hash: "h1".into(),
+            fragments: vec![frag.clone()],
+            attachments: vec![att.clone()],
+        };
+        let local = LocalRepo {
+            revisions: BTreeMap::from([("r1".into(), node)]),
+            refs: BTreeMap::from([("main".into(), "r1".into())]),
+        };
+        let mut op = SyncEngine::begin(
+            "op-content",
+            SyncEngine::plan(&remote, &local, "main", "pol1", "cap1"),
+        );
+        assert_eq!(
+            SyncEngine::execute(&mut op, &mut remote, "pol1", "cap1", TransportFault::None)
+                .unwrap(),
+            OpState::RefPublished
+        );
+        assert_eq!(remote.fragments.get("frag-1"), Some(&frag));
+        assert_eq!(remote.attachments.get("att-1"), Some(&att));
+        assert_eq!(remote.revisions["r1"].fragments, vec![frag.clone()]);
+        assert_eq!(remote.revisions["r1"].attachments, vec![att.clone()]);
+
+        let path = std::env::temp_dir().join(format!("lo-sync-content-{}.op", std::process::id()));
+        SyncEngine::save_operation(&op, &path).unwrap();
+        let loaded = SyncEngine::load_operation(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(loaded.plan.upload_revisions.len(), 1);
+        assert_eq!(loaded.plan.upload_revisions[0].fragments, vec![frag]);
+        assert_eq!(loaded.plan.upload_revisions[0].attachments, vec![att]);
+    }
+
+    #[test]
+    fn conflict_session_publication_cas_and_content_preservation() {
+        use lo_domain::{
+            BranchId, ConflictDecision, ConflictResolutionSession, ConflictSessionState, RepoId,
+            RevisionId, SessionId, ValidatorStamp,
+        };
+        let mut remote = RemoteStore::new("origin");
+        let remote_node = RevisionNode {
+            revision_id: "r-remote".into(),
+            parents: vec![],
+            links: vec![],
+            payload_hash: "hr".into(),
+            fragments: vec![],
+            attachments: vec![],
+        };
+        remote.seed_revision(remote_node);
+        remote.seed_ref("main", "r-remote");
+        let frag = content_ref("frag-local", 'c');
+        let att = content_ref("att-local", 'd');
+        let local_node = RevisionNode {
+            revision_id: "r-local".into(),
+            parents: vec!["r-base".into()],
+            links: vec![],
+            payload_hash: "hl".into(),
+            fragments: vec![frag.clone()],
+            attachments: vec![att.clone()],
+        };
+        let local = LocalRepo {
+            revisions: BTreeMap::from([
+                (
+                    "r-base".into(),
+                    RevisionNode {
+                        revision_id: "r-base".into(),
+                        parents: vec![],
+                        links: vec![],
+                        payload_hash: "hb".into(),
+                        fragments: vec![],
+                        attachments: vec![],
+                    },
+                ),
+                ("r-local".into(), local_node),
+            ]),
+            refs: BTreeMap::from([("main".into(), "r-local".into())]),
+        };
+        let local_id = RevisionId::parse("r-local").unwrap();
+        let mut session = ConflictResolutionSession::new(
+            SessionId::parse("sess-1").unwrap(),
+            RepoId::parse("repo-1").unwrap(),
+            BranchId::parse("main").unwrap(),
+            None,
+            local_id.clone(),
+            RevisionId::parse("r-remote").unwrap(),
+        )
+        .unwrap();
+        session
+            .resolve(
+                1,
+                ConflictDecision::KeepLocal {
+                    revision: local_id.clone(),
+                },
+                "rule-1",
+                ValidatorStamp::new("validator", "1", "cfg").unwrap(),
+            )
+            .unwrap();
+        let result =
+            publish_conflict_session(&mut remote, &local, "main", &mut session, 2).unwrap();
+        assert_eq!(result.revision_id, "r-local");
+        assert_eq!(result.published_nodes, 2);
+        assert_eq!(session.state, ConflictSessionState::Published);
+        assert_eq!(remote.head("main").unwrap().head, "r-local");
+        assert_eq!(remote.fragments.get("frag-local"), Some(&frag));
+        assert_eq!(remote.attachments.get("att-local"), Some(&att));
+
+        // A stale session cannot overwrite a moved remote head.
+        let mut stale = ConflictResolutionSession::new(
+            SessionId::parse("sess-2").unwrap(),
+            RepoId::parse("repo-1").unwrap(),
+            BranchId::parse("main").unwrap(),
+            None,
+            local_id,
+            RevisionId::parse("r-remote").unwrap(),
+        )
+        .unwrap();
+        stale
+            .resolve(
+                1,
+                ConflictDecision::KeepRemote {
+                    revision: RevisionId::parse("r-remote").unwrap(),
+                },
+                "rule-1",
+                ValidatorStamp::new("validator", "1", "cfg").unwrap(),
+            )
+            .unwrap();
+        let before = remote.clone();
+        let err = publish_conflict_session(&mut remote, &local, "main", &mut stale, 2).unwrap_err();
+        assert!(matches!(err, SyncError::CasConflict { .. }));
+        assert_eq!(remote, before);
+        assert_eq!(stale.state, ConflictSessionState::Resolved);
     }
 }

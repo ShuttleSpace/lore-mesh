@@ -7,6 +7,8 @@ fn rev(id: &str, parent: Option<&str>, links: Vec<LinkRecord>) -> RevisionNode {
         parents: parent.into_iter().map(str::to_string).collect(),
         links,
         payload_hash: format!("hash-{id}"),
+        fragments: vec![],
+        attachments: vec![],
     }
 }
 
