@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::Mutex;
 
 pub const CAPI_DEFAULT_LIB: &str = "/tmp/lore-target-capi/release/liblore.dylib";
 
@@ -122,6 +123,27 @@ struct LoreRevisionSyncArgs {
 }
 
 #[repr(C)]
+struct LoreRepositoryStatusArgs {
+    staged: u8,
+    scan: u8,
+    check_dirty: u8,
+    reset: u8,
+    sync_point: u8,
+    revision_only: u8,
+    count: u8,
+    paths: LoreStringArray,
+}
+
+#[repr(C)]
+struct LoreStatusRevisionData {
+    repository: [u8; 16],
+    branch: [u8; 16],
+    branch_name: LoreString,
+    revision: [u8; 32],
+    revision_number: u64,
+}
+
+#[repr(C)]
 struct LoreBranchCreateArgs {
     branch: LoreString,
     category: LoreString,
@@ -147,9 +169,17 @@ struct LoreEventCallbackConfig {
     func: Option<extern "C" fn(*const LoreEvent, u64)>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusReport {
+    pub branch_name: String,
+    pub revision: String,
+    pub revision_number: u64,
+}
+
 struct CallbackState {
     status: AtomicI32,
     ended: AtomicBool,
+    revision: Mutex<Option<StatusReport>>,
 }
 
 extern "C" fn on_event(event: *const LoreEvent, user_context: u64) {
@@ -164,6 +194,23 @@ extern "C" fn on_event(event: *const LoreEvent, user_context: u64) {
     }
     if event.tag == 5 {
         state.ended.store(true, Ordering::SeqCst);
+    }
+    if event.tag == 153 {
+        // SAFETY: event.tag identifies the status-revision event whose payload
+        // begins at the union offset (8 bytes) in lore_event_t.
+        let data = unsafe { &*((event as *const LoreEvent as *const u8).add(8) as *const LoreStatusRevisionData) };
+        let name = if data.branch_name.ptr.is_null() || data.branch_name.len == 0 {
+            String::new()
+        } else {
+            let bytes = unsafe { std::slice::from_raw_parts(data.branch_name.ptr, data.branch_name.len) };
+            String::from_utf8_lossy(bytes).into_owned()
+        };
+        let revision: String = data.revision.iter().map(|b| format!("{b:02x}")).collect();
+        *state.revision.lock().unwrap_or_else(|e| e.into_inner()) = Some(StatusReport {
+            branch_name: name,
+            revision,
+            revision_number: data.revision_number,
+        });
     }
 }
 
@@ -192,6 +239,11 @@ type RevisionSyncFn = unsafe extern "C" fn(
     *const LoreRevisionSyncArgs,
     LoreEventCallbackConfig,
 ) -> i32;
+type RepositoryStatusFn = unsafe extern "C" fn(
+    *const LoreGlobalArgs,
+    *const LoreRepositoryStatusArgs,
+    LoreEventCallbackConfig,
+) -> i32;
 type BranchCreateFn = unsafe extern "C" fn(
     *const LoreGlobalArgs,
     *const LoreBranchCreateArgs,
@@ -206,6 +258,7 @@ pub struct CapiLore {
     revision_commit: RevisionCommitFn,
     branch_push: BranchPushFn,
     revision_sync: RevisionSyncFn,
+    repository_status: RepositoryStatusFn,
     branch_create: BranchCreateFn,
     shutdown: ShutdownFn,
 }
@@ -260,6 +313,10 @@ impl CapiLore {
             *lib.get::<RevisionSyncFn>(b"lore_revision_sync\0")
                 .map_err(|e| CapiError(format!("symbol lore_revision_sync: {e}")))?
         };
+        let repository_status = unsafe {
+            *lib.get::<RepositoryStatusFn>(b"lore_repository_status\0")
+                .map_err(|e| CapiError(format!("symbol lore_repository_status: {e}")))?
+        };
         let branch_create = unsafe {
             *lib.get::<BranchCreateFn>(b"lore_branch_create\0")
                 .map_err(|e| CapiError(format!("symbol lore_branch_create: {e}")))?
@@ -268,7 +325,7 @@ impl CapiLore {
             *lib.get::<ShutdownFn>(b"lore_shutdown\0")
                 .map_err(|e| CapiError(format!("symbol lore_shutdown: {e}")))?
         };
-        Ok(Self { lib, create_repository, file_stage, revision_commit, branch_push, revision_sync, branch_create, shutdown })
+        Ok(Self { lib, create_repository, file_stage, revision_commit, branch_push, revision_sync, repository_status, branch_create, shutdown })
     }
 
     /// Create an offline repository at `repository_path` using the public API.
@@ -286,7 +343,7 @@ impl CapiLore {
             g.local = 1;
             g
         };
-        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false), revision: Mutex::new(None) };
         let args = LoreRepositoryCreateArgs {
             repository_url: name,
             description: LoreString { ptr: ptr::null(), len: 0 },
@@ -318,7 +375,7 @@ impl CapiLore {
             use_shared_store: 0,
             shared_store_path: LoreString { ptr: ptr::null(), len: 0 },
         };
-        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false), revision: Mutex::new(None) };
         let rc = unsafe { (self.create_repository)(&globals, &args, callback_config(&state)) };
         check_call("lore_repository_create", rc, &state)
     }
@@ -338,7 +395,7 @@ impl CapiLore {
             branch: LoreString::from_bytes(branch),
             fast_forward_merge: u8::from(fast_forward_merge),
         };
-        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false), revision: Mutex::new(None) };
         let rc = unsafe { (self.branch_push)(&globals, &args, callback_config(&state)) };
         check_call("lore_branch_push", rc, &state)
     }
@@ -365,7 +422,7 @@ impl CapiLore {
             dependency_depth_limit: 0,
             view: LoreString { ptr: ptr::null(), len: 0 },
         };
-        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false), revision: Mutex::new(None) };
         let rc = unsafe { (self.revision_sync)(&globals, &args, callback_config(&state)) };
         check_call("lore_revision_sync", rc, &state)
     }
@@ -389,9 +446,38 @@ impl CapiLore {
             case_change: 0,
             scan: 0,
         };
-        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false), revision: Mutex::new(None) };
         let rc = unsafe { (self.file_stage)(&globals, &args, callback_config(&state)) };
         check_call("lore_file_stage", rc, &state)
+    }
+
+    /// Read branch/revision status through the public C API.
+    pub fn status(&self, repository_path: &Path) -> Result<StatusReport, CapiError> {
+        let path = repository_path
+            .to_str()
+            .ok_or_else(|| CapiError("repository path is not UTF-8".into()))?;
+        let globals = unsafe {
+            let mut g: LoreGlobalArgs = std::mem::zeroed();
+            g.repository_path = LoreString::from_bytes(path);
+            g.working_directory = LoreString::from_bytes(path);
+            g.offline = 1;
+            g.local = 1;
+            g
+        };
+        let args = LoreRepositoryStatusArgs {
+            staged: 1,
+            scan: 1,
+            check_dirty: 0,
+            reset: 0,
+            sync_point: 0,
+            revision_only: 1,
+            count: 0,
+            paths: LoreStringArray { ptr: ptr::null(), count: 0 },
+        };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false), revision: Mutex::new(None) };
+        let rc = unsafe { (self.repository_status)(&globals, &args, callback_config(&state)) };
+        check_call("lore_repository_status", rc, &state)?;
+        state.revision.into_inner().unwrap_or_else(|e| e.into_inner()).ok_or_else(|| CapiError("lore_repository_status returned no revision event".into()))
     }
 
     /// Commit staged changes through the public C API.
@@ -421,7 +507,7 @@ impl CapiLore {
             metadata_values: empty_array,
             metadata_formats: LoreMetadataTypeArray { ptr: ptr::null(), count: 0 },
         };
-        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false), revision: Mutex::new(None) };
         let rc = unsafe { (self.revision_commit)(&globals, &args, callback_config(&state)) };
         check_call("lore_revision_commit", rc, &state)
     }
@@ -439,7 +525,7 @@ impl CapiLore {
             g.local = 1;
             g
         };
-        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false), revision: Mutex::new(None) };
         let args = LoreBranchCreateArgs {
             branch: LoreString::from_bytes(branch),
             category: LoreString { ptr: ptr::null(), len: 0 },
@@ -569,6 +655,10 @@ mod tests {
         std::fs::write(dir.join("seed.txt"), "hello\n").unwrap();
         lore.stage_files(&dir, &["seed.txt"]).unwrap();
         lore.commit(&dir, "initial commit").unwrap();
+        let status = lore.status(&dir).unwrap();
+        assert_eq!(status.branch_name, "main");
+        assert_eq!(status.revision_number, 1);
+        assert_eq!(status.revision.len(), 64);
         lore.branch_create(&dir, "feature-capi").unwrap();
         let branches = std::process::Command::new("/tmp/lore-target/release/lore")
             .args(["branch", "list", "--json"])
