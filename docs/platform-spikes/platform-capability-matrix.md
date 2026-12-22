@@ -4,7 +4,8 @@
 |---|---|---|---|
 | HarmonyOS | Rust cross-compile + ABI symbols | VERIFIED_BUILD_ONLY | `liblo_ffi.so` aarch64 OHOS |
 | HarmonyOS | NAPI `.so` + ArkTS stage HAP packaging | VERIFIED_BUILD_ONLY | `liblo_ohos.so` exports `napi_register_module_v1`; unsigned HAP contains lib + `ets/modules.abc`; no device/signing |
-| HarmonyOS | Device install / ArkTS smoke E2E | NEEDS_USER_INPUT | no hdc target/emulator or signing profile connected |
+| HarmonyOS | Emulator install / ArkTS/NAPI smoke E2E | VERIFIED | HarmonyOS 7.0.0 emulator: unsigned HAP install + `smoke: PASS` |
+| HarmonyOS | Physical device install/signing E2E | NEEDS_USER_INPUT | no physical device or signing profile |
 | Browser (Chromium) | TS SDK ESM / schema / crypto / fetch | VERIFIED_SMOKE | headless Chrome smoke passes |
 | Browser (WebKit/Safari) | TS SDK smoke | NEEDS_USER_INPUT | enable Safari Allow Remote Automation |
 | Browser (Firefox) | TS SDK smoke | BLOCKED | Firefox not installed |

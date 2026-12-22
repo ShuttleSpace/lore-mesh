@@ -10,7 +10,7 @@
 > hvigor [32mFinished :entry:default@ProcessIntegratedHsp... after 1 ms [39m
 > hvigor [32mFinished :entry:default@BuildNativeWithCmake... after 1 ms [39m
 > hvigor [32mUP-TO-DATE :entry:default@MakePackInfo...  [39m
-> hvigor [32mFinished :entry:default@SyscapTransform... after 6 ms [39m
+> hvigor [32mFinished :entry:default@SyscapTransform... after 13 ms [39m
 > hvigor [32mUP-TO-DATE :entry:default@ProcessProfile...  [39m
 > hvigor [32mUP-TO-DATE :entry:default@ProcessRouterMap...  [39m
 > hvigor [32mUP-TO-DATE :entry:default@ProcessShareConfig...  [39m
@@ -31,11 +31,11 @@
 > hvigor [32mFinished :entry:default@SignHap... after 1 ms [39m
 > hvigor [32mFinished :entry:default@CollectDebugSymbol... after 1 ms [39m
 > hvigor [32mFinished :entry:assembleHap... after 1 ms [39m
-> hvigor [32mBUILD SUCCESSFUL in 578 ms [39m
+> hvigor [32mBUILD SUCCESSFUL in 789 ms [39m
 
 33 tasks in total: 15 executed, 18 up-to-date
 staged /Users/humphrey/Project/Combine/lore-mesh/platforms/ohos/entry/libs/arm64-v8a/liblo_ohos.so (386152 bytes)
 packaged /Users/humphrey/Project/Combine/lore-mesh/platforms/ohos/entry/build/default/outputs/default/entry-default-unsigned.hap (405546 bytes)
 warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
-    Finished `release` profile [optimized] target(s) in 0.01s
+    Finished `release` profile [optimized] target(s) in 0.04s
 > hvigor [33mWARN: No signingConfig found for product default[39m

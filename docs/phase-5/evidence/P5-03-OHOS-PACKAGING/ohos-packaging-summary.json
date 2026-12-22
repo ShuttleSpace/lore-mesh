@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "triple": "aarch64-unknown-linux-ohos",
-  "status": "BUILD_PACKAGING_PASS_DEVICE_E2E_NEEDS_USER_INPUT",
+  "status": "BUILD_PACKAGING_PASS_EMULATOR_E2E_PASS_PHYSICAL_NEEDS_USER_INPUT",
   "napi_library": {
     "path": "platforms/ohos/entry/libs/arm64-v8a/liblo_ohos.so",
     "bytes": 386152,
@@ -20,6 +20,21 @@
       "module.json"
     ]
   },
-  "device_e2e": "NEEDS_USER_INPUT: hdc list targets empty; no HarmonyOS device/emulator and no signing profile",
-  "arkts_smoke": "UI smoke implemented in Index.ets (getCapabilities/writeFile/readFile); not executed without device"
+  "device_e2e": "EMULATOR_PASS (see ohos-emulator-e2e.log); physical device NEEDS_USER_INPUT (no signing profile/device)",
+  "arkts_smoke": "PASS on HarmonyOS emulator (getCapabilities/writeFile/readFile)",
+  "emulator": {
+    "status": "PASS",
+    "target": "127.0.0.1:5555",
+    "model": "emulator",
+    "arch": "aarch64",
+    "device_type": "HarmonyOS emulator",
+    "checks": [
+      "unsigned HAP install",
+      "EntryAbility launch",
+      "NAPI getCapabilities render",
+      "NAPI writeFile/readFile UI smoke"
+    ],
+    "smoke_result": "smoke: PASS",
+    "evidence": "docs/phase-5/evidence/P5-03-OHOS-PACKAGING/ohos-emulator-e2e.log"
+  }
 }

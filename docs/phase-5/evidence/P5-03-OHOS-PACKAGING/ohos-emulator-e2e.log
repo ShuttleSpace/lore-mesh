@@ -1,0 +1,8 @@
+hdc target: 127.0.0.1:5555
+device: model=emulator arch=aarch64
+[Info]App install path:/Users/humphrey/Project/Combine/lore-mesh/platforms/ohos/entry/build/default/outputs/default/entry-default-unsigned.hap msg:install bundle successfully. 
+AppMod finish
+start ability successfully.
+capabilities rendered: capabilities: {"platform":"ohos-arm64","release_level":"Experimental","stable_gate":"NOT_RUN","capabilities":{"storage":
+click (1104,546): No Error
+smoke: PASS

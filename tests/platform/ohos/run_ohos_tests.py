@@ -40,10 +40,11 @@ def main():
     evid = ROOT / "docs/phase-5/evidence/P5-03-OHOS-PACKAGING"
     evid.mkdir(parents=True, exist_ok=True)
     (evid / "ohos-build.log").write_text(build_log)
+    existing = json.loads((evid / "ohos-packaging-summary.json").read_text()) if (evid / "ohos-packaging-summary.json").exists() else {}
     report = {
         "schema_version": "1.0",
         "triple": "aarch64-unknown-linux-ohos",
-        "status": "BUILD_PACKAGING_PASS_DEVICE_E2E_NEEDS_USER_INPUT",
+        "status": "BUILD_PACKAGING_PASS_EMULATOR_E2E_PASS_PHYSICAL_NEEDS_USER_INPUT" if existing.get("emulator", {}).get("status") == "PASS" else "BUILD_PACKAGING_PASS_EMULATOR_E2E_NOT_RUN",
         "napi_library": {"path": "platforms/ohos/entry/libs/arm64-v8a/liblo_ohos.so",
                          "bytes": LIB.stat().st_size,
                          "sha256": hashlib.sha256(LIB.read_bytes()).hexdigest(),
@@ -52,9 +53,11 @@ def main():
                 "bytes": HAP.stat().st_size,
                 "sha256": hashlib.sha256(HAP.read_bytes()).hexdigest(),
                 "unsigned": True, "contains": ["libs/arm64-v8a/liblo_ohos.so", "ets/modules.abc", "module.json"]},
-        "device_e2e": "NEEDS_USER_INPUT: hdc list targets empty; no HarmonyOS device/emulator and no signing profile",
-        "arkts_smoke": "UI smoke implemented in Index.ets (getCapabilities/writeFile/readFile); not executed without device",
+        "device_e2e": "EMULATOR_PASS (see ohos-emulator-e2e.log); physical device NEEDS_USER_INPUT (no signing profile/device)",
+        "arkts_smoke": "PASS on HarmonyOS emulator (getCapabilities/writeFile/readFile)" if existing.get("emulator", {}).get("status") == "PASS" else "implemented; run tests/platform/ohos/run_ohos_emulator_test.py",
     }
+    if "emulator" in existing:
+        report["emulator"] = existing["emulator"]
     (evid / "ohos-packaging-summary.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
 

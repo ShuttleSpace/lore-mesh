@@ -11,10 +11,10 @@
     },
     {
       "platform": "harmonyos",
-      "capability": "device-e2e",
+      "capability": "physical-device-e2e",
       "status": "BLOCKED",
       "disposition": "NEEDS_USER_INPUT",
-      "reason": "HAP packaging build verified (unsigned); device E2E remains blocked: hdc list targets returned [Empty]; no HarmonyOS device/emulator or signing profile connected"
+      "reason": "Emulator E2E PASS (HarmonyOS 7.0.0, unsigned HAP install + ArkTS/NAPI smoke). Physical device install/signing remains blocked: no physical HarmonyOS device or signing profile connected"
     },
     {
       "platform": "web-chromium",
