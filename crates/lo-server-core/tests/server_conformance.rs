@@ -1926,6 +1926,7 @@ fn audit_http_worm_anchor_failure_blocks_critical_write() {
     let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
     cfg.audit_checkpoint_interval = 1;
     cfg.audit_worm_url = Some(format!("http://{worm_addr}/worm"));
+    cfg.audit_worm_retention_secs = Some(86_400);
     let srv = Arc::new(Server::new(cfg).unwrap());
     let listener = srv.bind().unwrap();
     let addr = listener.local_addr().unwrap();
@@ -1950,7 +1951,22 @@ fn audit_http_worm_anchor_failure_blocks_critical_write() {
     for req in requests.iter() {
         assert!(req.starts_with("POST /worm HTTP/1.1"), "{req}");
         assert!(req.contains("X-WORM-Idempotency-Key:"), "{req}");
+        assert!(req.contains("X-WORM-Mode: COMPLIANCE"), "{req}");
+        assert!(req.contains("X-WORM-Retention-Seconds: 86400"), "{req}");
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn audit_worm_config_requires_https_outside_loopback_and_nonzero_retention() {
+    let dir = tmpdir("wormconfig");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.audit_worm_url = Some("http://worm.example.com/audit".into());
+    assert!(Server::new(cfg).is_err());
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.audit_worm_url = Some("https://worm.example.com/audit".into());
+    cfg.audit_worm_retention_secs = Some(0);
+    assert!(Server::new(cfg).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

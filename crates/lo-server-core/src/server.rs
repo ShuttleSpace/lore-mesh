@@ -48,6 +48,7 @@ pub struct ServerConfig {
     pub max_connections: usize,
     pub audit_anchor: Option<PathBuf>,
     pub audit_worm_url: Option<String>,
+    pub audit_worm_retention_secs: Option<u64>,
     pub audit_checkpoint_interval: u64,
     pub audit_retention: usize,
     pub event_retention: usize,
@@ -68,6 +69,7 @@ impl ServerConfig {
             max_connections: 256,
             audit_anchor: None,
             audit_worm_url: None,
+            audit_worm_retention_secs: None,
             audit_checkpoint_interval: 32,
             audit_retention: 100_000,
             event_retention: 100_000,
@@ -97,6 +99,22 @@ impl ServerConfig {
         }
         if self.max_connections == 0 {
             return Err("max_connections must be greater than zero".into());
+        }
+        if let Some(url) = &self.audit_worm_url {
+            let rest = url
+                .strip_prefix("https://")
+                .or_else(|| url.strip_prefix("http://"))
+                .ok_or_else(|| "audit_worm_url must be http(s)".to_string())?;
+            if url.starts_with("http://") {
+                let host = rest.split('/').next().unwrap_or("");
+                let host = host.split(':').next().unwrap_or("");
+                if !matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
+                    return Err("audit_worm_url must use https outside loopback".into());
+                }
+            }
+            if matches!(self.audit_worm_retention_secs, Some(0)) {
+                return Err("audit_worm_retention_secs must be greater than zero".into());
+            }
         }
         if self.audit_checkpoint_interval == 0 {
             return Err("audit_checkpoint_interval must be greater than zero".into());
@@ -1001,7 +1019,7 @@ fn append_anchor_for_config(config: &ServerConfig, cp: &Json) -> Result<(), Stri
         append_audit_anchor(anchor, cp)?;
     }
     if let Some(url) = &config.audit_worm_url {
-        append_audit_anchor_http(url, cp)?;
+        append_audit_anchor_http(url, config.audit_worm_retention_secs, cp)?;
     }
     Ok(())
 }
@@ -1668,15 +1686,22 @@ fn http_get_text(url: &str) -> Result<String, String> {
     Ok(body)
 }
 
-fn append_audit_anchor_http(url: &str, checkpoint: &Json) -> Result<(), String> {
+fn append_audit_anchor_http(
+    url: &str,
+    retention_secs: Option<u64>,
+    checkpoint: &Json,
+) -> Result<(), String> {
     let body = checkpoint.dump();
     let key = sha256_hex(body.as_bytes());
-    let (status, _) = http_json_request(
-        "POST",
-        url,
-        &[("X-WORM-Idempotency-Key", &key)],
-        Some(&body),
-    )
+    let mut headers = vec![
+        ("X-WORM-Idempotency-Key", key.as_str()),
+        ("X-WORM-Mode", "COMPLIANCE"),
+    ];
+    let retention = retention_secs.map(|s| s.to_string());
+    if let Some(r) = &retention {
+        headers.push(("X-WORM-Retention-Seconds", r));
+    }
+    let (status, _) = http_json_request("POST", url, &headers, Some(&body))
     .map_err(|e| format!("audit WORM anchor unavailable: {e}"))?;
     if !(200..300).contains(&status.parse::<u16>().unwrap_or(0)) {
         return Err(format!("audit WORM anchor unavailable: HTTP {status}"));

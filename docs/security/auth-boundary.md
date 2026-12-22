@@ -30,3 +30,5 @@ V0.1 ships as a local single-admin, single-organization deployment with an optio
 - The file anchor is the implemented WORM-style append adapter; `--audit-worm-url` configures an HTTP(S) WORM sink that receives signed audit checkpoints via idempotent POST and fails closed when unavailable. Production object-lock policy/retention remains a deployment integration boundary.
 
 Audit checkpoints remain verifiable after tail retention: `/v1/audit/verify` reloads and verifies the full `audit.jsonl` chain plus `audit-archive.jsonl` prefix against signed checkpoints/anchors.
+
+Audit WORM anchors are sent with `X-WORM-Mode: COMPLIANCE` and optional `X-WORM-Retention-Seconds` (`--audit-worm-retention-secs`); non-loopback WORM URLs require HTTPS and zero retention is rejected at startup. The server still relies on the external WORM store enforcing object lock/retention semantics.
