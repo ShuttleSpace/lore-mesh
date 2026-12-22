@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const CONTRACT_VERSION: &str = "1.0.0";
 pub const CONTROL_DB_FILE: &str = "state.db";
@@ -280,10 +280,21 @@ pub enum OidcPublicKey {
     Rsa { n: Vec<u8>, e: Vec<u8> },
 }
 #[derive(Clone, Debug)]
+pub enum OidcSource {
+    File(PathBuf),
+    Discovery(String),
+}
+#[derive(Clone, Debug)]
+pub struct OidcKeysCache {
+    pub keys: Vec<OidcKey>,
+    pub last_refresh: Option<Instant>,
+}
+#[derive(Clone, Debug)]
 pub struct OidcConfig {
     pub issuer: String,
     pub audience: Option<String>,
-    pub keys: Vec<OidcKey>,
+    pub source: OidcSource,
+    pub keys: Arc<Mutex<OidcKeysCache>>,
 }
 
 #[derive(Clone, Debug)]
@@ -1029,7 +1040,11 @@ impl Server {
             initial_revision
         };
         if let Some(issuer) = &config.oidc_issuer {
-            let parsed = load_oidc_jwks(issuer, config.oidc_jwks.as_deref())?;
+            let source = match &config.oidc_jwks {
+                Some(path) => OidcSource::File(path.clone()),
+                None => OidcSource::Discovery(issuer.clone()),
+            };
+            let parsed = fetch_oidc_jwks(&source)?;
             let keys = parse_jwks(&parsed)?;
             if keys.is_empty() {
                 return Err("OIDC JWKS contains no usable Ed25519/RSA keys".into());
@@ -1037,7 +1052,8 @@ impl Server {
             st.oidc = Some(OidcConfig {
                 issuer: issuer.clone(),
                 audience: config.oidc_audience.clone(),
-                keys,
+                source,
+                keys: Arc::new(Mutex::new(OidcKeysCache { keys, last_refresh: None })),
             });
         }
         let tls_config = match (&config.tls_cert, &config.tls_key) {
@@ -1438,31 +1454,74 @@ fn http_get_text(url: &str) -> Result<String, String> {
     String::from_utf8(body).map_err(|_| format!("OIDC response from {url} is not UTF-8"))
 }
 
-/// Load the OIDC JWKS from a pinned file, or fetch it once at startup through
-/// the issuer's discovery document. Key rotation requires a server restart.
-fn load_oidc_jwks(issuer: &str, jwks_path: Option<&Path>) -> Result<Json, String> {
-    let raw = if let Some(path) = jwks_path {
-        fs::read_to_string(path).map_err(|e| format!("read OIDC JWKS {}: {e}", path.display()))?
-    } else if issuer.starts_with("https://") || issuer.starts_with("http://") {
-        let base = issuer.trim_end_matches('/');
-        let discovery_raw = http_get_text(&format!("{base}/.well-known/openid-configuration"))?;
-        let discovery = json::parse(&discovery_raw)
-            .map_err(|e| format!("parse OIDC discovery document: {e}"))?;
-        if let Some(doc_issuer) = discovery.get_str("issuer") {
-            if doc_issuer != issuer {
-                return Err(format!(
-                    "OIDC discovery issuer mismatch: configured {issuer}, document {doc_issuer}"
-                ));
+/// Fetch the OIDC JWKS from a pinned file or the issuer's discovery document.
+fn fetch_oidc_jwks(source: &OidcSource) -> Result<Json, String> {
+    let raw = match source {
+        OidcSource::File(path) => fs::read_to_string(path)
+            .map_err(|e| format!("read OIDC JWKS {}: {e}", path.display()))?,
+        OidcSource::Discovery(issuer) => {
+            if !(issuer.starts_with("https://") || issuer.starts_with("http://")) {
+                return Err("OIDC issuer URL must be http(s) or oidc_jwks must be provided".into());
             }
+            let base = issuer.trim_end_matches('/');
+            let discovery_raw = http_get_text(&format!("{base}/.well-known/openid-configuration"))?;
+            let discovery = json::parse(&discovery_raw)
+                .map_err(|e| format!("parse OIDC discovery document: {e}"))?;
+            if let Some(doc_issuer) = discovery.get_str("issuer") {
+                if doc_issuer != issuer {
+                    return Err(format!(
+                        "OIDC discovery issuer mismatch: configured {issuer}, document {doc_issuer}"
+                    ));
+                }
+            }
+            let jwks_uri = discovery
+                .get_str("jwks_uri")
+                .ok_or_else(|| "OIDC discovery document has no jwks_uri".to_string())?;
+            http_get_text(jwks_uri)?
         }
-        let jwks_uri = discovery
-            .get_str("jwks_uri")
-            .ok_or_else(|| "OIDC discovery document has no jwks_uri".to_string())?;
-        http_get_text(jwks_uri)?
-    } else {
-        return Err("OIDC issuer URL must be http(s) or oidc_jwks must be provided".into());
     };
     json::parse(&raw).map_err(|e| format!("parse OIDC JWKS: {e}"))
+}
+
+fn refresh_oidc_keys(oidc: &OidcConfig) -> bool {
+    {
+        let cache = oidc.keys.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(last) = cache.last_refresh {
+            if last.elapsed() < Duration::from_secs(30) {
+                return false;
+            }
+        }
+    }
+    let Ok(parsed) = fetch_oidc_jwks(&oidc.source) else { return false; };
+    let Ok(keys) = parse_jwks(&parsed) else { return false; };
+    if keys.is_empty() {
+        return false;
+    }
+    let mut cache = oidc.keys.lock().unwrap_or_else(|e| e.into_inner());
+    cache.keys = keys;
+    cache.last_refresh = Some(Instant::now());
+    true
+}
+
+fn find_oidc_key(oidc: &OidcConfig, alg: &str, kid: Option<&str>) -> Option<OidcKey> {
+    let find = |cache: &OidcKeysCache| {
+        cache
+            .keys
+            .iter()
+            .find(|k| k.alg == alg && (kid.is_none() || k.kid.as_deref() == kid))
+            .cloned()
+    };
+    {
+        let cache = oidc.keys.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(key) = find(&cache) {
+            return Some(key);
+        }
+    }
+    if refresh_oidc_keys(oidc) {
+        let cache = oidc.keys.lock().unwrap_or_else(|e| e.into_inner());
+        return find(&cache);
+    }
+    None
 }
 
 fn rsa_spki_der(n: &[u8], e: &[u8]) -> Vec<u8> {
@@ -1511,9 +1570,8 @@ fn verify_oidc_token(st: &WebState, oidc: &OidcConfig, token: &str) -> ApiResult
     let alg = header.get_str("alg").unwrap_or("");
     let kid = header.get_str("kid");
     let signing_input = format!("{}.{}", parts[0], parts[1]);
-    let key = oidc.keys.iter().find(|k| {
-        k.alg == alg && (kid.is_none() || k.kid.as_deref() == kid)
-    }).ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "unknown OIDC signing key"))?;
+    let key = find_oidc_key(oidc, alg, kid)
+        .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "unknown OIDC signing key"))?;
     let verified = match &key.public_key {
         OidcPublicKey::Ed25519(pk) => {
             if alg != "EdDSA" { false } else {

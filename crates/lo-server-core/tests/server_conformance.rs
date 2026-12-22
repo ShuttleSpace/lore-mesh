@@ -1795,3 +1795,109 @@ fn oidc_discovery_fetches_jwks_at_startup() {
     assert_eq!(who.get_str("identity_id"), Some(id.as_str()));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn oidc_unknown_kid_refreshes_jwks() {
+    use ed25519_dalek::{Signer, SigningKey};
+    fn b64url(data: &[u8]) -> String {
+        const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let mut out = String::new();
+        for chunk in data.chunks(3) {
+            let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+            let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+            out.push(T[((n >> 18) & 63) as usize] as char);
+            out.push(T[((n >> 12) & 63) as usize] as char);
+            if chunk.len() > 1 { out.push(T[((n >> 6) & 63) as usize] as char); }
+            if chunk.len() > 2 { out.push(T[(n & 63) as usize] as char); }
+        }
+        out
+    }
+    let k1 = SigningKey::from_bytes(&[11u8; 32]);
+    let k2 = SigningKey::from_bytes(&[12u8; 32]);
+    let jwks_doc = |sk: &SigningKey, kid: &str| {
+        Json::obj(vec![(
+            "keys",
+            Json::Arr(vec![Json::obj(vec![
+                ("kty", Json::s("OKP")),
+                ("crv", Json::s("Ed25519")),
+                ("alg", Json::s("EdDSA")),
+                ("kid", Json::s(kid)),
+                ("x", Json::s(&b64url(sk.verifying_key().as_bytes()))),
+            ])]),
+        )])
+        .dump()
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let idp_addr = listener.local_addr().unwrap();
+    let issuer = format!("http://{idp_addr}");
+    let discovery_json = Json::obj(vec![
+        ("issuer", Json::s(&issuer)),
+        ("jwks_uri", Json::s(&format!("{issuer}/jwks"))),
+    ])
+    .dump();
+    let jwks1 = jwks_doc(&k1, "k1");
+    let jwks2 = jwks_doc(&k2, "k2");
+    let idp = thread::spawn(move || {
+        let mut jwks_calls = 0;
+        for _ in 0..4 {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let body = if req.contains("/jwks") {
+                jwks_calls += 1;
+                if jwks_calls == 1 { &jwks1 } else { &jwks2 }
+            } else {
+                &discovery_json
+            };
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(), body
+            );
+            let _ = s.write_all(resp.as_bytes());
+        }
+    });
+    let dir = tmpdir("oidcrotate");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.oidc_issuer = Some(issuer.clone());
+    cfg.oidc_audience = Some("lo-api".into());
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv);
+    thread::spawn(move || s.serve(listener));
+    let admin = srv.admin_token().to_string();
+    let (st, created) = call(
+        addr,
+        "POST",
+        "/v1/identities",
+        Some(&admin),
+        &Json::obj(vec![
+            ("issuer", Json::s(&issuer)),
+            ("subject", Json::s("rot-ext")),
+            ("scopes", Json::Arr(vec![Json::s("events:read")])),
+        ]),
+    );
+    assert_eq!(st, 201, "{}", created.dump());
+    let token_for = |sk: &SigningKey, kid: &str| {
+        let header = b64url(format!(r#"{{"alg":"EdDSA","kid":"{kid}","typ":"JWT"}}"#).as_bytes());
+        let claims = b64url(
+            format!(
+                r#"{{"iss":"{}","sub":"rot-ext","aud":"lo-api","exp":{}}}"#,
+                issuer,
+                now() + 300
+            )
+            .as_bytes(),
+        );
+        let input = format!("{header}.{claims}");
+        format!("{input}.{}", b64url(&sk.sign(input.as_bytes()).to_bytes()))
+    };
+    let t1 = token_for(&k1, "k1");
+    let (st, _) = call(addr, "GET", "/v1/whoami", Some(&t1), &Json::Null);
+    assert_eq!(st, 200);
+    let t2 = token_for(&k2, "k2");
+    let (st, who) = call(addr, "GET", "/v1/whoami", Some(&t2), &Json::Null);
+    assert_eq!(st, 200, "{}", who.dump());
+    idp.join().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
