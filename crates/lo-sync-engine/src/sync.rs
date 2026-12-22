@@ -1,6 +1,7 @@
 //! Sync planning, remote coordination, Link Closure validation, Ref CAS and
 //! recoverable multi-remote operation state. No remote-to-remote bridging and
 //! no last-writer-wins publication.
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -8,14 +9,14 @@ use std::path::Path;
 
 pub const DEFAULT_INTEGRATION_REMOTE: &str = "origin";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinkRecord {
     pub link_id: String,
     pub target_revision: String,
     pub target_path: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RevisionNode {
     pub revision_id: String,
     pub parents: Vec<String>,
@@ -116,7 +117,7 @@ impl RemoteStore {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SyncDirection {
     UpToDate,
     Push,
@@ -161,7 +162,7 @@ impl std::fmt::Display for SyncError {
 }
 impl std::error::Error for SyncError {}
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncPlan {
     pub plan_id: String,
     pub remote_id: String,
@@ -178,7 +179,7 @@ pub struct SyncPlan {
     pub created_tick: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OpState {
     Planned,
     Transferring,
@@ -225,7 +226,7 @@ pub enum TransportFault {
     DropAfterRefCommit,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncOperation {
     pub operation_id: String,
     pub plan: SyncPlan,

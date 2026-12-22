@@ -1,6 +1,8 @@
 //! Data Plane transfer protocol and remote synchronization engine.
+pub mod persist;
 pub mod sync;
 pub mod transfer;
+pub use persist::*;
 pub use sync::*;
 pub use transfer::*;
 

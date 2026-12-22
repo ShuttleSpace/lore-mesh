@@ -200,7 +200,10 @@
     ],
     "lo-sync-engine": [
       "lo-domain",
-      "sha2"
+      "lo-state-store",
+      "sha2",
+      "serde",
+      "serde_json"
     ],
     "lo-bundle": [
       "lo-domain",

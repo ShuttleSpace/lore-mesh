@@ -1,5 +1,6 @@
 //! Versioned Transfer Frame, scoped Transfer Capability, windowed receiver and
 //! resumable state machine. Only remote confirmation marks an object complete.
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -149,13 +150,13 @@ impl TransferFrame {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Direction {
     Upload,
     Download,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransferCapability {
     pub capability_id: String,
     pub subject: String,
@@ -204,7 +205,7 @@ impl TransferCapability {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TransferState {
     Queued,
     Sent,
@@ -226,7 +227,7 @@ impl TransferState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransferItem {
     pub object_id: String,
     pub total_size: u64,
@@ -260,7 +261,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", h.finalize())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransferSession {
     pub session_id: String,
     pub operation_id: String,

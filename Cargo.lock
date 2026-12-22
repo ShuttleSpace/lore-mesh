@@ -546,6 +546,9 @@ name = "lo-sync-engine"
 version = "0.1.0"
 dependencies = [
  "lo-domain",
+ "lo-state-store",
+ "serde",
+ "serde_json",
  "sha2",
 ]
 

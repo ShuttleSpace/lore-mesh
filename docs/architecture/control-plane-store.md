@@ -25,3 +25,7 @@ Event records are persisted in `events.jsonl` (active tail) and `events-archive.
 Transfer sessions are persisted separately in `sessions.json` (atomic rewrite only when a session changes) instead of inside the control-state snapshot; startup loads/migrates legacy embedded sessions. Snapshots include `sessions.json`.
 
 Contract generation now emits deterministic Rust/prost data-plane message types (`bindings/generated/rust/src/data_plane.rs`) from `contracts/protobuf/lo_data_plane.proto`, with a round-trip test in `bindings/generated/rust/tests/data_plane_roundtrip.rs`.
+
+## Sync / transfer aggregates
+
+`lo-sync-engine` persists `SyncOperation` snapshots as `domain_aggregates` kind `sync_operation` and `TransferSession` snapshots (including received chunks and cursors) as kind `transfer_session`. Saves use the existing optimistic version CAS, so a resumed engine detects stale local state before overwriting it.
