@@ -48,6 +48,9 @@ pub struct ServerConfig {
     pub max_connections: usize,
     pub audit_anchor: Option<PathBuf>,
     pub audit_checkpoint_interval: u64,
+    pub oidc_issuer: Option<String>,
+    pub oidc_audience: Option<String>,
+    pub oidc_jwks: Option<PathBuf>,
 }
 impl ServerConfig {
     pub fn loopback(bind: &str, state_dir: PathBuf) -> Self {
@@ -62,6 +65,9 @@ impl ServerConfig {
             max_connections: 256,
             audit_anchor: None,
             audit_checkpoint_interval: 32,
+            oidc_issuer: None,
+            oidc_audience: None,
+            oidc_jwks: None,
         }
     }
     /// Default listen safety: loopback unless public binding is explicit, and a
@@ -263,6 +269,24 @@ impl ApiError {
 type ApiResult<T> = Result<T, ApiError>;
 
 #[derive(Clone, Debug)]
+pub struct OidcKey {
+    pub kid: Option<String>,
+    pub alg: String,
+    pub public_key: OidcPublicKey,
+}
+#[derive(Clone, Debug)]
+pub enum OidcPublicKey {
+    Ed25519([u8; 32]),
+    Rsa { n: Vec<u8>, e: Vec<u8> },
+}
+#[derive(Clone, Debug)]
+pub struct OidcConfig {
+    pub issuer: String,
+    pub audience: Option<String>,
+    pub keys: Vec<OidcKey>,
+}
+
+#[derive(Clone, Debug)]
 pub struct WebState {
     pub identities: BTreeMap<String, Identity>,
     pub tokens: BTreeMap<String, String>, // sha256(token) -> identity_id
@@ -283,6 +307,7 @@ pub struct WebState {
     pub next_id: u64,
     pub next_event_seq: u64,
     pub next_audit_seq: u64,
+    pub oidc: Option<OidcConfig>,
 }
 impl WebState {
     fn new() -> Self {
@@ -306,6 +331,7 @@ impl WebState {
             next_id: 1,
             next_event_seq: 1,
             next_audit_seq: 1,
+            oidc: None,
         }
     }
     fn id(&mut self, prefix: &str) -> String {
@@ -1002,6 +1028,20 @@ impl Server {
         } else {
             initial_revision
         };
+        if let (Some(issuer), Some(jwks_path)) = (&config.oidc_issuer, &config.oidc_jwks) {
+            let raw = fs::read_to_string(jwks_path)
+                .map_err(|e| format!("read OIDC JWKS {}: {e}", jwks_path.display()))?;
+            let parsed = json::parse(&raw).map_err(|e| format!("parse OIDC JWKS: {e}"))?;
+            let keys = parse_jwks(&parsed)?;
+            if keys.is_empty() {
+                return Err("OIDC JWKS contains no usable Ed25519/RSA keys".into());
+            }
+            st.oidc = Some(OidcConfig {
+                issuer: issuer.clone(),
+                audience: config.oidc_audience.clone(),
+                keys,
+            });
+        }
         let tls_config = match (&config.tls_cert, &config.tls_key) {
             (Some(cert_path), Some(key_path)) => {
                 Some(Arc::new(load_tls_config(cert_path, key_path)?))
@@ -1253,20 +1293,168 @@ fn sync_dir(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+fn b64url_decode(s: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut buf: u32 = 0;
+    let mut bits = 0u8;
+    for c in s.bytes() {
+        if c == b'=' {
+            break;
+        }
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return Err("invalid base64url".into()),
+        } as u32;
+        buf = (buf << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Ok(out)
+}
+fn parse_jwks(v: &Json) -> Result<Vec<OidcKey>, String> {
+    let arr = v.get_arr("keys").ok_or("JWKS missing keys array")?;
+    let mut keys = Vec::new();
+    for jwk in arr {
+        let kty = jwk.get_str("kty").unwrap_or("");
+        let kid = jwk.get_str("kid").map(str::to_string);
+        let alg = jwk.get_str("alg").unwrap_or(match kty {
+            "OKP" => "EdDSA",
+            "RSA" => "RS256",
+            _ => "",
+        }).to_string();
+        if kty == "OKP" && jwk.get_str("crv") == Some("Ed25519") {
+            if let Some(x) = jwk.get_str("x") {
+                let bytes = b64url_decode(x)?;
+                if bytes.len() == 32 {
+                    let mut k = [0u8; 32];
+                    k.copy_from_slice(&bytes);
+                    keys.push(OidcKey { kid, alg, public_key: OidcPublicKey::Ed25519(k) });
+                }
+            }
+        } else if kty == "RSA" && alg == "RS256" {
+            if let (Some(n), Some(e)) = (jwk.get_str("n"), jwk.get_str("e")) {
+                let n = b64url_decode(n)?;
+                let e = b64url_decode(e)?;
+                if !n.is_empty() && !e.is_empty() {
+                    keys.push(OidcKey { kid, alg, public_key: OidcPublicKey::Rsa { n, e } });
+                }
+            }
+        }
+    }
+    Ok(keys)
+}
+fn rsa_spki_der(n: &[u8], e: &[u8]) -> Vec<u8> {
+    fn len(out: &mut Vec<u8>, n: usize) {
+        if n < 128 { out.push(n as u8); }
+        else if n < 256 { out.push(0x81); out.push(n as u8); }
+        else { out.push(0x82); out.push((n >> 8) as u8); out.push(n as u8); }
+    }
+    fn der_int(v: &[u8]) -> Vec<u8> {
+        let mut i = 0;
+        while i + 1 < v.len() && v[i] == 0 { i += 1; }
+        let v = &v[i..];
+        let pad = if v[0] & 0x80 != 0 { 1 } else { 0 };
+        let mut out = vec![0x02];
+        len(&mut out, v.len() + pad);
+        if pad == 1 { out.push(0); }
+        out.extend_from_slice(v);
+        out
+    }
+    let mut rsa_pub = der_int(n);
+    rsa_pub.extend(der_int(e));
+    let mut seq = vec![0x30]; len(&mut seq, rsa_pub.len()); seq.extend(rsa_pub);
+    let mut bitstr = vec![0x03]; len(&mut bitstr, seq.len() + 1); bitstr.push(0); bitstr.extend(seq);
+    let mut alg = vec![0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00];
+    let mut out = vec![0x30];
+    len(&mut out, alg.len() + bitstr.len());
+    out.append(&mut alg);
+    out.extend(bitstr);
+    out
+}
+fn verify_oidc_token(st: &WebState, oidc: &OidcConfig, token: &str) -> ApiResult<Identity> {
+    let parts: Vec<&str> = token.split('.').collect();
+    if parts.len() != 3 {
+        return Err(ApiError::new(401, "UNAUTHENTICATED", "invalid token"));
+    }
+    let header_raw = b64url_decode(parts[0])
+        .map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT header"))?;
+    let claims_raw = b64url_decode(parts[1])
+        .map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT claims"))?;
+    let sig = b64url_decode(parts[2])
+        .map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT signature"))?;
+    let header_raw = std::str::from_utf8(&header_raw).map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT header"))?;
+    let claims_raw = std::str::from_utf8(&claims_raw).map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT claims"))?;
+    let header = json::parse(header_raw).map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT header"))?;
+    let claims = json::parse(claims_raw).map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT claims"))?;
+    let alg = header.get_str("alg").unwrap_or("");
+    let kid = header.get_str("kid");
+    let signing_input = format!("{}.{}", parts[0], parts[1]);
+    let key = oidc.keys.iter().find(|k| {
+        k.alg == alg && (kid.is_none() || k.kid.as_deref() == kid)
+    }).ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "unknown OIDC signing key"))?;
+    let verified = match &key.public_key {
+        OidcPublicKey::Ed25519(pk) => {
+            if alg != "EdDSA" { false } else {
+                VerifyingKey::from_bytes(pk)
+                    .ok()
+                    .and_then(|vk| Signature::from_slice(&sig).ok().map(|s| vk.verify(signing_input.as_bytes(), &s).is_ok()))
+                    .unwrap_or(false)
+            }
+        }
+        OidcPublicKey::Rsa { n, e } => {
+            if alg != "RS256" { false } else {
+                let der = rsa_spki_der(n, e);
+                ring::signature::UnparsedPublicKey::new(&ring::signature::RSA_PKCS1_2048_8192_SHA256, der)
+                    .verify(signing_input.as_bytes(), &sig)
+                    .is_ok()
+            }
+        }
+    };
+    if !verified {
+        return Err(ApiError::new(401, "UNAUTHENTICATED", "invalid OIDC signature"));
+    }
+    if claims.get_str("iss") != Some(oidc.issuer.as_str()) {
+        return Err(ApiError::new(401, "UNAUTHENTICATED", "OIDC issuer mismatch"));
+    }
+    if let Some(aud) = &oidc.audience {
+        let ok = claims.get_str("aud") == Some(aud.as_str())
+            || claims.get("aud").map(|v| v.str_list().iter().any(|x| x == aud)).unwrap_or(false);
+        if !ok { return Err(ApiError::new(401, "UNAUTHENTICATED", "OIDC audience mismatch")); }
+    }
+    let exp = claims.get_i64("exp").ok_or_else(|| ApiError::new(401, "TOKEN_EXPIRED", "OIDC token missing exp"))?;
+    if exp <= now_secs() { return Err(ApiError::new(401, "TOKEN_EXPIRED", "OIDC token expired")); }
+    if let Some(nbf) = claims.get_i64("nbf") {
+        if nbf > now_secs() { return Err(ApiError::new(401, "UNAUTHENTICATED", "OIDC token not yet valid")); }
+    }
+    let sub = claims.get_str("sub").ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "OIDC token missing sub"))?;
+    st.identities
+        .values()
+        .find(|i| i.issuer == oidc.issuer && i.subject == sub)
+        .cloned()
+        .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "OIDC identity not provisioned"))
+}
 fn authenticate(st: &WebState, req: &HttpRequest) -> ApiResult<Identity> {
     let token = req
         .bearer()
         .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "missing bearer token"))?;
     let hash = sha256_hex(token.as_bytes());
-    let id = st
-        .tokens
-        .get(&hash)
-        .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "invalid token"))?;
-    let ident = st
-        .identities
-        .get(id)
-        .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "unknown identity"))?
-        .clone();
+    let ident = if let Some(id) = st.tokens.get(&hash) {
+        st.identities
+            .get(id)
+            .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "unknown identity"))?
+            .clone()
+    } else if let Some(oidc) = &st.oidc {
+        verify_oidc_token(st, oidc, token)?
+    } else {
+        return Err(ApiError::new(401, "UNAUTHENTICATED", "invalid token"));
+    };
     if let Some(exp) = ident.expires_at {
         if exp <= now_secs() {
             return Err(ApiError::new(

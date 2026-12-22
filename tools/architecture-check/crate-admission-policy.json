@@ -187,7 +187,8 @@
       "getrandom",
       "ed25519-dalek",
       "rustls",
-      "rustls-pemfile"
+      "rustls-pemfile",
+      "ring"
     ],
     "lo-server": [
       "lo-server-core",

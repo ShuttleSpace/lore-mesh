@@ -1611,3 +1611,96 @@ fn concurrent_clients_and_connection_limit_are_bounded() {
     assert!(text.contains("503") || text.contains("MAX_CONNECTIONS"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn oidc_jwks_eddsa_token_validation() {
+    use ed25519_dalek::{Signer, SigningKey};
+    fn b64url(data: &[u8]) -> String {
+        const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let mut out = String::new();
+        for chunk in data.chunks(3) {
+            let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+            let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+            out.push(T[((n >> 18) & 63) as usize] as char);
+            out.push(T[((n >> 12) & 63) as usize] as char);
+            if chunk.len() > 1 { out.push(T[((n >> 6) & 63) as usize] as char); }
+            if chunk.len() > 2 { out.push(T[(n & 63) as usize] as char); }
+        }
+        out
+    }
+    let dir = tmpdir("oidc");
+    let sk = SigningKey::from_bytes(&[7u8; 32]);
+    let jwks = Json::obj(vec![(
+        "keys",
+        Json::Arr(vec![Json::obj(vec![
+            ("kty", Json::s("OKP")),
+            ("crv", Json::s("Ed25519")),
+            ("alg", Json::s("EdDSA")),
+            ("kid", Json::s("k1")),
+            ("x", Json::s(&b64url(sk.verifying_key().as_bytes()))),
+        ])]),
+    )]);
+    let jwks_path = dir.join("jwks.json");
+    std::fs::write(&jwks_path, jwks.dump()).unwrap();
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.oidc_issuer = Some("https://idp.example".into());
+    cfg.oidc_audience = Some("lo-api".into());
+    cfg.oidc_jwks = Some(jwks_path);
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv);
+    thread::spawn(move || s.serve(listener));
+    let admin = srv.admin_token().to_string();
+    let (st, created) = call(
+        addr,
+        "POST",
+        "/v1/identities",
+        Some(&admin),
+        &Json::obj(vec![
+            ("issuer", Json::s("https://idp.example")),
+            ("subject", Json::s("alice-ext")),
+            ("scopes", Json::Arr(vec![Json::s("events:read")])),
+        ]),
+    );
+    assert_eq!(st, 201, "{}", created.dump());
+    let id = created.get_obj("identity").unwrap().get_str("identity_id").unwrap().to_string();
+    let header = b64url(br#"{"alg":"EdDSA","kid":"k1","typ":"JWT"}"#);
+    let claims = b64url(
+        format!(
+            r#"{{"iss":"https://idp.example","sub":"alice-ext","aud":"lo-api","exp":{}}}"#,
+            now() + 300
+        )
+        .as_bytes(),
+    );
+    let signing_input = format!("{header}.{claims}");
+    let sig = sk.sign(signing_input.as_bytes());
+    let token = format!("{signing_input}.{}", b64url(&sig.to_bytes()));
+    let (st, who) = call(addr, "GET", "/v1/whoami", Some(&token), &Json::Null);
+    assert_eq!(st, 200, "{}", who.dump());
+    assert_eq!(who.get_str("identity_id"), Some(id.as_str()));
+
+    let bad_claims = b64url(
+        format!(
+            r#"{{"iss":"https://evil.example","sub":"alice-ext","aud":"lo-api","exp":{}}}"#,
+            now() + 300
+        )
+        .as_bytes(),
+    );
+    let bad_input = format!("{header}.{bad_claims}");
+    let bad_token = format!("{bad_input}.{}", b64url(&sk.sign(bad_input.as_bytes()).to_bytes()));
+    let (st, _) = call(addr, "GET", "/v1/whoami", Some(&bad_token), &Json::Null);
+    assert_eq!(st, 401);
+    let expired_claims = b64url(
+        format!(
+            r#"{{"iss":"https://idp.example","sub":"alice-ext","aud":"lo-api","exp":{}}}"#,
+            now() - 1
+        )
+        .as_bytes(),
+    );
+    let exp_input = format!("{header}.{expired_claims}");
+    let exp_token = format!("{exp_input}.{}", b64url(&sk.sign(exp_input.as_bytes()).to_bytes()));
+    let (st, _) = call(addr, "GET", "/v1/whoami", Some(&exp_token), &Json::Null);
+    assert_eq!(st, 401);
+    let _ = std::fs::remove_dir_all(&dir);
+}

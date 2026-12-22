@@ -14,10 +14,11 @@ V0.1 ships as a local single-admin, single-organization deployment with an optio
 - Access-token authentication re-checks device and identity status online, so device revocation takes effect immediately.
 - Organization recovery keys can be rotated by an admin and consumed once to issue a recovery administrator credential; each use rotates the recovery key again.
 - Token hashes, online revocation checks, and owner/role checks apply to critical control-plane operations. Audit events record the acting subject.
+- External OIDC JWKS validation is supported with `--oidc-issuer`, optional `--oidc-audience`, and `--oidc-jwks <jwks.json>`. Bearer JWTs must match a provisioned `issuer` + `subject`, have a valid `kid`/`alg` signature (Ed25519 `EdDSA` or RSA `RS256`), satisfy `exp`/`nbf` and audience checks, and pass the same online identity/device checks as local tokens. Revoking the provisioned identity takes effect immediately; unknown subjects fail closed.
 
 ## Explicit non-claims / remaining integration boundaries
 
-- External OIDC discovery/JWKS validation, PKCE/authorization-code flow, and third-party IdP session mapping are **not** implemented in V0.1. The built-in device flow uses a client identifier and admin approval; production deployments should put an authenticating identity provider in front of or replace this boundary before claiming external OIDC interoperability.
+- OIDC discovery-document fetching, PKCE/authorization-code flow, and third-party IdP session mapping are **not** implemented. Operators supply a pinned JWKS file and provision identities with the matching `issuer` + `subject`; production deployments still need a reviewed discovery/key-rotation policy before claiming full external OIDC interoperability.
 - The local admin token path remains an explicit development/local mode.
 - Direct TLS termination is supported with `--tls-cert`/`--tls-key` (rustls); a TLS listener does not serve plaintext requests. Trusted reverse-proxy deployment with `--trusted-proxy` remains supported. HTTP/2, gRPC and Datagram transports are not implemented yet; the server speaks HTTP/1.1.
 
