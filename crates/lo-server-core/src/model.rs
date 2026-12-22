@@ -94,15 +94,94 @@ impl Device {
 pub struct Org {
     pub org_id: String,
     pub name: String,
+    pub key_generation: u32,
+    pub recovery_key_hash: String,
 }
 impl Org {
     pub fn to_json(&self) -> Json {
-        Json::obj(vec![("org_id", s(&self.org_id)), ("name", s(&self.name))])
+        Json::obj(vec![
+            ("org_id", s(&self.org_id)),
+            ("name", s(&self.name)),
+            ("key_generation", Json::Num(self.key_generation as i64)),
+            ("recovery_key_hash", s(&self.recovery_key_hash)),
+        ])
     }
     pub fn from_json(v: &Json) -> Self {
         Self {
             org_id: get_str(v, "org_id"),
             name: get_str(v, "name"),
+            key_generation: v.get_i64("key_generation").unwrap_or(0) as u32,
+            recovery_key_hash: get_str(v, "recovery_key_hash"),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct RefreshToken {
+    pub token_id: String,
+    pub family_id: String,
+    pub identity_id: String,
+    pub device_id: String,
+    pub generation: u64,
+    pub status: String, // ACTIVE | USED | REVOKED
+    pub expires_at: i64,
+}
+impl RefreshToken {
+    pub fn to_json(&self) -> Json {
+        Json::obj(vec![
+            ("token_id", s(&self.token_id)),
+            ("family_id", s(&self.family_id)),
+            ("identity_id", s(&self.identity_id)),
+            ("device_id", s(&self.device_id)),
+            ("generation", Json::Num(self.generation as i64)),
+            ("status", s(&self.status)),
+            ("expires_at", Json::Num(self.expires_at)),
+        ])
+    }
+    pub fn from_json(v: &Json) -> Self {
+        Self {
+            token_id: get_str(v, "token_id"),
+            family_id: get_str(v, "family_id"),
+            identity_id: get_str(v, "identity_id"),
+            device_id: get_str(v, "device_id"),
+            generation: v.get_i64("generation").unwrap_or(0) as u64,
+            status: get_str(v, "status"),
+            expires_at: v.get_i64("expires_at").unwrap_or(0),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct DeviceAuthorization {
+    pub device_code_hash: String,
+    pub user_code: String,
+    pub client_id: String,
+    pub scopes: Vec<String>,
+    pub status: String, // PENDING | APPROVED | CONSUMED | DENIED
+    pub expires_at: i64,
+    pub identity_id: String,
+}
+impl DeviceAuthorization {
+    pub fn to_json(&self) -> Json {
+        Json::obj(vec![
+            ("device_code_hash", s(&self.device_code_hash)),
+            ("user_code", s(&self.user_code)),
+            ("client_id", s(&self.client_id)),
+            ("scopes", slist(&self.scopes)),
+            ("status", s(&self.status)),
+            ("expires_at", Json::Num(self.expires_at)),
+            ("identity_id", s(&self.identity_id)),
+        ])
+    }
+    pub fn from_json(v: &Json) -> Self {
+        Self {
+            device_code_hash: get_str(v, "device_code_hash"),
+            user_code: get_str(v, "user_code"),
+            client_id: get_str(v, "client_id"),
+            scopes: v.get("scopes").map(|x| x.str_list()).unwrap_or_default(),
+            status: get_str(v, "status"),
+            expires_at: v.get_i64("expires_at").unwrap_or(0),
+            identity_id: get_str(v, "identity_id"),
         }
     }
 }

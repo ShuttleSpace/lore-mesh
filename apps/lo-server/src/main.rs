@@ -1,11 +1,12 @@
 use lo_server_core::{Json, Server, ServerConfig};
 
-const SNAPSHOT_FILES: [&str; 5] = [
+const SNAPSHOT_FILES: [&str; 6] = [
     "state.db",
     "audit.jsonl",
     "admin.token",
     "audit-signing.key",
     "audit-checkpoint.json",
+    "audit-keyring.json",
 ];
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};

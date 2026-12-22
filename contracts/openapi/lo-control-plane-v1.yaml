@@ -502,6 +502,115 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuditVerify"
+  /v1/audit/rotate-key:
+    post:
+      operationId: rotateAuditKey
+      responses:
+        "200":
+          description: Rotated audit signing key
+          content:
+            application/json:
+              schema:
+                type: object
+  /v1/oauth/device_authorization:
+    post:
+      operationId: startDeviceAuthorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                client_id:
+                  type: string
+                scope:
+                  type: string
+      responses:
+        "200":
+          description: Device authorization challenge
+          content:
+            application/json:
+              schema:
+                type: object
+  /v1/oauth/device/approve:
+    post:
+      operationId: approveDeviceAuthorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                user_code:
+                  type: string
+      responses:
+        "200":
+          description: Device authorized
+          content:
+            application/json:
+              schema:
+                type: object
+  /v1/oauth/token:
+    post:
+      operationId: exchangeOAuthToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Issued access and refresh tokens
+          content:
+            application/json:
+              schema:
+                type: object
+  /v1/orgs/{org_id}/recovery/rotate:
+    post:
+      operationId: rotateOrganizationRecoveryKey
+      parameters:
+        - name: org_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Rotated organization recovery key
+          content:
+            application/json:
+              schema:
+                type: object
+  /v1/orgs/{org_id}/recovery:
+    post:
+      operationId: recoverOrganizationKey
+      parameters:
+        - name: org_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                recovery_key:
+                  type: string
+                subject:
+                  type: string
+      responses:
+        "200":
+          description: Organization recovered
+          content:
+            application/json:
+              schema:
+                type: object
   /v1/tasks:
     post:
       operationId: createTask

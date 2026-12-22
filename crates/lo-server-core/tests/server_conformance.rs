@@ -1227,3 +1227,188 @@ fn durable_domain_aggregates_track_repository_and_branch() {
     drop(t);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn audit_key_rotation_preserves_old_checkpoints_and_anchor() {
+    let dir = tmpdir("audit-rotate");
+    let anchor_dir = tmpdir("audit-rotate-anchor");
+    let anchor = anchor_dir.join("anchors.jsonl");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.audit_checkpoint_interval = 1;
+    cfg.audit_anchor = Some(anchor.clone());
+    let srv = Arc::new(Server::new(cfg.clone()).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let serving = Arc::clone(&srv);
+    thread::spawn(move || serving.serve(listener));
+    let t = TestServer {
+        srv: Arc::clone(&srv),
+        addr,
+        dir: dir.clone(),
+        admin: srv.admin_token().to_string(),
+    };
+    let _ = create_identity(&t, "idp", "rotate-user", vec!["repo:create"]);
+    let _ = create_repo(&t, &t.admin, "rotate-repo");
+    let before = std::fs::read_to_string(dir.join("audit-signing.key")).unwrap();
+    let (st, out) = call(addr, "POST", "/v1/audit/rotate-key", Some(&t.admin), &Json::Null);
+    assert_eq!(st, 200, "{}", out.dump());
+    assert_eq!(out.get_bool("rotated"), Some(true));
+    let after = std::fs::read_to_string(dir.join("audit-signing.key")).unwrap();
+    assert_ne!(before, after);
+    assert!(dir.join("audit-keyring.json").exists());
+    let (st, ver) = call(addr, "GET", "/v1/audit/verify", Some(&t.admin), &Json::Null);
+    assert_eq!(st, 200, "{}", ver.dump());
+    assert_eq!(ver.get_bool("valid"), Some(true), "{}", ver.dump());
+    assert_eq!(ver.get_bool("checkpoint_valid"), Some(true));
+    assert_eq!(ver.get_bool("anchor_valid"), Some(true));
+    // Restart verifies the pre-rotation checkpoint/anchor through the keyring.
+    assert!(Server::new(cfg.clone()).is_ok());
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&anchor_dir);
+}
+
+#[test]
+fn oauth_device_flow_and_refresh_replay_revokes_family() {
+    let dir = tmpdir("oauth");
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let serving = Arc::clone(&srv);
+    thread::spawn(move || serving.serve(listener));
+    let t = TestServer {
+        srv: Arc::clone(&srv),
+        addr,
+        dir: dir.clone(),
+        admin: srv.admin_token().to_string(),
+    };
+    let start = Json::obj(vec![
+        ("client_id", Json::s("cli-test")),
+        ("scope", Json::s("repo:read audit:read")),
+    ]);
+    let (st, auth) = call(addr, "POST", "/v1/oauth/device_authorization", None, &start);
+    assert_eq!(st, 200, "{}", auth.dump());
+    let device_code = auth.get_str("device_code").unwrap().to_string();
+    let user_code = auth.get_str("user_code").unwrap().to_string();
+    let pending = Json::obj(vec![
+        ("grant_type", Json::s("urn:ietf:params:oauth:grant-type:device_code")),
+        ("device_code", Json::s(device_code.clone())),
+    ]);
+    let (st, err) = call(addr, "POST", "/v1/oauth/token", None, &pending);
+    assert_eq!(st, 400);
+    assert_eq!(
+        err.get("error").and_then(|e| e.get_str("code")),
+        Some("AUTHORIZATION_PENDING"),
+        "{}",
+        err.dump()
+    );
+    let approve = Json::obj(vec![("user_code", Json::s(user_code))]);
+    let (st, out) = call(addr, "POST", "/v1/oauth/device/approve", Some(&t.admin), &approve);
+    assert_eq!(st, 200, "{}", out.dump());
+    let (st, tok) = call(addr, "POST", "/v1/oauth/token", None, &pending);
+    assert_eq!(st, 200, "{}", tok.dump());
+    let access = tok.get_str("access_token").unwrap().to_string();
+    let refresh = tok.get_str("refresh_token").unwrap().to_string();
+    let (st, who) = call(addr, "GET", "/v1/whoami", Some(&access), &Json::Null);
+    assert_eq!(st, 200, "{}", who.dump());
+    let (st, rot) = call(
+        addr,
+        "POST",
+        "/v1/oauth/token",
+        None,
+        &Json::obj(vec![
+            ("grant_type", Json::s("refresh_token")),
+            ("refresh_token", Json::s(refresh.clone())),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", rot.dump());
+    let next_refresh = rot.get_str("refresh_token").unwrap().to_string();
+    assert_ne!(refresh, next_refresh);
+    // Replay of the spent token revokes the family, including its successor.
+    let (st, replay) = call(
+        addr,
+        "POST",
+        "/v1/oauth/token",
+        None,
+        &Json::obj(vec![
+            ("grant_type", Json::s("refresh_token")),
+            ("refresh_token", Json::s(refresh)),
+        ]),
+    );
+    assert_eq!(st, 401, "{}", replay.dump());
+    assert_eq!(
+        replay.get("error").and_then(|e| e.get_str("code")),
+        Some("REFRESH_REPLAY"),
+        "{}",
+        replay.dump()
+    );
+    let (st, _) = call(
+        addr,
+        "POST",
+        "/v1/oauth/token",
+        None,
+        &Json::obj(vec![
+            ("grant_type", Json::s("refresh_token")),
+            ("refresh_token", Json::s(next_refresh)),
+        ]),
+    );
+    assert_eq!(st, 401);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn organization_recovery_key_rotates_and_is_one_time() {
+    let dir = tmpdir("org-recover");
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let serving = Arc::clone(&srv);
+    thread::spawn(move || serving.serve(listener));
+    let t = TestServer {
+        srv: Arc::clone(&srv),
+        addr,
+        dir: dir.clone(),
+        admin: srv.admin_token().to_string(),
+    };
+    let (st, org) = call(
+        addr,
+        "POST",
+        "/v1/orgs",
+        Some(&t.admin),
+        &Json::obj(vec![("name", Json::s("Recovery Org"))]),
+    );
+    assert_eq!(st, 201, "{}", org.dump());
+    let org_id = org.get_str("org_id").unwrap().to_string();
+    let path = format!("/v1/orgs/{org_id}/recovery/rotate");
+    let (st, rot) = call(addr, "POST", &path, Some(&t.admin), &Json::Null);
+    assert_eq!(st, 200, "{}", rot.dump());
+    let recovery_key = rot.get_str("recovery_key").unwrap().to_string();
+    let recover = Json::obj(vec![
+        ("recovery_key", Json::s(recovery_key.clone())),
+        ("subject", Json::s("recovered-admin")),
+    ]);
+    let path = format!("/v1/orgs/{org_id}/recovery");
+    let (st, rec) = call(addr, "POST", &path, None, &recover);
+    assert_eq!(st, 200, "{}", rec.dump());
+    let new_key = rec.get_str("recovery_key").unwrap().to_string();
+    assert_ne!(recovery_key, new_key);
+    let token = rec.get_str("access_token").unwrap().to_string();
+    let (st, identities) = call(addr, "GET", "/v1/identities", Some(&token), &Json::Null);
+    assert_eq!(st, 200, "{}", identities.dump());
+    // The consumed recovery key cannot be replayed; the rotated key works.
+    let (st, _) = call(addr, "POST", &path, None, &recover);
+    assert_eq!(st, 403);
+    let (st, rec2) = call(
+        addr,
+        "POST",
+        &path,
+        None,
+        &Json::obj(vec![
+            ("recovery_key", Json::s(new_key)),
+            ("subject", Json::s("second-recovered-admin")),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", rec2.dump());
+    let _ = std::fs::remove_dir_all(&dir);
+}

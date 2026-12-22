@@ -254,6 +254,8 @@ pub struct WebState {
     pub capabilities: BTreeMap<String, Capability>,
     pub cap_tokens: BTreeMap<String, String>, // sha256(token) -> cap_id
     pub sessions: BTreeMap<String, TransferSession>,
+    pub refresh_tokens: BTreeMap<String, RefreshToken>,
+    pub device_auths: BTreeMap<String, DeviceAuthorization>,
     pub events: Vec<EventRec>,
     pub audit: Vec<AuditRecord>,
     pub next_id: u64,
@@ -275,6 +277,8 @@ impl WebState {
             capabilities: BTreeMap::new(),
             cap_tokens: BTreeMap::new(),
             sessions: BTreeMap::new(),
+            refresh_tokens: BTreeMap::new(),
+            device_auths: BTreeMap::new(),
             events: Vec::new(),
             audit: Vec::new(),
             next_id: 1,
@@ -340,6 +344,14 @@ impl WebState {
             (
                 "sessions",
                 Json::Arr(self.sessions.values().map(|x| x.to_json()).collect()),
+            ),
+            (
+                "refresh_tokens",
+                Json::Arr(self.refresh_tokens.values().map(|x| x.to_json()).collect()),
+            ),
+            (
+                "device_auths",
+                Json::Arr(self.device_auths.values().map(|x| x.to_json()).collect()),
             ),
             (
                 "events",
@@ -428,6 +440,18 @@ impl WebState {
                 st.sessions.insert(s.session_id.clone(), s);
             }
         }
+        if let Some(arr) = v.get_arr("refresh_tokens") {
+            for x in arr {
+                let t = RefreshToken::from_json(x);
+                st.refresh_tokens.insert(t.token_id.clone(), t);
+            }
+        }
+        if let Some(arr) = v.get_arr("device_auths") {
+            for x in arr {
+                let t = DeviceAuthorization::from_json(x);
+                st.device_auths.insert(t.device_code_hash.clone(), t);
+            }
+        }
         if let Some(arr) = v.get_arr("events") {
             for x in arr {
                 st.events.push(EventRec::from_json(x));
@@ -464,6 +488,7 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 
 const AUDIT_SIGNING_KEY_FILE: &str = "audit-signing.key";
 const AUDIT_CHECKPOINT_FILE: &str = "audit-checkpoint.json";
+const AUDIT_KEYRING_FILE: &str = "audit-keyring.json";
 
 fn checkpoint_message(seq: u64, hash: &str) -> Vec<u8> {
     format!("lo-audit-checkpoint-v1\n{seq}\n{hash}").into_bytes()
@@ -504,6 +529,110 @@ fn load_or_create_audit_key(state_dir: &Path) -> Result<SigningKey, String> {
     Ok(key)
 }
 
+fn generate_audit_key() -> Result<SigningKey, String> {
+    let mut seed = [0u8; 32];
+    getrandom::getrandom(&mut seed).map_err(|e| format!("audit key RNG unavailable: {e}"))?;
+    Ok(SigningKey::from_bytes(&seed))
+}
+
+fn write_audit_signing_key(state_dir: &Path, key: &SigningKey) -> Result<(), String> {
+    let path = state_dir.join(AUDIT_SIGNING_KEY_FILE);
+    let tmp = state_dir.join(format!("{AUDIT_SIGNING_KEY_FILE}.tmp-{}", std::process::id()));
+    let mut opts = OpenOptions::new();
+    opts.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(&tmp)
+        .map_err(|e| format!("write audit key: {e}"))?;
+    private_file(&tmp)?;
+    f.write_all(hex(key.to_bytes().as_slice()).as_bytes())
+        .map_err(|e| format!("write audit key: {e}"))?;
+    f.sync_all().map_err(|e| format!("sync audit key: {e}"))?;
+    drop(f);
+    fs::rename(&tmp, &path).map_err(|e| format!("commit audit key: {e}"))?;
+    sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
+    Ok(())
+}
+
+fn load_audit_keyring(
+    state_dir: &Path,
+    active: &VerifyingKey,
+) -> Result<Vec<VerifyingKey>, String> {
+    let mut keys = vec![*active];
+    let path = state_dir.join(AUDIT_KEYRING_FILE);
+    if !path.exists() {
+        return Ok(keys);
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("read audit keyring: {e}"))?;
+    let v = json::parse(&raw).map_err(|e| format!("parse audit keyring: {e}"))?;
+    let arr = v
+        .get_arr("keys")
+        .ok_or_else(|| "audit keyring missing keys".to_string())?;
+    for item in arr {
+        let h = item
+            .as_str()
+            .ok_or_else(|| "audit keyring key is not a string".to_string())?;
+        let bytes = unhex(h).ok_or_else(|| "audit keyring key is not hex".to_string())?;
+        if bytes.len() != 32 {
+            return Err("audit keyring key must be 32 bytes".into());
+        }
+        let mut arr_bytes = [0u8; 32];
+        arr_bytes.copy_from_slice(&bytes);
+        let key = VerifyingKey::from_bytes(&arr_bytes)
+            .map_err(|e| format!("audit keyring key invalid: {e}"))?;
+        if !keys.iter().any(|k| k.as_bytes() == key.as_bytes()) {
+            keys.push(key);
+        }
+    }
+    Ok(keys)
+}
+
+fn save_audit_keyring(state_dir: &Path, keys: &[VerifyingKey]) -> Result<(), String> {
+    let path = state_dir.join(AUDIT_KEYRING_FILE);
+    let tmp = state_dir.join(format!("{AUDIT_KEYRING_FILE}.tmp-{}", std::process::id()));
+    let obj = Json::obj(vec![(
+        "keys",
+        Json::Arr(keys.iter().map(|k| Json::s(hex(k.as_bytes()))).collect()),
+    )]);
+    let mut opts = OpenOptions::new();
+    opts.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(&tmp)
+        .map_err(|e| format!("write audit keyring: {e}"))?;
+    private_file(&tmp)?;
+    f.write_all(obj.dump().as_bytes())
+        .map_err(|e| format!("write audit keyring: {e}"))?;
+    f.sync_all()
+        .map_err(|e| format!("sync audit keyring: {e}"))?;
+    drop(f);
+    fs::rename(&tmp, &path).map_err(|e| format!("commit audit keyring: {e}"))?;
+    sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
+    Ok(())
+}
+
+fn rotate_audit_key(state_dir: &Path, old: &SigningKey) -> Result<SigningKey, String> {
+    let old_vk = old.verifying_key();
+    let mut keys = load_audit_keyring(state_dir, &old_vk)?;
+    if !keys.iter().any(|k| k.as_bytes() == old_vk.as_bytes()) {
+        keys.push(old_vk);
+    }
+    let new_key = generate_audit_key()?;
+    // Persist history before switching the active key so a crash keeps old
+    // checkpoints verifiable; a crash after saving the keyring is safe.
+    save_audit_keyring(state_dir, &keys)?;
+    write_audit_signing_key(state_dir, &new_key)?;
+    Ok(new_key)
+}
+
 fn make_audit_checkpoint(key: &SigningKey, seq: u64, hash: &str) -> Json {
     let signature = key.sign(&checkpoint_message(seq, hash));
     Json::obj(vec![
@@ -516,7 +645,7 @@ fn make_audit_checkpoint(key: &SigningKey, seq: u64, hash: &str) -> Json {
     ])
 }
 
-fn parse_audit_checkpoint(v: &Json, verifying_key: &VerifyingKey) -> Result<(u64, String), String> {
+fn parse_audit_checkpoint(v: &Json, verifying_keys: &[VerifyingKey]) -> Result<(u64, String), String> {
     if v.get_i64("version") != Some(1) || v.get_str("algorithm") != Some("ed25519") {
         return Err("unsupported audit checkpoint format".into());
     }
@@ -531,9 +660,10 @@ fn parse_audit_checkpoint(v: &Json, verifying_key: &VerifyingKey) -> Result<(u64
     let public_key = v
         .get_str("public_key")
         .ok_or_else(|| "audit checkpoint missing public key".to_string())?;
-    if public_key != hex(verifying_key.as_bytes()) {
-        return Err("audit checkpoint public key does not match server signing key".into());
-    }
+    let verifying_key = verifying_keys
+        .iter()
+        .find(|k| hex(k.as_bytes()) == public_key)
+        .ok_or_else(|| "audit checkpoint public key is not trusted by keyring".to_string())?;
     let sig_bytes = unhex(
         v.get_str("signature")
             .ok_or_else(|| "audit checkpoint missing signature".to_string())?,
@@ -549,7 +679,6 @@ fn parse_audit_checkpoint(v: &Json, verifying_key: &VerifyingKey) -> Result<(u64
         .map_err(|_| "audit checkpoint signature verification failed".to_string())?;
     Ok((seq, hash))
 }
-
 fn checkpoint_matches_audit(seq: u64, hash: &str, audit: &[AuditRecord]) -> Result<(), String> {
     if seq > audit.len() as u64 {
         return Err(format!(
@@ -572,7 +701,7 @@ fn checkpoint_matches_audit(seq: u64, hash: &str, audit: &[AuditRecord]) -> Resu
 
 fn verify_checkpoint_file(
     state_dir: &Path,
-    verifying_key: &VerifyingKey,
+    verifying_keys: &[VerifyingKey],
     audit: &[AuditRecord],
 ) -> Result<Option<(u64, String)>, String> {
     let path = state_dir.join(AUDIT_CHECKPOINT_FILE);
@@ -581,7 +710,7 @@ fn verify_checkpoint_file(
     }
     let raw = fs::read_to_string(&path).map_err(|e| format!("read audit checkpoint: {e}"))?;
     let v = json::parse(&raw)?;
-    let (seq, hash) = parse_audit_checkpoint(&v, verifying_key)?;
+    let (seq, hash) = parse_audit_checkpoint(&v, verifying_keys)?;
     checkpoint_matches_audit(seq, &hash, audit)?;
     Ok(Some((seq, hash)))
 }
@@ -639,7 +768,7 @@ fn append_audit_anchor(anchor: &Path, json: &Json) -> Result<(), String> {
 
 fn verify_audit_anchor(
     anchor: &Path,
-    verifying_key: &VerifyingKey,
+    verifying_keys: &[VerifyingKey],
     audit: &[AuditRecord],
 ) -> Result<Option<(u64, String)>, String> {
     if !anchor.exists() {
@@ -653,7 +782,7 @@ fn verify_audit_anchor(
             continue;
         }
         let v = json::parse(line).map_err(|e| format!("audit anchor line {}: {e}", idx + 1))?;
-        let (seq, hash) = parse_audit_checkpoint(&v, verifying_key)
+        let (seq, hash) = parse_audit_checkpoint(&v, verifying_keys)
             .map_err(|e| format!("audit anchor line {}: {e}", idx + 1))?;
         if let Some(prev) = previous_seq {
             if seq <= prev {
@@ -674,7 +803,7 @@ pub struct Server {
     store: Arc<Mutex<lo_state_store::Store>>,
     state_revision: Arc<AtomicU64>,
     admin_token: String,
-    audit_key: SigningKey,
+    audit_key: Mutex<SigningKey>,
     active_connections: Arc<AtomicUsize>,
 }
 
@@ -808,10 +937,11 @@ impl Server {
         }
         let audit_key = load_or_create_audit_key(&config.state_dir)?;
         let verifying_key = audit_key.verifying_key();
+        let audit_keys = load_audit_keyring(&config.state_dir, &verifying_key)?;
         let existing_checkpoint =
-            verify_checkpoint_file(&config.state_dir, &verifying_key, &st.audit)?;
+            verify_checkpoint_file(&config.state_dir, &audit_keys, &st.audit)?;
         if let Some(anchor) = &config.audit_anchor {
-            let _ = verify_audit_anchor(anchor, &verifying_key, &st.audit)?;
+            let _ = verify_audit_anchor(anchor, &audit_keys, &st.audit)?;
         }
         let head_seq = st.audit.len() as u64;
         let head_hash = st.audit.last().map(|r| r.hash.clone()).unwrap_or_default();
@@ -824,7 +954,7 @@ impl Server {
                 append_audit_anchor(anchor, &cp)?;
             }
         } else if let Some(anchor) = &config.audit_anchor {
-            let anchor_last = verify_audit_anchor(anchor, &verifying_key, &st.audit)?;
+            let anchor_last = verify_audit_anchor(anchor, &audit_keys, &st.audit)?;
             if anchor_last.as_ref().map(|(s, h)| (*s, h.as_str()))
                 != Some((head_seq, head_hash.as_str()))
             {
@@ -852,7 +982,7 @@ impl Server {
             store: Arc::new(Mutex::new(store)),
             state_revision: Arc::new(AtomicU64::new(state_revision)),
             admin_token,
-            audit_key,
+            audit_key: Mutex::new(audit_key),
             active_connections: Arc::new(AtomicUsize::new(0)),
         })
     }
@@ -1034,7 +1164,10 @@ impl Server {
         st.next_audit_seq += 1;
         st.audit.push(rec.clone());
         if rec.seq % self.config.audit_checkpoint_interval == 0 {
-            let cp = make_audit_checkpoint(&self.audit_key, rec.seq, &rec.hash);
+            let cp = {
+                let key = self.audit_key.lock().unwrap();
+                make_audit_checkpoint(&key, rec.seq, &rec.hash)
+            };
             write_checkpoint_file(&self.config.state_dir, &cp)?;
             if let Some(anchor) = &self.config.audit_anchor {
                 append_audit_anchor(anchor, &cp)?;
@@ -1292,6 +1425,12 @@ impl Server {
                                 ("/v1/events/stream", op(&["get"])),
                                 ("/v1/audit/events", op(&["get"])),
                                 ("/v1/audit/verify", op(&["get"])),
+                                ("/v1/audit/rotate-key", op(&["post"])),
+                                ("/v1/oauth/device_authorization", op(&["post"])),
+                                ("/v1/oauth/device/approve", op(&["post"])),
+                                ("/v1/oauth/token", op(&["post"])),
+                                ("/v1/orgs/{org_id}/recovery/rotate", op(&["post"])),
+                                ("/v1/orgs/{org_id}/recovery", op(&["post"])),
                                 ("/v1/tasks", op(&["post"])),
                                 ("/v1/tasks/{task_id}", op(&["get"])),
                             ]),
@@ -1400,6 +1539,16 @@ impl Server {
             ("GET", ["v1", "events", "stream"]) => self.sse_ticket(req),
             ("GET", ["v1", "audit", "events"]) => self.list_audit(req),
             ("GET", ["v1", "audit", "verify"]) => self.verify_audit(req),
+            ("POST", ["v1", "audit", "rotate-key"]) => self.rotate_audit_key_endpoint(req),
+            ("POST", ["v1", "oauth", "device_authorization"]) => self.oauth_device_authorization(req),
+            ("POST", ["v1", "oauth", "device", "approve"]) => self.oauth_device_approve(req),
+            ("POST", ["v1", "oauth", "token"]) => self.oauth_token(req),
+            ("POST", ["v1", "orgs", id, "recovery", "rotate"]) if segs.len() == 5 => {
+                self.rotate_org_recovery(req, id)
+            }
+            ("POST", ["v1", "orgs", id, "recovery"]) if segs.len() == 4 => {
+                self.recover_org(req, id)
+            }
             ("POST", ["v1", "tasks"]) => self.create_task(req),
             ("GET", ["v1", "tasks", id]) if segs.len() == 3 => self.get_task(req, id),
             _ => Err(ApiError::new(
@@ -1667,6 +1816,8 @@ impl Server {
         let org = Org {
             org_id: org_id.clone(),
             name,
+            key_generation: 0,
+            recovery_key_hash: String::new(),
         };
         st.orgs.insert(org_id.clone(), org.clone());
         self.add_event(&mut st, "org.created", &org_id, None, None, org.to_json())
@@ -2721,9 +2872,11 @@ impl Server {
             }
             prev = rec.hash.clone();
         }
-        let verifying_key = self.audit_key.verifying_key();
+        let verifying_key = self.audit_key.lock().unwrap().verifying_key();
+        let audit_keys = load_audit_keyring(&self.config.state_dir, &verifying_key)
+            .unwrap_or_else(|_| vec![verifying_key]);
         let checkpoint_valid =
-            match verify_checkpoint_file(&self.config.state_dir, &verifying_key, &st.audit) {
+            match verify_checkpoint_file(&self.config.state_dir, &audit_keys, &st.audit) {
                 Ok(Some(_)) => true,
                 Ok(None) => false,
                 Err(_) => false,
@@ -2731,7 +2884,7 @@ impl Server {
         let mut anchor_valid = true;
         if let Some(anchor) = &self.config.audit_anchor {
             anchor_valid = matches!(
-                verify_audit_anchor(anchor, &verifying_key, &st.audit),
+                verify_audit_anchor(anchor, &audit_keys, &st.audit),
                 Ok(Some(_))
             );
         }
@@ -2748,6 +2901,455 @@ impl Server {
                     Json::Bool(self.config.audit_anchor.is_some()),
                 ),
                 ("anchor_valid", Json::Bool(anchor_valid)),
+            ]),
+        ))
+    }
+
+    fn rotate_audit_key_endpoint(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        Self::require_admin(&who)?;
+        let new_key = {
+            let old = self.audit_key.lock().unwrap();
+            rotate_audit_key(&self.config.state_dir, &old)
+                .map_err(|e| ApiError::new(500, "AUDIT_ROTATION_FAILED", e))?
+        };
+        let public_key = hex(new_key.verifying_key().as_bytes());
+        *self.audit_key.lock().unwrap() = new_key;
+        // Sign the current head with the new key immediately so a restart
+        // verifies through the keyring instead of waiting for the next event.
+        let head_seq = st.audit.len() as u64;
+        let head_hash = st.audit.last().map(|r| r.hash.clone()).unwrap_or_default();
+        let cp = {
+            let key = self.audit_key.lock().unwrap();
+            make_audit_checkpoint(&key, head_seq, &head_hash)
+        };
+        write_checkpoint_file(&self.config.state_dir, &cp)
+            .map_err(|e| ApiError::new(500, "AUDIT_ROTATION_FAILED", e))?;
+        if let Some(anchor) = &self.config.audit_anchor {
+            let new_vk = self.audit_key.lock().unwrap().verifying_key();
+            let keys = load_audit_keyring(&self.config.state_dir, &new_vk)
+                .map_err(|e| ApiError::new(500, "AUDIT_ROTATION_FAILED", e))?;
+            let anchor_last = verify_audit_anchor(anchor, &keys, &st.audit)
+                .map_err(|e| ApiError::new(503, "AUDIT_ANCHOR_UNAVAILABLE", e))?;
+            if anchor_last.as_ref().map(|(s, h)| (*s, h.as_str()))
+                != Some((head_seq, head_hash.as_str()))
+            {
+                append_audit_anchor(anchor, &cp)
+                    .map_err(|e| ApiError::new(503, "AUDIT_ANCHOR_UNAVAILABLE", e))?;
+            }
+        }
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "audit.key.rotate",
+            "audit",
+            None,
+            "OK",
+            &public_key,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![
+                ("public_key", s(public_key)),
+                ("seq", Json::Num(head_seq as i64)),
+                ("rotated", Json::Bool(true)),
+            ]),
+        ))
+    }
+
+    fn oauth_device_authorization(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let client_id = need_str(&body, "client_id")?.to_string();
+        let scope = body.get_str("scope").unwrap_or("repo:read");
+        let scopes: Vec<String> = scope
+            .split_whitespace()
+            .filter(|x| {
+                *x == "repo:read"
+                    || *x == "repo:write"
+                    || *x == "audit:read"
+                    || *x == "admin"
+                    || *x == "org:admin"
+            })
+            .map(str::to_string)
+            .collect();
+        if scopes.is_empty() {
+            return Err(ApiError::new(400, "VALIDATION", "scope has no supported values"));
+        }
+        let mut st = self.state.lock().unwrap();
+        let device_code = random_token("dc");
+        let user_code = random_token("uc");
+        let auth = DeviceAuthorization {
+            device_code_hash: sha256_hex(device_code.as_bytes()),
+            user_code: user_code.clone(),
+            client_id,
+            scopes,
+            status: "PENDING".into(),
+            expires_at: now() + 600,
+            identity_id: String::new(),
+        };
+        st.device_auths
+            .insert(auth.device_code_hash.clone(), auth);
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![
+                ("device_code", s(device_code)),
+                ("user_code", s(user_code)),
+                ("verification_uri", s("https://example.invalid/activate")),
+                ("expires_in", Json::Num(600)),
+                ("interval", Json::Num(5)),
+            ]),
+        ))
+    }
+
+    fn oauth_device_approve(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        Self::require_admin(&who)?;
+        let user_code = need_str(&body, "user_code")?.to_string();
+        let now_ts = now();
+        let Some((hash, mut auth)) = st
+            .device_auths
+            .iter()
+            .find(|(_, a)| a.user_code == user_code)
+            .map(|(k, a)| (k.clone(), a.clone()))
+        else {
+            return Err(ApiError::new(404, "NOT_FOUND", "device authorization not found"));
+        };
+        if auth.expires_at <= now_ts {
+            return Err(ApiError::new(400, "EXPIRED", "device authorization expired"));
+        }
+        if auth.status != "PENDING" {
+            return Err(ApiError::new(409, "INVALID_STATE", "device authorization already handled"));
+        }
+        auth.status = "APPROVED".into();
+        auth.identity_id = who.identity_id.clone();
+        st.device_auths.insert(hash, auth.clone());
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "oauth.device.approve",
+            &auth.client_id,
+            None,
+            "OK",
+            &auth.client_id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![
+                ("status", s("APPROVED")),
+                ("client_id", s(auth.client_id)),
+            ]),
+        ))
+    }
+
+    fn oauth_token(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let grant_type = need_str(&body, "grant_type")?.to_string();
+        let mut st = self.state.lock().unwrap();
+        match grant_type.as_str() {
+            "urn:ietf:params:oauth:grant-type:device_code" => {
+                let device_code = need_str(&body, "device_code")?.to_string();
+                let hash = sha256_hex(device_code.as_bytes());
+                let Some(auth) = st.device_auths.get(&hash).cloned() else {
+                    return Err(ApiError::new(400, "INVALID_GRANT", "unknown device_code"));
+                };
+                if auth.expires_at <= now() {
+                    return Err(ApiError::new(400, "EXPIRED_TOKEN", "device_code expired"));
+                }
+                match auth.status.as_str() {
+                    "PENDING" => {
+                        return Err(ApiError::new(400, "AUTHORIZATION_PENDING", "approval pending"))
+                    }
+                    "APPROVED" => {}
+                    _ => return Err(ApiError::new(400, "INVALID_GRANT", "device_code already used")),
+                }
+                let device_id = st.id("dev");
+                let identity_id = st.id("id");
+                let subject = format!("{}#{}", auth.client_id, device_id);
+                let identity = Identity {
+                    identity_id: identity_id.clone(),
+                    issuer: format!("oidc:{}", auth.client_id),
+                    subject: subject.clone(),
+                    kind: "device".into(),
+                    display_name: auth.client_id.clone(),
+                    scopes: auth.scopes.clone(),
+                    status: "ACTIVE".into(),
+                    expires_at: None,
+                };
+                let device = Device {
+                    device_id: device_id.clone(),
+                    subject: subject.clone(),
+                    status: "ACTIVE".into(),
+                    created_at: now(),
+                };
+                st.identities.insert(identity_id.clone(), identity);
+                st.devices.insert(device_id.clone(), device);
+                if let Some(a) = st.device_auths.get_mut(&hash) {
+                    a.status = "CONSUMED".into();
+                    a.identity_id = identity_id.clone();
+                }
+                let access_token = new_token(&mut st, "at");
+                st.tokens.insert(
+                    sha256_hex(access_token.as_bytes()),
+                    identity_id.clone(),
+                );
+                let (refresh_token, family_id) = self
+                    .issue_refresh_token(&mut st, &identity_id, &device_id, None, 1)
+                    .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+                self.append_audit(
+                    &mut st,
+                    &subject,
+                    "device",
+                    &device_id,
+                    "oauth.token.issue",
+                    &identity_id,
+                    None,
+                    "OK",
+                    &family_id,
+                )
+                .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+                self.persist(&st)
+                    .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+                Ok(HttpResponse::json(
+                    200,
+                    Json::obj(vec![
+                        ("access_token", s(access_token)),
+                        ("refresh_token", s(refresh_token)),
+                        ("token_type", s("Bearer")),
+                        ("expires_in", Json::Num(3600)),
+                        ("identity_id", s(identity_id)),
+                        ("device_id", s(device_id)),
+                        ("family_id", s(family_id)),
+                    ]),
+                ))
+            }
+            "refresh_token" => {
+                let raw = need_str(&body, "refresh_token")?.to_string();
+                let hash = sha256_hex(raw.as_bytes());
+                let Some(rec) = st.refresh_tokens.get(&hash).cloned() else {
+                    return Err(ApiError::new(401, "INVALID_REFRESH_TOKEN", "unknown refresh token"));
+                };
+                if rec.status != "ACTIVE" {
+                    // Reuse of a rotated token compromises the whole family.
+                    for (_, t) in st.refresh_tokens.iter_mut() {
+                        if t.family_id == rec.family_id {
+                            t.status = "REVOKED".into();
+                        }
+                    }
+                    if let Some(d) = st.devices.get_mut(&rec.device_id) {
+                        d.status = "REVOKED".into();
+                    }
+                    let _ = self.persist(&st);
+                    return Err(ApiError::new(
+                        401,
+                        "REFRESH_REPLAY",
+                        "refresh token reuse detected; token family revoked",
+                    ));
+                }
+                if rec.expires_at <= now() {
+                    return Err(ApiError::new(401, "EXPIRED_TOKEN", "refresh token expired"));
+                }
+                let active_device = st
+                    .devices
+                    .get(&rec.device_id)
+                    .map(|d| d.status == "ACTIVE")
+                    .unwrap_or(false);
+                let active_identity = st
+                    .identities
+                    .get(&rec.identity_id)
+                    .map(|i| i.status == "ACTIVE")
+                    .unwrap_or(false);
+                if !active_device || !active_identity {
+                    return Err(ApiError::new(403, "DEVICE_REVOKED", "identity or device revoked"));
+                }
+                let next_gen = rec.generation + 1;
+                if let Some(t) = st.refresh_tokens.get_mut(&hash) {
+                    t.status = "USED".into();
+                }
+                let (new_refresh, family_id) = self
+                    .issue_refresh_token(
+                        &mut st,
+                        &rec.identity_id,
+                        &rec.device_id,
+                        Some(rec.family_id.clone()),
+                        next_gen,
+                    )
+                    .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+                let access_token = new_token(&mut st, "at");
+                st.tokens
+                    .insert(sha256_hex(access_token.as_bytes()), rec.identity_id.clone());
+                self.append_audit(
+                    &mut st,
+                    &rec.identity_id,
+                    "device",
+                    &rec.device_id,
+                    "oauth.token.refresh",
+                    &rec.identity_id,
+                    None,
+                    "OK",
+                    &family_id,
+                )
+                .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+                self.persist(&st)
+                    .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+                Ok(HttpResponse::json(
+                    200,
+                    Json::obj(vec![
+                        ("access_token", s(access_token)),
+                        ("refresh_token", s(new_refresh)),
+                        ("token_type", s("Bearer")),
+                        ("expires_in", Json::Num(3600)),
+                        ("identity_id", s(rec.identity_id)),
+                        ("device_id", s(rec.device_id)),
+                        ("family_id", s(family_id)),
+                        ("generation", Json::Num(next_gen as i64)),
+                    ]),
+                ))
+            }
+            _ => Err(ApiError::new(400, "UNSUPPORTED_GRANT_TYPE", "unsupported grant_type")),
+        }
+    }
+
+    fn issue_refresh_token(
+        &self,
+        st: &mut WebState,
+        identity_id: &str,
+        device_id: &str,
+        family_id: Option<String>,
+        generation: u64,
+    ) -> Result<(String, String), String> {
+        let raw = random_token("rt");
+        let hash = sha256_hex(raw.as_bytes());
+        let family = family_id.unwrap_or_else(|| st.id("fam"));
+        let rec = RefreshToken {
+            token_id: hash,
+            family_id: family.clone(),
+            identity_id: identity_id.to_string(),
+            device_id: device_id.to_string(),
+            generation,
+            status: "ACTIVE".into(),
+            expires_at: now() + 30 * 24 * 3600,
+        };
+        st.refresh_tokens.insert(rec.token_id.clone(), rec);
+        Ok((raw, family))
+    }
+
+    fn rotate_org_recovery(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        Self::require_admin(&who)?;
+        let Some(org) = st.orgs.get(id).cloned() else {
+            return Err(ApiError::new(404, "NOT_FOUND", "org not found"));
+        };
+        let recovery_key = random_token("recovery");
+        let hash = sha256_hex(recovery_key.as_bytes());
+        let generation = org.key_generation + 1;
+        if let Some(o) = st.orgs.get_mut(id) {
+            o.key_generation = generation;
+            o.recovery_key_hash = hash;
+        }
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "org.recovery.rotate",
+            id,
+            None,
+            "OK",
+            id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![
+                ("org_id", s(id)),
+                ("recovery_key", s(recovery_key)),
+                ("key_generation", Json::Num(generation as i64)),
+            ]),
+        ))
+    }
+
+    fn recover_org(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let recovery_key = need_str(&body, "recovery_key")?.to_string();
+        let subject = body
+            .get_str("subject")
+            .filter(|x| !x.is_empty())
+            .unwrap_or("recovered-admin")
+            .to_string();
+        let mut st = self.state.lock().unwrap();
+        let Some(org) = st.orgs.get(id).cloned() else {
+            return Err(ApiError::new(404, "NOT_FOUND", "org not found"));
+        };
+        if org.recovery_key_hash.is_empty()
+            || org.recovery_key_hash != sha256_hex(recovery_key.as_bytes())
+        {
+            return Err(ApiError::new(403, "INVALID_RECOVERY_KEY", "invalid recovery key"));
+        }
+        let identity_id = st.id("id");
+        let token = new_token(&mut st, "id");
+        let ident = Identity {
+            identity_id: identity_id.clone(),
+            issuer: format!("recovery:{id}"),
+            subject,
+            kind: "user".into(),
+            display_name: "organization recovery admin".into(),
+            scopes: vec![
+                "admin".into(),
+                "audit:read".into(),
+                "org:admin".into(),
+            ],
+            status: "ACTIVE".into(),
+            expires_at: None,
+        };
+        st.tokens
+            .insert(sha256_hex(token.as_bytes()), identity_id.clone());
+        st.identities.insert(identity_id.clone(), ident);
+        let next_key = random_token("recovery");
+        let generation = org.key_generation + 1;
+        if let Some(o) = st.orgs.get_mut(id) {
+            o.key_generation = generation;
+            o.recovery_key_hash = sha256_hex(next_key.as_bytes());
+        }
+        self.append_audit(
+            &mut st,
+            &identity_id,
+            "user",
+            "",
+            "org.recovery.use",
+            id,
+            None,
+            "OK",
+            id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(
+            200,
+            Json::obj(vec![
+                ("org_id", s(id)),
+                ("identity_id", s(identity_id)),
+                ("access_token", s(token)),
+                ("recovery_key", s(next_key)),
+                ("key_generation", Json::Num(generation as i64)),
             ]),
         ))
     }
