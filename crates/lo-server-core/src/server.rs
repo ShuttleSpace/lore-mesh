@@ -778,47 +778,86 @@ fn checkpoint_matches_audit(seq: u64, hash: &str, audit: &[AuditRecord]) -> Resu
 
 const AUDIT_ARCHIVE_FILE: &str = "audit-archive.jsonl";
 
-fn read_audit_records(path: &Path, label: &str) -> Result<Vec<AuditRecord>, String> {
+fn parse_audit_records(path: &Path, label: &str) -> Result<Vec<AuditRecord>, String> {
     if !path.exists() {
         return Ok(Vec::new());
     }
     let raw = fs::read_to_string(path).map_err(|e| format!("read {label}: {e}"))?;
     let mut out = Vec::new();
-    let mut prev = String::new();
-    let mut seq = 1u64;
     for (idx, line) in raw.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
         let v = json::parse(line).map_err(|e| format!("{label} line {}: {e}", idx + 1))?;
         let rec = AuditRecord::from_json(&v);
-        if rec.seq != seq || rec.prev_hash != prev {
-            return Err(format!("{label} chain break at line {}", idx + 1));
-        }
         if rec.hash != hash_audit(&rec) {
             return Err(format!("{label} hash mismatch at line {}", idx + 1));
         }
-        prev = rec.hash.clone();
-        seq += 1;
         out.push(rec);
     }
     Ok(out)
 }
-fn load_full_audit(state_dir: &Path) -> Result<Vec<AuditRecord>, String> {
-    let log = read_audit_records(&state_dir.join("audit.jsonl"), "audit")?;
-    let archive = read_audit_records(&state_dir.join(AUDIT_ARCHIVE_FILE), "audit archive")?;
-    if archive.len() > log.len() {
-        return Err("audit archive is ahead of audit ledger".into());
-    }
-    for (idx, rec) in archive.iter().enumerate() {
-        if log[idx].seq != rec.seq || log[idx].hash != rec.hash {
-            return Err(format!("audit archive prefix mismatch at record {}", idx + 1));
+fn verify_audit_sequence(
+    records: &[AuditRecord],
+    start_seq: u64,
+    start_prev: &str,
+    label: &str,
+) -> Result<(), String> {
+    let mut prev = start_prev.to_string();
+    let mut seq = start_seq;
+    for (idx, rec) in records.iter().enumerate() {
+        if rec.seq != seq || rec.prev_hash != prev {
+            return Err(format!("{label} chain break at record {}", idx + 1));
         }
+        prev = rec.hash.clone();
+        seq += 1;
     }
-    Ok(log)
+    Ok(())
+}
+fn read_audit_records(path: &Path, label: &str) -> Result<Vec<AuditRecord>, String> {
+    let records = parse_audit_records(path, label)?;
+    verify_audit_sequence(&records, 1, "", label)?;
+    Ok(records)
+}
+fn load_full_audit(state_dir: &Path) -> Result<Vec<AuditRecord>, String> {
+    let archive = read_audit_records(&state_dir.join(AUDIT_ARCHIVE_FILE), "audit archive")?;
+    let log = parse_audit_records(&state_dir.join("audit.jsonl"), "audit")?;
+    let archived_len = archive.len() as u64;
+    let tail: Vec<AuditRecord> = log.into_iter().filter(|r| r.seq > archived_len).collect();
+    let start_prev = archive.last().map(|r| r.hash.clone()).unwrap_or_default();
+    verify_audit_sequence(&tail, archived_len + 1, &start_prev, "audit")?;
+    let mut full = archive;
+    full.extend(tail);
+    Ok(full)
 }
 fn load_audit_archive(state_dir: &Path) -> Result<Vec<AuditRecord>, String> {
     read_audit_records(&state_dir.join(AUDIT_ARCHIVE_FILE), "audit archive")
+}
+fn write_audit_file_atomic(path: &Path, label: &str, records: &[AuditRecord]) -> Result<(), String> {
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    let mut opts = OpenOptions::new();
+    opts.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(&tmp)
+        .map_err(|e| format!("write {label}: {e}"))?;
+    private_file(&tmp)?;
+    for rec in records {
+        f.write_all((rec.to_json().dump() + "\n").as_bytes())
+            .map_err(|e| format!("write {label}: {e}"))?;
+    }
+    f.sync_all()
+        .map_err(|e| format!("sync {label}: {e}"))?;
+    drop(f);
+    fs::rename(&tmp, path).map_err(|e| format!("commit {label}: {e}"))?;
+    if let Some(parent) = path.parent() {
+        sync_dir(parent).map_err(|e| format!("sync state dir: {e}"))?;
+    }
+    Ok(())
 }
 fn sync_audit_archive(state_dir: &Path, records: &[AuditRecord]) -> Result<(), String> {
     let path = state_dir.join(AUDIT_ARCHIVE_FILE);
@@ -829,31 +868,10 @@ fn sync_audit_archive(state_dir: &Path, records: &[AuditRecord]) -> Result<(), S
         }
         return Ok(());
     }
-    let tmp = state_dir.join(format!(
-        "{AUDIT_ARCHIVE_FILE}.tmp-{}",
-        std::process::id()
-    ));
-    let mut opts = OpenOptions::new();
-    opts.create(true).truncate(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts
-        .open(&tmp)
-        .map_err(|e| format!("write audit archive: {e}"))?;
-    private_file(&tmp)?;
-    for rec in records {
-        f.write_all((rec.to_json().dump() + "\n").as_bytes())
-            .map_err(|e| format!("write audit archive: {e}"))?;
-    }
-    f.sync_all()
-        .map_err(|e| format!("sync audit archive: {e}"))?;
-    drop(f);
-    fs::rename(&tmp, &path).map_err(|e| format!("commit audit archive: {e}"))?;
-    sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
-    Ok(())
+    write_audit_file_atomic(&path, "audit archive", records)
+}
+fn write_audit_log_tail(state_dir: &Path, records: &[AuditRecord]) -> Result<(), String> {
+    write_audit_file_atomic(&state_dir.join("audit.jsonl"), "audit", records)
 }
 fn append_audit_archive(state_dir: &Path, records: &[AuditRecord]) -> Result<(), String> {
     if records.is_empty() {
@@ -997,6 +1015,7 @@ pub struct Server {
     audit_key: Mutex<SigningKey>,
     tls_config: Option<Arc<rustls::ServerConfig>>,
     active_connections: Arc<AtomicUsize>,
+    audit_log_records: Arc<AtomicUsize>,
 }
 
 struct ConnectionGuard {
@@ -1143,6 +1162,8 @@ impl Server {
         };
         sync_audit_archive(&config.state_dir, &full_audit[..keep_from])?;
         st.audit = full_audit[keep_from..].to_vec();
+        write_audit_log_tail(&config.state_dir, &st.audit)?;
+        let audit_log_records = st.audit.len();
         st.next_audit_seq = head_seq + 1;
         let state_revision = if stored_state.is_none() {
             let rev = store
@@ -1190,6 +1211,7 @@ impl Server {
             audit_key: Mutex::new(audit_key),
             tls_config,
             active_connections: Arc::new(AtomicUsize::new(0)),
+            audit_log_records: Arc::new(AtomicUsize::new(audit_log_records)),
         })
     }
     pub fn admin_token(&self) -> &str {
@@ -1369,10 +1391,16 @@ impl Server {
             .map_err(|e| format!("audit unavailable: {e}"))?;
         st.next_audit_seq += 1;
         st.audit.push(rec.clone());
+        let log_records = self.audit_log_records.fetch_add(1, Ordering::SeqCst) + 1;
         if self.config.audit_retention > 0 && st.audit.len() > self.config.audit_retention {
             let excess = st.audit.len() - self.config.audit_retention;
             let archived: Vec<AuditRecord> = st.audit.drain(..excess).collect();
             append_audit_archive(&self.config.state_dir, &archived)?;
+            let slack = (self.config.audit_retention / 2).max(1);
+            if log_records >= self.config.audit_retention + slack {
+                write_audit_log_tail(&self.config.state_dir, &st.audit)?;
+                self.audit_log_records.store(st.audit.len(), Ordering::SeqCst);
+            }
         }
         if rec.seq % self.config.audit_checkpoint_interval == 0 {
             let cp = {

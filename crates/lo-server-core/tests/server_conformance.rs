@@ -2211,5 +2211,13 @@ fn audit_retention_archives_old_records_and_restart_verifies_full_chain() {
             .count(),
         2
     );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("audit.jsonl"))
+            .unwrap()
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .count(),
+        2
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
