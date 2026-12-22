@@ -442,10 +442,6 @@ impl WebState {
                 "auth_codes",
                 Json::Arr(self.auth_codes.values().map(|x| x.to_json()).collect()),
             ),
-            (
-                "events",
-                Json::Arr(self.events.iter().map(|x| x.to_json()).collect()),
-            ),
             ("next_id", Json::Num(self.next_id as i64)),
             ("next_event_seq", Json::Num(self.next_event_seq as i64)),
             ("next_audit_seq", Json::Num(self.next_audit_seq as i64)),
@@ -1034,6 +1030,7 @@ pub struct Server {
     tls_config: Option<Arc<rustls::ServerConfig>>,
     active_connections: Arc<AtomicUsize>,
     audit_log_records: Arc<AtomicUsize>,
+    event_log_records: Arc<AtomicUsize>,
 }
 
 struct ConnectionGuard {
@@ -1143,6 +1140,45 @@ impl Server {
                 .trim()
                 .to_string()
         };
+        // Events are persisted outside the control-state JSON snapshot so event
+        // appends do not serialize the whole control plane.
+        let events_active = config.state_dir.join(EVENTS_ACTIVE_FILE);
+        let events_archive = config.state_dir.join(EVENTS_ARCHIVE_FILE);
+        let has_event_files = events_active.exists() || events_archive.exists();
+        let mut full_events = if has_event_files {
+            let archive = parse_events_file(&events_archive, "event archive")?;
+            let active = parse_events_file(&events_active, "event log")?;
+            let archived_len = archive.len() as u64;
+            let mut combined = archive;
+            for rec in active.into_iter().filter(|r| r.seq > archived_len) {
+                combined.push(rec);
+            }
+            combined
+        } else {
+            st.events.clone()
+        };
+        if has_event_files || !full_events.is_empty() {
+            for (idx, rec) in full_events.iter().enumerate() {
+                if rec.seq != idx as u64 + 1 {
+                    return Err(format!("event ledger sequence break at record {}", idx + 1));
+                }
+            }
+        }
+        let keep_from = if config.event_retention > 0 {
+            full_events.len().saturating_sub(config.event_retention)
+        } else {
+            0
+        };
+        if keep_from > 0 {
+            write_events_file_atomic(&events_archive, "event archive", &full_events[..keep_from])?;
+        } else if events_archive.exists() {
+            fs::remove_file(&events_archive).map_err(|e| format!("remove event archive: {e}"))?;
+            sync_dir(&config.state_dir).map_err(|e| format!("sync state dir: {e}"))?;
+        }
+        st.events = full_events[keep_from..].to_vec();
+        write_events_file_atomic(&events_active, "event log", &st.events)?;
+        let event_log_records = st.events.len();
+        st.next_event_seq = full_events.last().map(|e| e.seq + 1).unwrap_or(1);
         // Load and verify the full audit chain (independent append-only ledger)
         // before validating checkpoints, then bound the in-memory tail.
         let full_audit = load_full_audit(&config.state_dir)?;
@@ -1230,6 +1266,7 @@ impl Server {
             tls_config,
             active_connections: Arc::new(AtomicUsize::new(0)),
             audit_log_records: Arc::new(AtomicUsize::new(audit_log_records)),
+            event_log_records: Arc::new(AtomicUsize::new(event_log_records)),
         })
     }
     pub fn admin_token(&self) -> &str {
@@ -1452,33 +1489,89 @@ impl Server {
             timestamp: now_secs(),
             payload,
         };
+        let active_path = self.config.state_dir.join(EVENTS_ACTIVE_FILE);
+        append_event_file(&active_path, "event log", &rec)?;
         st.events.push(rec.clone());
-        if self.config.event_retention > 0 && st.events.len() > self.config.event_retention
-        {
+        let log_records = self.event_log_records.fetch_add(1, Ordering::SeqCst) + 1;
+        if self.config.event_retention > 0 && st.events.len() > self.config.event_retention {
             let excess = st.events.len() - self.config.event_retention;
-            let archived: Vec<EventRec> = st.events[..excess].to_vec();
-            let path = self.config.state_dir.join("events-archive.jsonl");
-            let mut opts = OpenOptions::new();
-            opts.create(true).append(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                opts.mode(0o600);
-            }
-            let mut f = opts
-                .open(&path)
-                .map_err(|e| format!("event archive unavailable: {e}"))?;
+            let archived: Vec<EventRec> = st.events.drain(..excess).collect();
+            let archive_path = self.config.state_dir.join(EVENTS_ARCHIVE_FILE);
             for ev in &archived {
-                f.write_all((ev.to_json().dump() + "\n").as_bytes())
-                    .map_err(|e| format!("event archive unavailable: {e}"))?;
+                append_event_file(&archive_path, "event archive", ev)?;
             }
-            f.sync_data()
-                .map_err(|e| format!("event archive unavailable: {e}"))?;
-            st.events.drain(..excess);
+            let slack = (self.config.event_retention / 2).max(1);
+            if log_records >= self.config.event_retention + slack {
+                write_events_file_atomic(&active_path, "event log", &st.events)?;
+                self.event_log_records.store(st.events.len(), Ordering::SeqCst);
+            }
         }
         self.persist(st)?;
         Ok(rec)
     }
+}
+
+const EVENTS_ACTIVE_FILE: &str = "events.jsonl";
+const EVENTS_ARCHIVE_FILE: &str = "events-archive.jsonl";
+fn parse_events_file(path: &Path, label: &str) -> Result<Vec<EventRec>, String> {
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = fs::read_to_string(path).map_err(|e| format!("read {label}: {e}"))?;
+    let mut out = Vec::new();
+    for (idx, line) in raw.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let v = json::parse(line).map_err(|e| format!("{label} line {}: {e}", idx + 1))?;
+        out.push(EventRec::from_json(&v));
+    }
+    Ok(out)
+}
+fn write_events_file_atomic(
+    path: &Path,
+    label: &str,
+    records: &[EventRec],
+) -> Result<(), String> {
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    let mut opts = OpenOptions::new();
+    opts.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(&tmp)
+        .map_err(|e| format!("write {label}: {e}"))?;
+    private_file(&tmp)?;
+    for rec in records {
+        f.write_all((rec.to_json().dump() + "\n").as_bytes())
+            .map_err(|e| format!("write {label}: {e}"))?;
+    }
+    f.sync_all().map_err(|e| format!("sync {label}: {e}"))?;
+    drop(f);
+    fs::rename(&tmp, path).map_err(|e| format!("commit {label}: {e}"))?;
+    if let Some(parent) = path.parent() {
+        sync_dir(parent).map_err(|e| format!("sync state dir: {e}"))?;
+    }
+    Ok(())
+}
+fn append_event_file(path: &Path, label: &str, rec: &EventRec) -> Result<(), String> {
+    let mut opts = OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(path)
+        .map_err(|e| format!("write {label}: {e}"))?;
+    f.write_all((rec.to_json().dump() + "\n").as_bytes())
+        .map_err(|e| format!("write {label}: {e}"))?;
+    f.sync_data().map_err(|e| format!("sync {label}: {e}"))?;
+    Ok(())
 }
 
 fn hash_audit(rec: &AuditRecord) -> String {

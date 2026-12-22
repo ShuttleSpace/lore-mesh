@@ -1995,6 +1995,18 @@ fn event_retention_archives_old_events_and_paginates_across_archive() {
     assert!(archive.exists());
     let archived = std::fs::read_to_string(&archive).unwrap();
     assert_eq!(archived.lines().filter(|l| !l.trim().is_empty()).count(), 1);
+    let active = dir.join("events.jsonl");
+    assert_eq!(
+        std::fs::read_to_string(&active)
+            .unwrap()
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .count(),
+        2
+    );
+    let store = lo_state_store::Store::open(&dir.join("state.db")).unwrap();
+    let (_, raw) = store.load_control_state().unwrap().unwrap();
+    assert!(!raw.contains("\"events\""));
 
     let (st, all) = call(
         addr,
