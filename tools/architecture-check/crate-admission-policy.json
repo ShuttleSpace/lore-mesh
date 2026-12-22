@@ -180,7 +180,8 @@
       "lo-host-web"
     ],
     "lo-lore-adapter": [
-      "lo-domain"
+      "lo-domain",
+      "libloading"
     ],
     "lo-server-core": [
       "lo-domain",

@@ -10,6 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod capi;
+pub use capi::{CapiError, CapiLore, CAPI_DEFAULT_LIB};
+
 pub const LORE_BASELINE_COMMIT: &str = "8359fdf770ec19e21feff82b3f6698fad0129aeb";
 pub const LORE_DEFAULT_BINARY: &str = "/tmp/lore-target/release/lore";
 
