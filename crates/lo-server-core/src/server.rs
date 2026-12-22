@@ -3532,14 +3532,20 @@ impl Server {
         };
         write_checkpoint_file(&self.config.state_dir, &cp)
             .map_err(|e| ApiError::new(500, "AUDIT_ROTATION_FAILED", e))?;
-        if self.config.audit_anchor.is_some() || self.config.audit_worm_url.is_some() {
-            if let Some(anchor) = &self.config.audit_anchor {
-                let new_vk = self.audit_key.lock().unwrap().verifying_key();
-                let keys = load_audit_keyring(&self.config.state_dir, &new_vk)
-                    .map_err(|e| ApiError::new(500, "AUDIT_ROTATION_FAILED", e))?;
-                let _ = verify_audit_anchor(anchor, &keys, &st.audit)
+        if let Some(anchor) = &self.config.audit_anchor {
+            let new_vk = self.audit_key.lock().unwrap().verifying_key();
+            let keys = load_audit_keyring(&self.config.state_dir, &new_vk)
+                .map_err(|e| ApiError::new(500, "AUDIT_ROTATION_FAILED", e))?;
+            let anchor_last = verify_audit_anchor(anchor, &keys, &st.audit)
+                .map_err(|e| ApiError::new(503, "AUDIT_ANCHOR_UNAVAILABLE", e))?;
+            if anchor_last.as_ref().map(|(s, h)| (*s, h.as_str()))
+                != Some((head_seq, head_hash.as_str()))
+                || self.config.audit_worm_url.is_some()
+            {
+                append_anchor_for_config(&self.config, &cp)
                     .map_err(|e| ApiError::new(503, "AUDIT_ANCHOR_UNAVAILABLE", e))?;
             }
+        } else if self.config.audit_worm_url.is_some() {
             append_anchor_for_config(&self.config, &cp)
                 .map_err(|e| ApiError::new(503, "AUDIT_ANCHOR_UNAVAILABLE", e))?;
         }
