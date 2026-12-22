@@ -1148,6 +1148,18 @@ impl LorePort for CapiLorePort {
     }
 
     fn clone_repo(&self, url: &str, path: &Path, branch: Option<&str>, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+        if let Some(capi) = self.capi_or_cli() {
+            self.capabilities().require(Capability::Clone)?;
+            if url.trim().is_empty() {
+                return Err(AdapterError::InvalidInput("url is required".into()));
+            }
+            progress(ProgressEvent { operation: "clone".into(), phase: "start".into(), detail: "lore_repository_clone".into() });
+            let report = capi.clone_repository(url, path, branch).map_err(map_capi_error)?;
+            return Ok(capi_output(
+                format!("{{\"cloned\":true,\"path\":\"{}\",\"branch\":\"{}\",\"revision\":\"{}\"}}", escape(&path.to_string_lossy()), escape(&report.branch), report.revision),
+                "lore_repository_clone",
+            ));
+        }
         self.cli.clone_repo(url, path, branch, progress)
     }
 
@@ -1192,6 +1204,15 @@ impl LorePort for CapiLorePort {
         self.cli.diff(path, progress)
     }
     fn log(&self, path: &Path, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+        if let Some(capi) = self.capi_or_cli() {
+            self.capabilities().require(Capability::Log)?;
+            let entries = capi.history(path, "", "", 0).map_err(map_capi_error)?;
+            let mut out = String::new();
+            for entry in entries {
+                out.push_str(&format!("{} #{}\n", entry.revision, entry.revision_number));
+            }
+            return Ok(capi_output(out, "lore_revision_history"));
+        }
         self.cli.log(path, progress)
     }
     fn show(&self, path: &Path, revision: &str, file: &str, progress: ProgressCallback<'_>) -> Result<String, AdapterError> {
@@ -1201,6 +1222,20 @@ impl LorePort for CapiLorePort {
         self.cli.show_bytes(path, revision, file, progress)
     }
     fn branch_list(&self, path: &Path, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+        if let Some(capi) = self.capi_or_cli() {
+            self.capabilities().require(Capability::BranchList)?;
+            let branches = capi.branch_list(path, false).map_err(map_capi_error)?;
+            let mut out = String::new();
+            for entry in branches {
+                out.push_str(if entry.is_current { "* " } else { "  " });
+                out.push_str(&entry.name);
+                if entry.archived {
+                    out.push_str(" (archived)");
+                }
+                out.push('\n');
+            }
+            return Ok(capi_output(out, "lore_branch_list"));
+        }
         self.cli.branch_list(path, progress)
     }
     fn branch_create(&self, path: &Path, name: &str, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
@@ -1236,6 +1271,25 @@ impl LorePort for CapiLorePort {
         self.cli.sync(path, remote, progress)
     }
     fn verify(&self, path: &Path, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+        if let Some(capi) = self.capi_or_cli() {
+            self.capabilities().require(Capability::Verify)?;
+            let report = capi.verify_repository(path).map_err(map_capi_error)?;
+            if !report.errors.is_empty() {
+                return Err(AdapterError::Process {
+                    exit_code: -1,
+                    message: report.errors.join("; "),
+                });
+            }
+            let healed = report
+                .healed_staged_state
+                .as_ref()
+                .map(|h| format!("\"{}\"", escape(h)))
+                .unwrap_or_else(|| "null".into());
+            return Ok(capi_output(
+                format!("{{\"ok\":true,\"healed_staged_state\":{},\"fragments_checked\":{}}}", healed, report.fragments_checked),
+                "lore_repository_verify_state",
+            ));
+        }
         self.cli.verify(path, progress)
     }
     fn fragment_query(&self, path: &Path, address: &str, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
@@ -1676,6 +1730,13 @@ mod tests {
         assert!(status.stdout.contains("\"branch_name\":\"main\"") || status.stdout.contains("\"branch\":\"main\""));
         assert!(status.stdout.contains("\"revision_number\":1"));
         port.branch_create(&dir, "feature-port", &mut cb).unwrap();
+        let branches = port.branch_list(&dir, &mut cb).unwrap();
+        assert!(branches.stdout.contains("main"), "branch list output: {:?}", branches.stdout);
+        assert!(branches.stdout.contains("feature-port"));
+        let history = port.log(&dir, &mut cb).unwrap();
+        assert!(history.stdout.contains("#1"));
+        let verify = port.verify(&dir, &mut cb).unwrap();
+        assert!(verify.stdout.contains("\"ok\":true"));
         let token = CancelToken::new();
         token.cancel();
         assert_eq!(port.commit(&dir, "cancelled", Some(&token), &mut cb).unwrap_err().code(), "CANCELLED");

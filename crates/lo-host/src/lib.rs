@@ -3,6 +3,9 @@
 
 use std::fmt;
 
+pub mod local;
+pub use local::LocalHost;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Capability {
     Storage,
@@ -15,6 +18,8 @@ pub enum Capability {
     Network,
     Task,
     Runtime,
+    Clock,
+    Executor,
 }
 
 impl Capability {
@@ -30,6 +35,8 @@ impl Capability {
             Capability::Network => "network",
             Capability::Task => "task",
             Capability::Runtime => "runtime",
+            Capability::Clock => "clock",
+            Capability::Executor => "executor",
         }
     }
 }
@@ -177,6 +184,13 @@ impl HostExecutorContract {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeekWhence {
+    Start,
+    Current,
+    End,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostError {
     pub code: &'static str,
@@ -205,11 +219,53 @@ pub trait Host: Send + Sync {
 
     fn open_uri(&self, uri: &str) -> Result<ResourceHandle, HostError>;
 
-    fn resolve_bookmark(&self, bookmark: &BookmarkHandle) -> Result<ResourceHandle, HostError> {
-        self.capabilities().require(Capability::Bookmark)?;
-        Ok(ResourceHandle::File(FileHandle {
-            opaque_id: format!("bookmark:{}", bookmark.token.len()),
-        }))
+    fn resolve_bookmark(&self, _bookmark: &BookmarkHandle) -> Result<ResourceHandle, HostError> {
+        if !self.capabilities().supports(Capability::Bookmark) {
+            return Err(HostError::new(
+                "CAPABILITY_UNAVAILABLE",
+                "bookmark is unavailable",
+            ));
+        }
+        Err(HostError::new(
+            "UNSUPPORTED",
+            "host does not implement bookmark resolution",
+        ))
+    }
+
+    fn open_file(&self, _uri: &str, _read: bool, _write: bool) -> Result<ResourceHandle, HostError> {
+        Err(unsupported("file"))
+    }
+
+    fn read_file(&self, _handle: &FileHandle, _offset: u64, _len: usize) -> Result<Vec<u8>, HostError> {
+        Err(unsupported("file"))
+    }
+
+    fn write_file(&self, _handle: &FileHandle, _offset: u64, _data: &[u8]) -> Result<usize, HostError> {
+        Err(unsupported("file"))
+    }
+
+    fn seek_file(&self, _handle: &FileHandle, _offset: i64, _whence: SeekWhence) -> Result<u64, HostError> {
+        Err(unsupported("file"))
+    }
+
+    fn file_size(&self, _handle: &FileHandle) -> Result<u64, HostError> {
+        Err(unsupported("file"))
+    }
+
+    fn fsync_file(&self, _handle: &FileHandle) -> Result<(), HostError> {
+        Err(unsupported("file"))
+    }
+
+    fn lock_file(&self, _handle: &FileHandle, _exclusive: bool) -> Result<(), HostError> {
+        Err(unsupported("file"))
+    }
+
+    fn unlock_file(&self, _handle: &FileHandle) -> Result<(), HostError> {
+        Err(unsupported("file"))
+    }
+
+    fn atomic_replace_file(&self, _uri: &str, _data: &[u8]) -> Result<(), HostError> {
+        Err(unsupported("file"))
     }
 
     fn close(&self, handle: ResourceHandle) -> Result<(), HostError> {
@@ -222,6 +278,38 @@ pub trait Host: Send + Sync {
         };
         self.capabilities().require(cap)
     }
+
+    fn now_unix_ms(&self) -> Result<u64, HostError> {
+        Err(unsupported("clock"))
+    }
+
+    fn credential_set(&self, _name: &str, _value: &[u8]) -> Result<(), HostError> {
+        Err(unsupported("credential"))
+    }
+
+    fn credential_get(&self, _name: &str) -> Result<Option<Vec<u8>>, HostError> {
+        Err(unsupported("credential"))
+    }
+
+    fn credential_delete(&self, _name: &str) -> Result<bool, HostError> {
+        Err(unsupported("credential"))
+    }
+
+    fn spawn_task(&self, _task_id: &str, _job: Box<dyn FnOnce() + Send + 'static>) -> Result<(), HostError> {
+        Err(unsupported("executor"))
+    }
+
+    fn cancel_task(&self, _task_id: &str) -> bool {
+        false
+    }
+
+    fn network_connect(&self, _host: &str, _port: u16, _timeout_ms: u64) -> Result<(), HostError> {
+        Err(unsupported("network"))
+    }
+}
+
+fn unsupported(cap: &str) -> HostError {
+    HostError::new("CAPABILITY_UNAVAILABLE", format!("{cap} operation is unavailable"))
 }
 
 pub trait HostExecutor: Send + Sync {
@@ -265,6 +353,8 @@ pub fn base_capabilities() -> HostCapabilities {
         .with(Capability::Network, CapabilityLevel::Stable)
         .with(Capability::Task, CapabilityLevel::Stable)
         .with(Capability::Runtime, CapabilityLevel::Stable)
+        .with(Capability::Clock, CapabilityLevel::Unavailable)
+        .with(Capability::Executor, CapabilityLevel::Unavailable)
 }
 
 #[cfg(test)]

@@ -1,16 +1,128 @@
 //! Durable sync-operation and transfer-session persistence through the
 //! control store's versioned aggregate table.
-use crate::sync::{
-    LinkRecord, OpState, RevisionNode, SyncDirection, SyncError, SyncOperation, SyncPlan,
-};
-use crate::transfer::{
-    Direction, TransferCapability, TransferFrame, TransferItem, TransferSession, TransferState,
-};
-use lo_state_store::{AggregateRecord, Store, StoreError};
+use crate::sync::{OpState, RemoteStore, SyncError, SyncOperation};
+use crate::transfer::{Direction, TransferCapability, TransferItem, TransferSession, TransferState};
+use lo_state_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
 
 const SYNC_KIND: &str = "sync_operation";
 const TRANSFER_KIND: &str = "transfer_session";
+const SYNC_CURSOR_KIND: &str = "sync_cursor";
+
+/// Durable resume point for one remote/ref pair. The remote store is always
+/// authoritative on recovery: `reconcile_from_remote` must be called before
+/// trusting a cursor for a new attempt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncCursor {
+    pub remote_id: String,
+    pub ref_name: String,
+    pub last_remote_head: Option<String>,
+    pub last_remote_token: Option<u64>,
+    pub operation_id: Option<String>,
+    pub state: OpState,
+    pub revision_cursor: usize,
+    pub uploaded_revisions: std::collections::BTreeSet<String>,
+    pub published_refs: Vec<String>,
+    pub pending_target_head: Option<String>,
+}
+
+impl SyncCursor {
+    pub fn new(remote_id: &str, ref_name: &str) -> Self {
+        Self {
+            remote_id: remote_id.into(),
+            ref_name: ref_name.into(),
+            last_remote_head: None,
+            last_remote_token: None,
+            operation_id: None,
+            state: OpState::Planned,
+            revision_cursor: 0,
+            uploaded_revisions: std::collections::BTreeSet::new(),
+            published_refs: Vec::new(),
+            pending_target_head: None,
+        }
+    }
+
+    pub fn cursor_id(remote_id: &str, ref_name: &str) -> String {
+        format!("{remote_id}/{ref_name}")
+    }
+
+    pub fn from_operation(op: &SyncOperation) -> Self {
+        Self {
+            remote_id: op.plan.remote_id.clone(),
+            ref_name: op.plan.ref_name.clone(),
+            last_remote_head: op
+                .plan
+                .local_head
+                .clone()
+                .filter(|_| matches!(op.state, OpState::RefPublished)),
+            last_remote_token: op.last_remote_token,
+            operation_id: Some(op.operation_id.clone()),
+            state: op.state.clone(),
+            revision_cursor: op.cursor,
+            uploaded_revisions: op.uploaded_revisions.clone(),
+            published_refs: op.published_refs.clone(),
+            pending_target_head: op.plan.local_head.clone(),
+        }
+    }
+
+    pub fn save_to_store(&self, store: &mut Store, expected_version: u64) -> Result<u64, SyncError> {
+        let json = serde_json::to_string(self).map_err(|e| SyncError::Io(e.to_string()))?;
+        let id = Self::cursor_id(&self.remote_id, &self.ref_name);
+        store
+            .save_aggregate(SYNC_CURSOR_KIND, &id, expected_version, &json)
+            .map_err(map_store_err)
+    }
+
+    pub fn load_from_store(
+        store: &Store,
+        remote_id: &str,
+        ref_name: &str,
+    ) -> Result<Option<(Self, u64)>, SyncError> {
+        let id = Self::cursor_id(remote_id, ref_name);
+        let Some(rec) = store
+            .get_aggregate(SYNC_CURSOR_KIND, &id)
+            .map_err(map_store_err)?
+        else {
+            return Ok(None);
+        };
+        let cursor = serde_json::from_str(&rec.state_json)
+            .map_err(|e| SyncError::Io(e.to_string()))?;
+        Ok(Some((cursor, rec.version)))
+    }
+
+    pub fn list_in_store(store: &Store) -> Result<Vec<(String, u64)>, SyncError> {
+        Ok(store
+            .list_aggregates(SYNC_CURSOR_KIND)
+            .map_err(map_store_err)?
+            .into_iter()
+            .map(|r| (r.aggregate_id, r.version))
+            .collect())
+    }
+
+    /// Query the remote fact and update this cursor. Never infer completion
+    /// from the local cursor alone.
+    pub fn reconcile_from_remote(&mut self, remote: &RemoteStore) -> Result<(), SyncError> {
+        if remote.remote_id != self.remote_id {
+            return Err(SyncError::RemoteToRemoteForbidden);
+        }
+        let remote_ref = remote.head(&self.ref_name);
+        let remote_head = remote_ref.map(|r| r.head.clone());
+        let remote_token = remote_ref.map(|r| r.cas_token);
+        if self.state == OpState::OutcomeUnknown {
+            if remote_head.is_some() && remote_head == self.pending_target_head {
+                self.state = OpState::RefPublished;
+                if !self.published_refs.contains(&self.ref_name) {
+                    self.published_refs.push(self.ref_name.clone());
+                }
+            } else {
+                self.state = OpState::TransferVerified;
+            }
+        }
+        self.last_remote_head = remote_head;
+        self.last_remote_token = remote_token;
+        Ok(())
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 struct PersistedTransferItem {
@@ -199,6 +311,7 @@ mod tests {
     use super::*;
     use crate::sync::{RemoteStore, SyncEngine, TransportFault};
     use crate::transfer::sha256_hex;
+    use crate::{RevisionNode, TransferFrame};
     use lo_state_store::Store;
     use std::collections::BTreeMap;
 
@@ -294,4 +407,61 @@ mod tests {
             .unwrap()
             .is_none());
     }
+    #[test]
+    fn sync_cursor_persists_and_reconciles_against_remote_truth() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.migrate().unwrap();
+        let mut remote = RemoteStore::new("origin");
+        let base = RevisionNode {
+            revision_id: "r1".into(),
+            parents: vec![],
+            links: vec![],
+            payload_hash: "h1".into(),
+        };
+        remote.seed_revision(base.clone());
+        remote.seed_ref("main", "r1");
+        let local = crate::sync::LocalRepo {
+            revisions: BTreeMap::from([(
+                "r2".into(),
+                RevisionNode {
+                    revision_id: "r2".into(),
+                    parents: vec!["r1".into()],
+                    links: vec![],
+                    payload_hash: "h2".into(),
+                },
+            )]),
+            refs: BTreeMap::from([("main".into(), "r2".into())]),
+        };
+        let mut op = SyncEngine::begin(
+            "op-cursor",
+            SyncEngine::plan(&remote, &local, "main", "p1", "c1"),
+        );
+        op.cursor = 0;
+        op.state = OpState::OutcomeUnknown;
+        let mut cursor = SyncCursor::from_operation(&op);
+        // Remote has not applied r2 yet: recovery marks it resumable.
+        cursor.reconcile_from_remote(&remote).unwrap();
+        assert_eq!(cursor.last_remote_head.as_deref(), Some("r1"));
+        assert_eq!(cursor.state, OpState::TransferVerified);
+        let v = cursor.save_to_store(&mut store, 0).unwrap();
+        assert_eq!(v, 1);
+        // Simulate remote publication before local ACK was persisted.
+        remote.seed_ref("main", "r2");
+        let (mut loaded, ver) = SyncCursor::load_from_store(&store, "origin", "main")
+            .unwrap()
+            .unwrap();
+        assert_eq!(ver, 1);
+        loaded.state = OpState::OutcomeUnknown;
+        loaded.pending_target_head = Some("r2".into());
+        loaded.reconcile_from_remote(&remote).unwrap();
+        assert_eq!(loaded.state, OpState::RefPublished);
+        assert_eq!(loaded.last_remote_head.as_deref(), Some("r2"));
+        assert!(loaded.published_refs.contains(&"main".to_string()));
+        assert_eq!(SyncCursor::list_in_store(&store).unwrap().len(), 1);
+        assert!(matches!(
+            loaded.save_to_store(&mut store, 0),
+            Err(SyncError::Io(_))
+        ));
+    }
+
 }

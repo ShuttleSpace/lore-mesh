@@ -1,6 +1,5 @@
 use lo_host::{
-    AdapterStatus, Capability, CapabilityLevel, Host, HostCapabilities, HostError, OpfsHandle,
-    ResourceHandle, UriHandle,
+    AdapterStatus, Capability, CapabilityLevel, Host, HostCapabilities, HostError, ResourceHandle, UriHandle,
 };
 
 pub struct WebHost {
@@ -15,7 +14,7 @@ impl WebHost {
             .with(Capability::Uri, CapabilityLevel::Partial)
             .with(Capability::Fd, CapabilityLevel::Unavailable)
             .with(Capability::Bookmark, CapabilityLevel::Unavailable)
-            .with(Capability::Opfs, CapabilityLevel::Stable)
+            .with(Capability::Opfs, CapabilityLevel::Partial)
             .with(Capability::Credential, CapabilityLevel::Unavailable)
             .with(Capability::Network, CapabilityLevel::Stable)
             .with(Capability::Task, CapabilityLevel::Partial)
@@ -25,9 +24,12 @@ impl WebHost {
 
     pub fn open_opfs(&self, name: &str) -> Result<ResourceHandle, HostError> {
         self.caps.require(Capability::Opfs)?;
-        Ok(ResourceHandle::Opfs(OpfsHandle {
-            opaque_id: name.to_string(),
-        }))
+        let _ = name;
+        // shortcut: OPFS is implemented in the JS/WASM layer, not via this Rust Host bridge yet; upgrade when the browser host bridge exposes handles.
+        Err(HostError::new(
+            "CAPABILITY_UNAVAILABLE",
+            "OPFS handle bridge is not implemented in the Rust WebHost",
+        ))
     }
 }
 

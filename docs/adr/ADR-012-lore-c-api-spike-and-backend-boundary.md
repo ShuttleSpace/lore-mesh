@@ -1,6 +1,6 @@
 # ADR-012 Lore C API Availability Spike and Backend Boundary
 
-- Status: Accepted (spike complete; C API backend is wired behind `LorePort` as `CapiLorePort` (selected with `LO_LORE_BACKEND=capi`, CLI fallback for unbound operations) and dynamic bindings cover create, stage, commit, status, push, sync and branch-create)
+- Status: Accepted (spike complete; C API backend is wired behind `LorePort` as `CapiLorePort` (selected with `LO_LORE_BACKEND=capi`, CLI fallback for unbound operations) and dynamic bindings cover create/clone, stage, commit, status, push, sync, branch-create/list, history and verify)
 - Date: 2026-12-22
 
 ## Findings
@@ -16,4 +16,4 @@ The pinned Lore source (`/tmp/lore-upstream`, baseline commit `8359fdf770ec19e21
 
 ## Progress
 - `lo-lore-adapter::capi::CapiLore` dynamically loads the public Lore shared library (path from `LO_LORE_CAPI_LIB` or the local artifact default), forwards the zero-initialized C argument structs, captures COMPLETE/END callback events, and has real tests for offline create → stage → commit → branch-create plus remote create → stage → commit → push against a real `loreserver` with a second `lore clone` verifying the pushed file, and status parsing branch/revision/number from the real C status event.
-- Still open: broader LorePort coverage (clone/history/branch list/verify), durable operation journal wiring in the backend, durable sync cursor, and broader real two-node Lore E2E across all operations.
+- Still open: broader real two-node Lore E2E across all operations, attachment/fragment preservation and conflict-session publication. Durable operation journal wiring and per-remote/ref sync cursor persistence/reconciliation are now implemented.
