@@ -1,7 +1,13 @@
 // Generated from contracts/openapi/lo-control-plane-v1.yaml. Do not edit.
 export const contractVersion = "1.0.0";
 export const openapiVersion = "3.0.3";
-export const schemaNames = ["Health","Version","Error","IdentityCreate","Identity","DeviceCreate","Device","OrgCreate","Org","TeamCreate","Team","RepositoryCreate","Repository","Branch","BranchList","Policy","ApprovalCreate","Approval","PublishRequest","CapabilityCreate","Capability","TransferSessionCreate","TransferSession","TransferFrame","Event","EventList","AuditVerify","Task"] as const;
+export const schemaNames = ["Operation","Health","Version","Error","IdentityCreate","Identity","DeviceCreate","Device","OrgCreate","Org","TeamCreate","Team","RepositoryCreate","Repository","Branch","BranchList","Policy","ApprovalCreate","Approval","PublishRequest","CapabilityCreate","Capability","TransferSessionCreate","TransferSession","TransferFrame","Event","EventList","AuditVerify","Task"] as const;
+
+export interface Operation {
+  "operation_id": string;
+  "status": "RUNNING" | "COMPLETED" | "FAILED" | "OUTCOME_UNKNOWN";
+  "result": Record<string, unknown>;
+}
 
 export interface Health {
   "status": "ok" | "degraded";
@@ -191,9 +197,10 @@ export interface Task {
   "correlation_id"?: string;
 }
 
-export type OperationId = "completeTransferSession" | "createApproval" | "createDevice" | "createIdentity" | "createOrg" | "createRepository" | "createTask" | "createTeam" | "createTransferCapability" | "createTransferSession" | "getHealth" | "getOpenApi" | "getOpenApiV1" | "getPolicy" | "getRepository" | "getTask" | "getTransferSession" | "getVersion" | "listAuditEvents" | "listBranches" | "listDevices" | "listEvents" | "listIdentities" | "listOrgs" | "listRepositories" | "listTeams" | "postTransferFrame" | "publishBranch" | "putPolicy" | "revokeApproval" | "revokeDevice" | "revokeIdentity" | "streamEvents" | "verifyAuditChain" | "whoAmI";
+export type OperationId = "approveDeviceAuthorization" | "completeTransferSession" | "createApproval" | "createDevice" | "createIdentity" | "createOrg" | "createRepository" | "createTask" | "createTeam" | "createTransferCapability" | "createTransferSession" | "exchangeOAuthToken" | "getHealth" | "getOpenApi" | "getOpenApiV1" | "getOperation" | "getPolicy" | "getRepository" | "getTask" | "getTransferSession" | "getVersion" | "listAuditEvents" | "listBranches" | "listDevices" | "listEvents" | "listIdentities" | "listOrgs" | "listRepositories" | "listTeams" | "postTransferFrame" | "publishBranch" | "putPolicy" | "recoverOrganizationKey" | "revokeApproval" | "revokeDevice" | "revokeIdentity" | "rotateAuditKey" | "rotateOrganizationRecoveryKey" | "startDeviceAuthorization" | "streamEvents" | "verifyAuditChain" | "whoAmI";
 export interface OperationSpec { method: string; path: string; pathParams: readonly string[]; queryParams: readonly { name: string; type: string }[]; body: string | null; response: string }
 export const operations: Record<OperationId, OperationSpec> = {
+  "approveDeviceAuthorization": { method: "POST", path: "/v1/oauth/device/approve", pathParams: [], queryParams: [], body: "{ \"user_code\"?: string; }", response: "Record<string, unknown>" },
   "completeTransferSession": { method: "POST", path: "/v1/transfer/sessions/{id}/complete", pathParams: ["id"], queryParams: [], body: null, response: "TransferSession" },
   "createApproval": { method: "POST", path: "/v1/repositories/{repo_id}/approvals", pathParams: ["repo_id"], queryParams: [], body: "ApprovalCreate", response: "Approval" },
   "createDevice": { method: "POST", path: "/v1/devices", pathParams: [], queryParams: [], body: "DeviceCreate", response: "Device" },
@@ -204,9 +211,11 @@ export const operations: Record<OperationId, OperationSpec> = {
   "createTeam": { method: "POST", path: "/v1/teams", pathParams: [], queryParams: [], body: "TeamCreate", response: "Team" },
   "createTransferCapability": { method: "POST", path: "/v1/repositories/{repo_id}/capabilities", pathParams: ["repo_id"], queryParams: [], body: "CapabilityCreate", response: "Capability" },
   "createTransferSession": { method: "POST", path: "/v1/transfer/sessions", pathParams: [], queryParams: [], body: "TransferSessionCreate", response: "TransferSession" },
+  "exchangeOAuthToken": { method: "POST", path: "/v1/oauth/token", pathParams: [], queryParams: [], body: "Record<string, unknown>", response: "Record<string, unknown>" },
   "getHealth": { method: "GET", path: "/health", pathParams: [], queryParams: [], body: null, response: "Health" },
   "getOpenApi": { method: "GET", path: "/openapi.json", pathParams: [], queryParams: [], body: null, response: "Record<string, unknown>" },
   "getOpenApiV1": { method: "GET", path: "/v1/openapi.json", pathParams: [], queryParams: [], body: null, response: "Record<string, unknown>" },
+  "getOperation": { method: "GET", path: "/v1/operations/{operation_id}", pathParams: ["operation_id"], queryParams: [], body: null, response: "Operation" },
   "getPolicy": { method: "GET", path: "/v1/repositories/{repo_id}/policies/{branch}", pathParams: ["repo_id","branch"], queryParams: [], body: null, response: "Policy" },
   "getRepository": { method: "GET", path: "/v1/repositories/{repo_id}", pathParams: ["repo_id"], queryParams: [], body: null, response: "Repository" },
   "getTask": { method: "GET", path: "/v1/tasks/{task_id}", pathParams: ["task_id"], queryParams: [], body: null, response: "Task" },
@@ -223,9 +232,13 @@ export const operations: Record<OperationId, OperationSpec> = {
   "postTransferFrame": { method: "POST", path: "/v1/transfer/sessions/{id}/frames", pathParams: ["id"], queryParams: [], body: "TransferFrame", response: "TransferSession" },
   "publishBranch": { method: "POST", path: "/v1/repositories/{repo_id}/publish", pathParams: ["repo_id"], queryParams: [], body: "PublishRequest", response: "Record<string, unknown>" },
   "putPolicy": { method: "PUT", path: "/v1/repositories/{repo_id}/policies/{branch}", pathParams: ["repo_id","branch"], queryParams: [], body: "Policy", response: "Policy" },
+  "recoverOrganizationKey": { method: "POST", path: "/v1/orgs/{org_id}/recovery", pathParams: ["org_id"], queryParams: [], body: "{ \"recovery_key\"?: string; \"subject\"?: string; }", response: "Record<string, unknown>" },
   "revokeApproval": { method: "POST", path: "/v1/approvals/{id}/revoke", pathParams: ["id"], queryParams: [], body: null, response: "Approval" },
   "revokeDevice": { method: "POST", path: "/v1/devices/{id}/revoke", pathParams: ["id"], queryParams: [], body: null, response: "Device" },
   "revokeIdentity": { method: "POST", path: "/v1/identities/{id}/revoke", pathParams: ["id"], queryParams: [], body: null, response: "Identity" },
+  "rotateAuditKey": { method: "POST", path: "/v1/audit/rotate-key", pathParams: [], queryParams: [], body: null, response: "Record<string, unknown>" },
+  "rotateOrganizationRecoveryKey": { method: "POST", path: "/v1/orgs/{org_id}/recovery/rotate", pathParams: ["org_id"], queryParams: [], body: null, response: "Record<string, unknown>" },
+  "startDeviceAuthorization": { method: "POST", path: "/v1/oauth/device_authorization", pathParams: [], queryParams: [], body: "{ \"client_id\"?: string; \"scope\"?: string; }", response: "Record<string, unknown>" },
   "streamEvents": { method: "GET", path: "/v1/events/stream", pathParams: [], queryParams: [{ name: "ticket", type: "string" }, { name: "since", type: "number" }], body: null, response: "string" },
   "verifyAuditChain": { method: "GET", path: "/v1/audit/verify", pathParams: [], queryParams: [], body: null, response: "AuditVerify" },
   "whoAmI": { method: "GET", path: "/v1/whoami", pathParams: [], queryParams: [], body: null, response: "Identity" },

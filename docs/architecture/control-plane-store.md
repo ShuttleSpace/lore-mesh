@@ -23,3 +23,5 @@ Audit retention is configurable with `--audit-retention` (default `100000` in-me
 Event records are persisted in `events.jsonl` (active tail) and `events-archive.jsonl` (archived prefix) rather than inside the serialized `WebState` control snapshot. Startup validates the combined sequence, applies `--event-retention`, compacts the active log, and derives the next event sequence from the event ledger; legacy events embedded in an old control snapshot are migrated once. Snapshots include both event files and audit archive files.
 
 Transfer sessions are persisted separately in `sessions.json` (atomic rewrite only when a session changes) instead of inside the control-state snapshot; startup loads/migrates legacy embedded sessions. Snapshots include `sessions.json`.
+
+Contract generation now emits deterministic Rust/prost data-plane message types (`bindings/generated/rust/src/data_plane.rs`) from `contracts/protobuf/lo_data_plane.proto`, with a round-trip test in `bindings/generated/rust/tests/data_plane_roundtrip.rs`.

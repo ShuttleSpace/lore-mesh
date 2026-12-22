@@ -124,7 +124,9 @@
   },
   "allowed_edges": {
     "lo-domain": [],
-    "lo-contracts-generated": [],
+    "lo-contracts-generated": [
+      "prost"
+    ],
     "lo-host": [
       "lo-domain"
     ],

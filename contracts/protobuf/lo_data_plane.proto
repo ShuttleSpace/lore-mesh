@@ -78,3 +78,23 @@ message TransferCapability {
   string operation_id = 8;
   repeated string object_scope = 9;
 }
+
+// Bounded data-plane event emitted for frame/session progress and recovery.
+// Events are advisory to the durable operation/session records.
+message DataPlaneEvent {
+  uint32 protocol_version = 1;
+  string event_id = 2;
+  string session_id = 3;
+  uint64 sequence_no = 4;
+  enum EventType {
+    EVENT_TYPE_UNSPECIFIED = 0;
+    SESSION_STATE = 1;
+    FRAME_ACK = 2;
+    FRAME_RECEIVED = 3;
+    SESSION_FINISHED = 4;
+    ERROR = 5;
+  }
+  EventType event_type = 5;
+  string content_hash = 6;
+  bytes payload = 7;
+}
