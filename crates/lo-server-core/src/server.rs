@@ -1,7 +1,9 @@
 use crate::json::{self, Json};
 use crate::model::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use lo_domain::TaskState;
+use lo_domain::{
+    Branch, BranchId, BranchState, RepoId, Repository, RevisionId, TaskState,
+};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -858,6 +860,111 @@ impl Server {
         &self.admin_token
     }
 
+    fn ensure_repository_aggregate(&self, repo: &Repo) -> Result<(), String> {
+        let id = RepoId::parse(repo.repo_id.clone())
+            .map_err(|e| format!("invalid repository id: {e}"))?;
+        let dom = Repository::new(id, repo.name.clone())
+            .map_err(|e| format!("invalid repository domain state: {e}"))?;
+        let json = Json::obj(vec![
+            ("repo_id", Json::s(repo.repo_id.clone())),
+            ("name", Json::s(dom.name.clone())),
+            ("state", Json::s("ACTIVE")),
+            ("generation", Json::Num(dom.generation as i64)),
+            ("origin", Json::s("NATIVE")),
+        ])
+        .dump();
+        let mut store = self
+            .store
+            .lock()
+            .map_err(|_| "control db lock poisoned".to_string())?;
+        if store
+            .get_aggregate("repository", &repo.repo_id)
+            .map_err(|e| format!("read repository aggregate: {e}"))?
+            .is_none()
+        {
+            store
+                .save_aggregate("repository", &repo.repo_id, 0, &json)
+                .map_err(|e| format!("persist repository aggregate: {e}"))?;
+        }
+        Ok(())
+    }
+
+    fn sync_branch_aggregate(
+        &self,
+        repo_id: &str,
+        branch_name: &str,
+        current_head: Option<&str>,
+        new_head: Option<&str>,
+    ) -> Result<(), String> {
+        if current_head.is_none() && new_head.is_none() {
+            return Ok(());
+        }
+        let key = format!("{repo_id}/{branch_name}");
+        let mut store = self
+            .store
+            .lock()
+            .map_err(|_| "control db lock poisoned".to_string())?;
+        let existing = store
+            .get_aggregate("branch", &key)
+            .map_err(|e| format!("read branch aggregate: {e}"))?;
+        let mut expected = 0u64;
+        let safe_branch: String = format!("{repo_id}-{branch_name}")
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '@') { c } else { '_' })
+            .take(120)
+            .collect();
+        let mut dom = Branch::new(
+            BranchId::parse(safe_branch)
+                .map_err(|e| format!("invalid branch id: {e}"))?,
+            RepoId::parse(repo_id.to_string())
+                .map_err(|e| format!("invalid repository id: {e}"))?,
+            branch_name.to_string(),
+        )
+        .map_err(|e| format!("invalid branch domain state: {e}"))?;
+        if let Some(rec) = &existing {
+            expected = rec.version;
+            if let Ok(parsed) = json::parse(&rec.state_json) {
+                dom.generation = parsed.get_i64("generation").unwrap_or(1).max(1) as u64;
+                dom.head = parsed
+                    .get_str("head")
+                    .filter(|h| !h.is_empty())
+                    .map(|h| RevisionId::parse(h.to_string()))
+                    .transpose()
+                    .map_err(|e| format!("invalid branch head: {e}"))?;
+                dom.state = BranchState::Active;
+            }
+        }
+        if let Some(h) = current_head.filter(|h| !h.is_empty()) {
+            if dom.head.as_ref().map(|x| x.as_str()) != Some(h) {
+                let head = RevisionId::parse(h.to_string())
+                    .map_err(|e| format!("invalid branch head: {e}"))?;
+                dom.advance_head(dom.generation, head)
+                    .map_err(|e| format!("branch domain advance: {e}"))?;
+            }
+        }
+        if let Some(h) = new_head.filter(|h| !h.is_empty()) {
+            if dom.head.as_ref().map(|x| x.as_str()) != Some(h) {
+                let head = RevisionId::parse(h.to_string())
+                    .map_err(|e| format!("invalid branch head: {e}"))?;
+                dom.advance_head(dom.generation, head)
+                    .map_err(|e| format!("branch domain advance: {e}"))?;
+            }
+        }
+        let json = Json::obj(vec![
+            ("branch_id", Json::s(format!("{repo_id}:{branch_name}"))),
+            ("repository_id", Json::s(repo_id)),
+            ("name", Json::s(branch_name)),
+            ("state", Json::s("ACTIVE")),
+            ("generation", Json::Num(dom.generation as i64)),
+            ("head", dom.head.map(|h| Json::s(h.as_str().to_string())).unwrap_or(Json::Null)),
+        ])
+        .dump();
+        store
+            .save_aggregate("branch", &key, expected, &json)
+            .map_err(|e| format!("persist branch aggregate: {e}"))?;
+        Ok(())
+    }
+
     fn persist(&self, st: &WebState) -> Result<(), String> {
         let json = st.to_json().dump();
         let expected = self.state_revision.load(Ordering::SeqCst);
@@ -1642,6 +1749,10 @@ impl Server {
         )
         .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
         st.repos.insert(repo_id.clone(), repo.clone());
+        if let Err(e) = self.ensure_repository_aggregate(&repo) {
+            st.repos.remove(&repo_id);
+            return Err(ApiError::new(500, "PERSIST_FAILED", e));
+        }
         self.add_event(
             &mut st,
             "repository.created",
@@ -1697,6 +1808,8 @@ impl Server {
         let mut items = Vec::new();
         for (k, head) in &st.refs {
             if let Some(branch) = k.strip_prefix(&prefix) {
+                self.sync_branch_aggregate(id, branch, Some(head), None)
+                    .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
                 items.push(Json::obj(vec![
                     ("branch_id", s(format!("{id}:{branch}"))),
                     ("name", s(branch)),
@@ -2041,6 +2154,8 @@ impl Server {
         )
         .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
         st.refs.insert(key.clone(), new_head.clone());
+        self.sync_branch_aggregate(id, &branch, Some(&current), Some(&new_head))
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
         self.add_event(
             &mut st,
             "ref.updated",

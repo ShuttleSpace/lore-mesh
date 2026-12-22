@@ -73,6 +73,13 @@ try {
   await assert.rejects(() => client.createRepository({ name: '' }), (err) => err instanceof LoApiError && err.status === 400 && typeof err.code === 'string' && err.code.length > 0);
   log('PASS structured validation error (400, code parsed from Error schema)');
 
+  const createdTask = await client.createTask({ correlation_id: 'sdk-task-1' });
+  assert.ok(createdTask.task_id && createdTask.state === 'CREATED');
+  const readTask = await client.getTask(createdTask.task_id);
+  assert.equal(readTask.task_id, createdTask.task_id);
+  assert.equal(readTask.correlation_id, 'sdk-task-1');
+  log(`PASS durable task create/get ${createdTask.task_id} state=${createdTask.state}`);
+
   const repo = await client.createRepository({ name: 'sdk-conformance' });
   assert.ok(repo.repo_id);
   const branches = await client.listBranches(repo.repo_id);
@@ -165,17 +172,11 @@ try {
   assert.ok(resumedCreated, 'resumed stream did not deliver repository.created');
   log(`PASS SSE Last-Event-ID resume (received sequences=${resumed.map((e) => e.sequence).join(',')} after ${lastEventId})`);
 
-  const taskId = events[0].operation_id || events[0].correlation_id;
-  if (taskId) {
-    const handle = client.taskHandle(taskId);
-    const task = await handle.query();
-    assert.ok(task.state);
-    const waited = await handle.wait({ timeoutMs: 1000, pollMs: 20 });
-    assert.equal(waited.task_id, taskId);
-    log(`PASS Task Handle query/wait for operation ${taskId} state=${waited.state}`);
-  } else {
-    log('SKIP Task Handle real-server query: legacy server event has no operation_id');
-  }
+  const realHandle = client.taskHandle(createdTask.task_id);
+  const queried = await realHandle.query();
+  assert.equal(queried.task_id, createdTask.task_id);
+  assert.equal(queried.state, 'CREATED');
+  log(`PASS Task Handle query ${createdTask.task_id} state=${queried.state}`);
 
   const fakeClient = {
     async getTask() { return { task_id: 'slow-task', state: 'RUNNING' }; },

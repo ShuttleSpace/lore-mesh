@@ -51,6 +51,9 @@ export class LoClient {
   }
   resumeCapability(metadata: CapabilityMetadata): CapabilityHandle { return new CapabilityHandle(metadata); }
 
+  createTask(input: { correlation_id?: string } = {}, signal?: AbortSignal): Promise<Task> {
+    return this.call('createTask', { body: input, signal });
+  }
   getTask(taskId: string, signal?: AbortSignal): Promise<Task> {
     return this.call('getTask', { path: { task_id: taskId }, signal });
   }

@@ -1,4 +1,4 @@
-//! SQLite control-state store: schema v3, migrations/backup, append-only
+//! SQLite control-state store: schema v4, migrations/backup, append-only
 //! events, durable task state and operation_id + request_hash idempotency.
 //! Lore owns VCS data.
 
@@ -13,10 +13,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 pub const SCHEMA_V1_SQL: &str = include_str!("../schema/v1.sql");
 pub const SCHEMA_V2_SQL: &str = include_str!("../schema/v2.sql");
 pub const SCHEMA_V3_SQL: &str = include_str!("../schema/v3.sql");
+pub const SCHEMA_V4_SQL: &str = include_str!("../schema/v4.sql");
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -91,6 +92,15 @@ pub struct TaskRecord {
     pub state: String,
     pub result_json: Option<String>,
     pub correlation_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AggregateRecord {
+    pub kind: String,
+    pub aggregate_id: String,
+    pub version: u64,
+    pub state_json: String,
+    pub updated_at: String,
 }
 
 pub struct Store {
@@ -206,6 +216,9 @@ impl Store {
         if from_version < 3 {
             self.apply_v3_transaction()?;
         }
+        if from_version < 4 {
+            self.apply_v4_transaction()?;
+        }
         let integrity_ok = self.integrity_check()?;
         if !integrity_ok {
             return Err(StoreError::Integrity(
@@ -252,6 +265,18 @@ impl Store {
             params![now(), "server control-state schema v3"],
         )?;
         tx.execute_batch("PRAGMA user_version = 3;")?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn apply_v4_transaction(&mut self) -> Result<(), StoreError> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(SCHEMA_V4_SQL)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO schema_migrations(version, applied_at, description) VALUES (4, ?1, ?2)",
+            params![now(), "durable domain aggregates schema v4"],
+        )?;
+        tx.execute_batch("PRAGMA user_version = 4;")?;
         tx.commit()?;
         Ok(())
     }
@@ -364,6 +389,25 @@ impl Store {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    pub fn list_tasks(&self) -> Result<Vec<TaskRecord>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT task_id, state, result_json, correlation_id FROM tasks ORDER BY task_id")?;
+        let rows = stmt.query_map([], |row| {
+            Ok(TaskRecord {
+                task_id: row.get(0)?,
+                state: row.get(1)?,
+                result_json: row.get(2)?,
+                correlation_id: row.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     pub fn task_events(&self, task_id: &str) -> Result<Vec<String>, StoreError> {
@@ -557,6 +601,94 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()?)
+    }
+
+    /// Load one durable domain aggregate snapshot.
+    pub fn get_aggregate(
+        &self,
+        kind: &str,
+        aggregate_id: &str,
+    ) -> Result<Option<AggregateRecord>, StoreError> {
+        self.conn
+            .query_row(
+                "SELECT kind, aggregate_id, version, state_json, updated_at FROM domain_aggregates WHERE kind=?1 AND aggregate_id=?2",
+                params![kind, aggregate_id],
+                |row| {
+                    Ok(AggregateRecord {
+                        kind: row.get(0)?,
+                        aggregate_id: row.get(1)?,
+                        version: row.get::<_, i64>(2)?.max(0) as u64,
+                        state_json: row.get(3)?,
+                        updated_at: row.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(StoreError::from)
+    }
+
+    /// Compare-and-swap save for a domain aggregate. Version 0 means absent.
+    pub fn save_aggregate(
+        &mut self,
+        kind: &str,
+        aggregate_id: &str,
+        expected_version: u64,
+        state_json: &str,
+    ) -> Result<u64, StoreError> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current: Option<i64> = tx
+            .query_row(
+                "SELECT version FROM domain_aggregates WHERE kind=?1 AND aggregate_id=?2",
+                params![kind, aggregate_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let actual = current.unwrap_or(0).max(0) as u64;
+        if actual != expected_version {
+            return Err(StoreError::RevisionConflict {
+                expected: expected_version,
+                actual,
+            });
+        }
+        if current.is_none() {
+            tx.execute(
+                "INSERT INTO domain_aggregates(kind, aggregate_id, version, state_json, updated_at) VALUES (?1, ?2, 1, ?3, ?4)",
+                params![kind, aggregate_id, state_json, now()],
+            )?;
+        } else {
+            let changed = tx.execute(
+                "UPDATE domain_aggregates SET version=?1, state_json=?2, updated_at=?3 WHERE kind=?4 AND aggregate_id=?5 AND version=?6",
+                params![(actual + 1) as i64, state_json, now(), kind, aggregate_id, actual as i64],
+            )?;
+            if changed != 1 {
+                return Err(StoreError::RevisionConflict { expected: expected_version, actual });
+            }
+        }
+        tx.commit()?;
+        Ok(actual + 1)
+    }
+
+    /// List aggregate snapshots of a kind ordered by aggregate id.
+    pub fn list_aggregates(&self, kind: &str) -> Result<Vec<AggregateRecord>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT kind, aggregate_id, version, state_json, updated_at FROM domain_aggregates WHERE kind=?1 ORDER BY aggregate_id",
+        )?;
+        let rows = stmt.query_map(params![kind], |row| {
+            Ok(AggregateRecord {
+                kind: row.get(0)?,
+                aggregate_id: row.get(1)?,
+                version: row.get::<_, i64>(2)?.max(0) as u64,
+                state_json: row.get(3)?,
+                updated_at: row.get(4)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     /// Single authoritative server control state: row id=1, monotonic revision.
@@ -933,18 +1065,18 @@ mod tests {
         store.conn.execute_batch("CREATE TABLE legacy_data(id INTEGER PRIMARY KEY, v TEXT); INSERT INTO legacy_data(v) VALUES ('keep');").unwrap();
         let report = store.migrate_with_backup(Some(&backup)).unwrap();
         assert_eq!(report.from_version, 0);
-        assert_eq!(report.to_version, 3);
+        assert_eq!(report.to_version, 4);
         assert!(report.integrity_ok);
         assert!(backup.exists());
-        assert_eq!(store.schema_version().unwrap(), 3);
+        assert_eq!(store.schema_version().unwrap(), 4);
         let v: String = store
             .conn
             .query_row("SELECT v FROM legacy_data", [], |r| r.get(0))
             .unwrap();
         assert_eq!(v, "keep");
         let again = store.migrate_with_backup(Some(&backup)).unwrap();
-        assert_eq!(again.from_version, 3);
-        assert_eq!(again.to_version, 3);
+        assert_eq!(again.from_version, 4);
+        assert_eq!(again.to_version, 4);
     }
 
     #[test]
@@ -970,7 +1102,7 @@ mod tests {
         drop(store);
         // Restore from a valid backup works.
         store2.restore_from_backup(&backup).unwrap();
-        assert_eq!(before, 3);
+        assert_eq!(before, 4);
         assert!(store2.integrity_check().unwrap());
     }
 
@@ -1012,8 +1144,8 @@ mod tests {
         let mut store = Store::open(&db).unwrap();
         let report = store.migrate().unwrap();
         assert_eq!(report.from_version, 1);
-        assert_eq!(report.to_version, 3);
-        assert_eq!(store.schema_version().unwrap(), 3);
+        assert_eq!(report.to_version, 4);
+        assert_eq!(store.schema_version().unwrap(), 4);
         assert_eq!(
             store.operation_status("op-v1").unwrap().unwrap().0,
             "COMPLETED"
@@ -1135,4 +1267,69 @@ mod tests {
         assert!(restored.integrity_check().unwrap());
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn v3_database_migrates_to_v4_without_losing_data() {
+        let db = temp_path("v3-to-v4");
+        {
+            let conn = Connection::open(&db).unwrap();
+            conn.execute_batch(SCHEMA_V1_SQL).unwrap();
+            conn.execute_batch(SCHEMA_V2_SQL).unwrap();
+            conn.execute_batch(SCHEMA_V3_SQL).unwrap();
+            for v in [1, 2, 3] {
+                conn.execute(
+                    "INSERT OR REPLACE INTO schema_migrations(version, applied_at, description) VALUES (?1, '1', 'v3 fixture')",
+                    [v],
+                )
+                .unwrap();
+            }
+            conn.execute(
+                "INSERT INTO control_state(id, revision, state_json, updated_at) VALUES (1, 7, '{}', '1')",
+                [],
+            )
+            .unwrap();
+            conn.execute_batch("PRAGMA user_version = 3;").unwrap();
+        }
+        let mut store = Store::open(&db).unwrap();
+        let report = store.migrate().unwrap();
+        assert_eq!(report.from_version, 3);
+        assert_eq!(report.to_version, 4);
+        assert_eq!(store.schema_version().unwrap(), 4);
+        let (revision, _) = store.load_control_state().unwrap().unwrap();
+        assert_eq!(revision, 7);
+        assert_eq!(store.save_aggregate("repository", "repo-v4", 0, "{}").unwrap(), 1);
+        assert_eq!(store.get_aggregate("repository", "repo-v4").unwrap().unwrap().version, 1);
+    }
+
+    #[test]
+    fn aggregate_cas_persists_versions_and_lists_kinds() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.migrate().unwrap();
+        assert_eq!(store.schema_version().unwrap(), 4);
+        assert!(store.get_aggregate("repository", "repo-1").unwrap().is_none());
+        assert_eq!(
+            store.save_aggregate("repository", "repo-1", 0, "{\"name\":\"a\"}").unwrap(),
+            1
+        );
+        let rec = store.get_aggregate("repository", "repo-1").unwrap().unwrap();
+        assert_eq!(rec.version, 1);
+        assert_eq!(rec.state_json, "{\"name\":\"a\"}");
+        assert_eq!(
+            store.save_aggregate("repository", "repo-1", 1, "{\"name\":\"b\"}").unwrap(),
+            2
+        );
+        assert!(matches!(
+            store.save_aggregate("repository", "repo-1", 1, "{}"),
+            Err(StoreError::RevisionConflict { expected: 1, actual: 2 })
+        ));
+        assert_eq!(
+            store.save_aggregate("repository", "repo-2", 0, "{}").unwrap(),
+            1
+        );
+        let rows = store.list_aggregates("repository").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].aggregate_id, "repo-1");
+        assert_eq!(rows[1].aggregate_id, "repo-2");
+    }
+
 }

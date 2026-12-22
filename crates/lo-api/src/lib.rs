@@ -558,6 +558,59 @@ fn decode_error(value: &JsonValue) -> Result<ApiError, String> {
     })
 }
 
+/// Serialize a task result value using the API contract's canonical JSON form.
+pub fn value_json(value: &Value) -> String {
+    encode_value(value)
+}
+
+/// Serialize a BatchResult as the stored/idempotent JSON representation.
+pub fn batch_result_json(result: &BatchResult) -> String {
+    encode_batch_result(result)
+}
+
+/// Parse the CLI/batch JSON request document into a BatchRequest.
+pub fn parse_batch_request(input: &str, default_operation_id: &str) -> Result<BatchRequest, String> {
+    let root = parse_json(input)?;
+    let operation_id = root
+        .get("operation_id")
+        .and_then(|v| match v {
+            JsonValue::Str(s) => Some(s.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| default_operation_id.to_string());
+    OperationId::parse(&operation_id).map_err(|e| e.to_string())?;
+    let operation_id = OperationId::parse(&operation_id).map_err(|e| e.to_string())?;
+    let request_hash = root.str_field("request_hash").unwrap_or_default();
+    let allow_partial = root
+        .get("allow_partial")
+        .and_then(|v| match v {
+            JsonValue::Bool(b) => Some(*b),
+            _ => None,
+        })
+        .unwrap_or(false);
+    let Some(JsonValue::Arr(items)) = root.get("items") else {
+        return Err("missing batch items".into());
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        out.push(BatchItem {
+            key: item.str_field("key")?,
+            payload: item.str_field("payload")?,
+        });
+    }
+    Ok(BatchRequest {
+        operation_id,
+        request_hash,
+        items: out,
+        allow_partial,
+    })
+}
+
+/// Decode a persisted BatchResult JSON document.
+pub fn decode_batch_result_json(input: &str) -> Result<BatchResult, String> {
+    decode_batch_result(input)
+}
+
 fn encode_batch_result(result: &BatchResult) -> String {
     let results = result
         .results

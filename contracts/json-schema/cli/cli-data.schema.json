@@ -374,6 +374,118 @@
           "type": "boolean"
         }
       }
+    },
+    "task_record": {
+      "type": "object",
+      "required": [
+        "task_id",
+        "state",
+        "terminal",
+        "must_query_before_retry",
+        "result",
+        "correlation_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "$ref": "#/definitions/task_status/properties/state"
+        },
+        "terminal": {
+          "type": "boolean"
+        },
+        "must_query_before_retry": {
+          "type": "boolean"
+        },
+        "result": {},
+        "correlation_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "task_list": {
+      "type": "object",
+      "required": [
+        "tasks"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/task_record"
+          }
+        }
+      }
+    },
+    "batch_preview": {
+      "type": "object",
+      "required": [
+        "total",
+        "executable",
+        "rejected"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "executable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rejected": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "batch_result": {
+      "type": "object",
+      "required": [
+        "operation_id",
+        "partial",
+        "results"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "applied",
+                  "partial",
+                  "skipped",
+                  "error"
+                ]
+              },
+              "value": {}
+            }
+          }
+        }
+      }
     }
   },
   "oneOf": [
@@ -409,6 +521,18 @@
     },
     {
       "$ref": "#/definitions/restore_result"
+    },
+    {
+      "$ref": "#/definitions/task_record"
+    },
+    {
+      "$ref": "#/definitions/task_list"
+    },
+    {
+      "$ref": "#/definitions/batch_preview"
+    },
+    {
+      "$ref": "#/definitions/batch_result"
     }
   ]
 }

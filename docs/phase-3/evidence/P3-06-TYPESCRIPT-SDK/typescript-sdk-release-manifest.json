@@ -26,7 +26,7 @@
     ]
   },
   "verification": {
-    "conformance": "PASS (16 checks, 1 documented server-contract gap)",
+    "conformance": "PASS (17 checks, 1 documented server-contract gap)",
     "browser_smoke": "PASS",
     "commands": [
       "npm run check-drift",
@@ -43,13 +43,13 @@
     "browser_log": "docs/phase-3/evidence/P3-06-TYPESCRIPT-SDK/browser-runtime-smoke.log"
   },
   "source_sha256": {
-    "contracts/openapi/lo-control-plane-v1.yaml": "bc674a2a5ef9b32497a0ba1b8643d2abfd882bb32bd7e5cc58b6c3189040efc8",
+    "contracts/openapi/lo-control-plane-v1.yaml": "e54752e18358a91c17f3e5ff0459e5508c89230d3391b322c10841b8da328ae2",
     "contracts/events/event-envelope.schema.json": "700cd6ae4d6c735abc99280ec0b2019c350c12d50854171e427b4d7d3e3814b7",
     "contracts/frames/transfer-frame.schema.json": "95911a0c5536e3bda543530e4956fa1310f3fcf0ef856d5aec786276bd43fcfd",
-    "bindings/typescript/src/generated/openapi.ts": "85450ec0713ce9cb2237c269c209f0056f5827f1935cfbb7cdbc1e3015c8d133",
+    "bindings/typescript/src/generated/openapi.ts": "e1a4898d9699fc368caacadecd0c41dbbbc039036da9b88b2c5edf6be728aa7a",
     "bindings/typescript/src/generated/events.ts": "6824e69825d9e95ba796268d82f4724ac42bb2caaa4479384e06176914feb3fe",
     "bindings/typescript/src/generated/frames.ts": "d968a0d4a57b6f83a1c098b6a2959d96a4fc81dafc01f0cee1ea02951b9e8ef7",
-    "bindings/typescript/src/client.ts": "dedb1b242ca1630d7af74f5528afb39be47c0b582b0a64af87d912b4301ab8ee",
+    "bindings/typescript/src/client.ts": "dc7bfc3be616421c3d698ce18fac2f1b0833ebe6cf7b68f6f94deb805b2a7896",
     "bindings/typescript/src/events.ts": "d849bb153c75864fd6f1102ac088a56302cc7c6d23d3a8f644e26c4962399dd0",
     "bindings/typescript/src/transfer.ts": "64dcd7e99dd4671affafb81406d0e1bb0e18d01513234d264dfd42a9789bdee3",
     "bindings/typescript/src/capabilities.ts": "13227bd953df060444ddb2f56bf86083bb37a1f14159b5373fa5bcce0fcdf001",

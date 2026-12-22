@@ -191,7 +191,7 @@ export interface Task {
   "correlation_id"?: string;
 }
 
-export type OperationId = "completeTransferSession" | "createApproval" | "createDevice" | "createIdentity" | "createOrg" | "createRepository" | "createTeam" | "createTransferCapability" | "createTransferSession" | "getHealth" | "getOpenApi" | "getOpenApiV1" | "getPolicy" | "getRepository" | "getTask" | "getTransferSession" | "getVersion" | "listAuditEvents" | "listBranches" | "listDevices" | "listEvents" | "listIdentities" | "listOrgs" | "listRepositories" | "listTeams" | "postTransferFrame" | "publishBranch" | "putPolicy" | "revokeApproval" | "revokeDevice" | "revokeIdentity" | "streamEvents" | "verifyAuditChain" | "whoAmI";
+export type OperationId = "completeTransferSession" | "createApproval" | "createDevice" | "createIdentity" | "createOrg" | "createRepository" | "createTask" | "createTeam" | "createTransferCapability" | "createTransferSession" | "getHealth" | "getOpenApi" | "getOpenApiV1" | "getPolicy" | "getRepository" | "getTask" | "getTransferSession" | "getVersion" | "listAuditEvents" | "listBranches" | "listDevices" | "listEvents" | "listIdentities" | "listOrgs" | "listRepositories" | "listTeams" | "postTransferFrame" | "publishBranch" | "putPolicy" | "revokeApproval" | "revokeDevice" | "revokeIdentity" | "streamEvents" | "verifyAuditChain" | "whoAmI";
 export interface OperationSpec { method: string; path: string; pathParams: readonly string[]; queryParams: readonly { name: string; type: string }[]; body: string | null; response: string }
 export const operations: Record<OperationId, OperationSpec> = {
   "completeTransferSession": { method: "POST", path: "/v1/transfer/sessions/{id}/complete", pathParams: ["id"], queryParams: [], body: null, response: "TransferSession" },
@@ -200,6 +200,7 @@ export const operations: Record<OperationId, OperationSpec> = {
   "createIdentity": { method: "POST", path: "/v1/identities", pathParams: [], queryParams: [], body: "IdentityCreate", response: "Identity" },
   "createOrg": { method: "POST", path: "/v1/orgs", pathParams: [], queryParams: [], body: "OrgCreate", response: "Org" },
   "createRepository": { method: "POST", path: "/v1/repositories", pathParams: [], queryParams: [], body: "RepositoryCreate", response: "Repository" },
+  "createTask": { method: "POST", path: "/v1/tasks", pathParams: [], queryParams: [], body: "{ \"correlation_id\"?: string; }", response: "Task" },
   "createTeam": { method: "POST", path: "/v1/teams", pathParams: [], queryParams: [], body: "TeamCreate", response: "Team" },
   "createTransferCapability": { method: "POST", path: "/v1/repositories/{repo_id}/capabilities", pathParams: ["repo_id"], queryParams: [], body: "CapabilityCreate", response: "Capability" },
   "createTransferSession": { method: "POST", path: "/v1/transfer/sessions", pathParams: [], queryParams: [], body: "TransferSessionCreate", response: "TransferSession" },

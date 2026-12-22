@@ -1183,3 +1183,47 @@ fn tasks_create_read_and_survive_restart() {
     assert_eq!(restarted.get_str("correlation_id"), Some("corr-task-1"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn durable_domain_aggregates_track_repository_and_branch() {
+    let dir = tmpdir("aggregates");
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let admin = srv.admin_token().to_string();
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv);
+    thread::spawn(move || s.serve(listener));
+    let t = TestServer { srv, addr, dir: dir.clone(), admin: admin.clone() };
+    let repo = create_repo(&t, &admin, "agg-repo");
+    let (st, pol) = call(
+        t.addr, "PUT", &format!("/v1/repositories/{repo}/policies/main"), Some(&admin),
+        &Json::obj(vec![("required_approvals", Json::Num(0)), ("require_cas", Json::Bool(true))]),
+    );
+    assert_eq!(st, 200, "{}", pol.dump());
+    let (st, out) = call(
+        t.addr, "POST", &format!("/v1/repositories/{repo}/publish"), Some(&admin),
+        &Json::obj(vec![
+            ("branch", Json::s("main")),
+            ("expected_head", Json::s("")),
+            ("new_head", Json::s("rev-agg")),
+            ("policy_version", Json::Num(1)),
+            ("approval_ids", Json::Arr(vec![])),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", out.dump());
+    let (st, _) = call(t.addr, "GET", &format!("/v1/repositories/{repo}/branches"), Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    let store = lo_state_store::Store::open(dir.join("state.db")).unwrap();
+    let repo_agg = store.get_aggregate("repository", &repo).unwrap().expect("repository aggregate");
+    assert_eq!(repo_agg.version, 1);
+    assert!(repo_agg.state_json.contains("agg-repo"));
+    let branch_agg = store
+        .get_aggregate("branch", &format!("{repo}/main"))
+        .unwrap()
+        .expect("branch aggregate");
+    assert!(branch_agg.version >= 1);
+    assert!(branch_agg.state_json.contains("rev-agg"));
+    drop(t);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -164,6 +164,59 @@ def main():
 
     p = run(["--json", "--repo", str(ws), "scan"], 0, env=env); obj = parse_envelope(p)
     record("scan", obj, "scan", p)
+    p = run(["--json", "--repo", str(ws), "task", "create", "task-cli"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["state"] == "CREATED", "durable task create persists CREATED")
+    record("task create", obj, "task_record", p)
+
+    p = run(["--json", "--repo", str(ws), "task", "transition", "task-cli", "VALIDATING"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["state"] == "VALIDATING", "durable task transitions to VALIDATING")
+    record("task transition", obj, "task_record", p)
+
+    p = run(["--json", "--repo", str(ws), "task", "show", "task-cli"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["state"] == "VALIDATING", "durable task readback survives process restart")
+    record("task show", obj, "task_record", p)
+
+    p = run(["--json", "--repo", str(ws), "task", "list"], 0, env=env); obj = parse_envelope(p)
+    check(any(t["task_id"] == "task-cli" for t in obj["data"]["tasks"]), "task list includes durable task")
+    record("task list", obj, "task_list", p)
+
+    p = run(["--json", "--repo", str(ws), "task", "cancel", "task-cli"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["state"] == "CANCELLED" and obj["data"]["terminal"] is True, "durable task cancel reaches terminal state")
+    record("task cancel", obj, "task_record", p)
+
+    batch_file = tmp / "batch.json"
+    batch_file.write_text(json.dumps({
+        "operation_id": "batch-cli",
+        "request_hash": "hash-batch-cli",
+        "allow_partial": True,
+        "items": [
+            {"key": "batch-task-a", "payload": "VALIDATING"},
+            {"key": "batch-task-b", "payload": "BOGUS"},
+        ],
+    }))
+    p = run(["--json", "--repo", str(ws), "batch", "preview", "--input", str(batch_file)], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"] == {"total": 2, "executable": 2, "rejected": 0}, "batch preview counts items")
+    record("batch preview", obj, "batch_preview", p)
+
+    p = run(["--json", "--repo", str(ws), "batch", "submit", "--operation", "batch-cli", "--input", str(batch_file)], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["partial"] is True and len(obj["data"]["results"]) == 2, "batch submit persists partial results")
+    record("batch submit", obj, "batch_result", p)
+
+    p = run(["--json", "--repo", str(ws), "batch", "show", "--operation", "batch-cli"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["operation_id"] == "batch-cli" and obj["data"]["partial"] is True, "batch show replays durable result")
+    record("batch show", obj, "batch_result", p)
+
+    bad_batch = tmp / "batch-bad.json"
+    bad_batch.write_text(json.dumps({
+        "operation_id": "batch-cli",
+        "request_hash": "different-hash",
+        "allow_partial": True,
+        "items": [{"key": "batch-task-a", "payload": "VALIDATING"}],
+    }))
+    p = run(["--json", "--repo", str(ws), "batch", "submit", "--operation", "batch-cli", "--input", str(bad_batch)], 5, env=env)
+    obj = parse_envelope(p, "stderr")
+    check(obj["error"]["code"] == "IDEMPOTENCY_CONFLICT", "durable batch rejects conflicting request hash")
+    env_validator.validate(obj)
 
     p = run(["--json", "--repo", str(ws), "branch", "archive", "feature", "--dry-run"], 0, env=env); obj = parse_envelope(p)
     check(obj["data"]["preview"] is True and obj["data"]["mutated"] is False, "archive --dry-run is non-mutating preview")
