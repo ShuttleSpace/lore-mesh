@@ -16,3 +16,6 @@ Lore mutations must remain outside the control-state transaction. A future Lore 
 
 
 Event retention is configurable with `--event-retention` (default 100000 in-memory events). Older events are appended to `events-archive.jsonl` and paginated by `GET /v1/events` across the archive and retained in-memory tail.
+
+
+Audit retention is configurable with `--audit-retention` (default `100000` in-memory records). Older audit records are retained in `audit-archive.jsonl`; startup verifies the full `audit.jsonl` chain against the archive prefix before bounding the in-memory tail, and `/v1/audit/events` paginates across archive and tail. Explicit retention of the physical log files remains an operator policy.

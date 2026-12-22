@@ -2121,3 +2121,95 @@ fn oauth_pkce_authorization_code_flow_is_one_time_and_verified() {
         Some("INVALID_GRANT")
     );
 }
+
+#[test]
+fn audit_retention_archives_old_records_and_restart_verifies_full_chain() {
+    let dir = tmpdir("auditretention");
+    let anchor = dir.join("anchor.jsonl");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.audit_retention = 2;
+    cfg.audit_checkpoint_interval = 1;
+    cfg.audit_anchor = Some(anchor.clone());
+    let srv = Arc::new(Server::new(cfg.clone()).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv);
+    thread::spawn(move || s.serve(listener));
+    let admin = srv.admin_token().to_string();
+    for name in ["a1", "a2", "a3"] {
+        let (st, out) = call(
+            addr,
+            "POST",
+            "/v1/orgs",
+            Some(&admin),
+            &Json::obj(vec![("name", Json::s(name))]),
+        );
+        assert_eq!(st, 201, "{}", out.dump());
+    }
+    let archive = dir.join("audit-archive.jsonl");
+    assert!(archive.exists());
+    assert_eq!(
+        std::fs::read_to_string(&archive)
+            .unwrap()
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .count(),
+        1
+    );
+    drop(srv);
+
+    let cfg2 = ServerConfig {
+        audit_retention: 2,
+        audit_checkpoint_interval: 1,
+        audit_anchor: Some(anchor.clone()),
+        ..cfg
+    };
+    let srv2 = Arc::new(Server::new(cfg2).unwrap());
+    let listener2 = srv2.bind().unwrap();
+    let addr2 = listener2.local_addr().unwrap();
+    let s2 = Arc::clone(&srv2);
+    thread::spawn(move || s2.serve(listener2));
+    let admin2 = srv2.admin_token().to_string();
+    let (st, audit) = call(
+        addr2,
+        "GET",
+        "/v1/audit/events?since_seq=0&limit=100",
+        Some(&admin2),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", audit.dump());
+    let seqs: Vec<u64> = audit
+        .get_arr("items")
+        .unwrap()
+        .iter()
+        .map(|a| a.get_i64("seq").unwrap() as u64)
+        .collect();
+    assert_eq!(seqs, vec![1, 2, 3]);
+    let (st, verify) = call(
+        addr2,
+        "GET",
+        "/v1/audit/verify",
+        Some(&admin2),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", verify.dump());
+    assert_eq!(verify.get_bool("valid"), Some(true));
+    assert_eq!(verify.get_i64("count"), Some(3));
+    let (st, out) = call(
+        addr2,
+        "POST",
+        "/v1/orgs",
+        Some(&admin2),
+        &Json::obj(vec![("name", Json::s("a4"))]),
+    );
+    assert_eq!(st, 201, "{}", out.dump());
+    assert_eq!(
+        std::fs::read_to_string(&archive)
+            .unwrap()
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .count(),
+        2
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

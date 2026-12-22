@@ -49,6 +49,7 @@ pub struct ServerConfig {
     pub audit_anchor: Option<PathBuf>,
     pub audit_worm_url: Option<String>,
     pub audit_checkpoint_interval: u64,
+    pub audit_retention: usize,
     pub event_retention: usize,
     pub oidc_issuer: Option<String>,
     pub oidc_audience: Option<String>,
@@ -68,6 +69,7 @@ impl ServerConfig {
             audit_anchor: None,
             audit_worm_url: None,
             audit_checkpoint_interval: 32,
+            audit_retention: 100_000,
             event_retention: 100_000,
             oidc_issuer: None,
             oidc_audience: None,
@@ -774,6 +776,109 @@ fn checkpoint_matches_audit(seq: u64, hash: &str, audit: &[AuditRecord]) -> Resu
     Ok(())
 }
 
+const AUDIT_ARCHIVE_FILE: &str = "audit-archive.jsonl";
+
+fn read_audit_records(path: &Path, label: &str) -> Result<Vec<AuditRecord>, String> {
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = fs::read_to_string(path).map_err(|e| format!("read {label}: {e}"))?;
+    let mut out = Vec::new();
+    let mut prev = String::new();
+    let mut seq = 1u64;
+    for (idx, line) in raw.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let v = json::parse(line).map_err(|e| format!("{label} line {}: {e}", idx + 1))?;
+        let rec = AuditRecord::from_json(&v);
+        if rec.seq != seq || rec.prev_hash != prev {
+            return Err(format!("{label} chain break at line {}", idx + 1));
+        }
+        if rec.hash != hash_audit(&rec) {
+            return Err(format!("{label} hash mismatch at line {}", idx + 1));
+        }
+        prev = rec.hash.clone();
+        seq += 1;
+        out.push(rec);
+    }
+    Ok(out)
+}
+fn load_full_audit(state_dir: &Path) -> Result<Vec<AuditRecord>, String> {
+    let log = read_audit_records(&state_dir.join("audit.jsonl"), "audit")?;
+    let archive = read_audit_records(&state_dir.join(AUDIT_ARCHIVE_FILE), "audit archive")?;
+    if archive.len() > log.len() {
+        return Err("audit archive is ahead of audit ledger".into());
+    }
+    for (idx, rec) in archive.iter().enumerate() {
+        if log[idx].seq != rec.seq || log[idx].hash != rec.hash {
+            return Err(format!("audit archive prefix mismatch at record {}", idx + 1));
+        }
+    }
+    Ok(log)
+}
+fn load_audit_archive(state_dir: &Path) -> Result<Vec<AuditRecord>, String> {
+    read_audit_records(&state_dir.join(AUDIT_ARCHIVE_FILE), "audit archive")
+}
+fn sync_audit_archive(state_dir: &Path, records: &[AuditRecord]) -> Result<(), String> {
+    let path = state_dir.join(AUDIT_ARCHIVE_FILE);
+    if records.is_empty() {
+        if path.exists() {
+            fs::remove_file(&path).map_err(|e| format!("remove audit archive: {e}"))?;
+            sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
+        }
+        return Ok(());
+    }
+    let tmp = state_dir.join(format!(
+        "{AUDIT_ARCHIVE_FILE}.tmp-{}",
+        std::process::id()
+    ));
+    let mut opts = OpenOptions::new();
+    opts.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(&tmp)
+        .map_err(|e| format!("write audit archive: {e}"))?;
+    private_file(&tmp)?;
+    for rec in records {
+        f.write_all((rec.to_json().dump() + "\n").as_bytes())
+            .map_err(|e| format!("write audit archive: {e}"))?;
+    }
+    f.sync_all()
+        .map_err(|e| format!("sync audit archive: {e}"))?;
+    drop(f);
+    fs::rename(&tmp, &path).map_err(|e| format!("commit audit archive: {e}"))?;
+    sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
+    Ok(())
+}
+fn append_audit_archive(state_dir: &Path, records: &[AuditRecord]) -> Result<(), String> {
+    if records.is_empty() {
+        return Ok(());
+    }
+    let path = state_dir.join(AUDIT_ARCHIVE_FILE);
+    let mut opts = OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(&path)
+        .map_err(|e| format!("write audit archive: {e}"))?;
+    for rec in records {
+        f.write_all((rec.to_json().dump() + "\n").as_bytes())
+            .map_err(|e| format!("write audit archive: {e}"))?;
+    }
+    f.sync_data()
+        .map_err(|e| format!("sync audit archive: {e}"))?;
+    Ok(())
+}
+
 fn verify_checkpoint_file(
     state_dir: &Path,
     verifying_keys: &[VerifyingKey],
@@ -1001,40 +1106,19 @@ impl Server {
                 .trim()
                 .to_string()
         };
-        // Load and verify audit chain (independent append-only ledger).
-        if audit_path.exists() {
-            let raw = fs::read_to_string(&audit_path).map_err(|e| format!("read audit: {e}"))?;
-            let mut prev = String::new();
-            let mut seq = 1u64;
-            for (idx, line) in raw.lines().enumerate() {
-                if line.trim().is_empty() {
-                    continue;
-                }
-                let v = json::parse(line).map_err(|e| format!("audit line {}: {e}", idx + 1))?;
-                let rec = AuditRecord::from_json(&v);
-                if rec.seq != seq || rec.prev_hash != prev {
-                    return Err(format!("audit chain break at line {}", idx + 1));
-                }
-                let expect = hash_audit(&rec);
-                if rec.hash != expect {
-                    return Err(format!("audit hash mismatch at line {}", idx + 1));
-                }
-                prev = rec.hash.clone();
-                seq += 1;
-                st.audit.push(rec);
-            }
-            st.next_audit_seq = seq;
-        }
+        // Load and verify the full audit chain (independent append-only ledger)
+        // before validating checkpoints, then bound the in-memory tail.
+        let full_audit = load_full_audit(&config.state_dir)?;
         let audit_key = load_or_create_audit_key(&config.state_dir)?;
         let verifying_key = audit_key.verifying_key();
         let audit_keys = load_audit_keyring(&config.state_dir, &verifying_key)?;
         let existing_checkpoint =
-            verify_checkpoint_file(&config.state_dir, &audit_keys, &st.audit)?;
+            verify_checkpoint_file(&config.state_dir, &audit_keys, &full_audit)?;
         if let Some(anchor) = &config.audit_anchor {
-            let _ = verify_audit_anchor(anchor, &audit_keys, &st.audit)?;
+            let _ = verify_audit_anchor(anchor, &audit_keys, &full_audit)?;
         }
-        let head_seq = st.audit.len() as u64;
-        let head_hash = st.audit.last().map(|r| r.hash.clone()).unwrap_or_default();
+        let head_seq = full_audit.len() as u64;
+        let head_hash = full_audit.last().map(|r| r.hash.clone()).unwrap_or_default();
         if existing_checkpoint.as_ref().map(|(s, h)| (*s, h.as_str()))
             != Some((head_seq, head_hash.as_str()))
         {
@@ -1043,7 +1127,7 @@ impl Server {
             append_anchor_for_config(&config, &cp)?;
         } else {
             if let Some(anchor) = &config.audit_anchor {
-                let anchor_last = verify_audit_anchor(anchor, &audit_keys, &st.audit)?;
+                let anchor_last = verify_audit_anchor(anchor, &audit_keys, &full_audit)?;
                 if anchor_last.as_ref().map(|(s, h)| (*s, h.as_str()))
                     != Some((head_seq, head_hash.as_str()))
                 {
@@ -1052,6 +1136,14 @@ impl Server {
                 }
             }
         }
+        let keep_from = if config.audit_retention > 0 {
+            full_audit.len().saturating_sub(config.audit_retention)
+        } else {
+            0
+        };
+        sync_audit_archive(&config.state_dir, &full_audit[..keep_from])?;
+        st.audit = full_audit[keep_from..].to_vec();
+        st.next_audit_seq = head_seq + 1;
         let state_revision = if stored_state.is_none() {
             let rev = store
                 .save_control_state(0, &st.to_json().dump())
@@ -1277,6 +1369,11 @@ impl Server {
             .map_err(|e| format!("audit unavailable: {e}"))?;
         st.next_audit_seq += 1;
         st.audit.push(rec.clone());
+        if self.config.audit_retention > 0 && st.audit.len() > self.config.audit_retention {
+            let excess = st.audit.len() - self.config.audit_retention;
+            let archived: Vec<AuditRecord> = st.audit.drain(..excess).collect();
+            append_audit_archive(&self.config.state_dir, &archived)?;
+        }
         if rec.seq % self.config.audit_checkpoint_interval == 0 {
             let cp = {
                 let key = self.audit_key.lock().unwrap();
@@ -3503,25 +3600,24 @@ impl Server {
             .and_then(|v| v.parse().ok())
             .unwrap_or(100)
             .clamp(1, 1000);
-        let matching: Vec<_> = st.audit.iter().filter(|a| a.seq > start).collect();
+        let mut all = load_audit_archive(&self.config.state_dir).unwrap_or_default();
+        for a in st.audit.iter() {
+            if all.last().map(|x| a.seq > x.seq).unwrap_or(true) {
+                all.push(a.clone());
+            }
+        }
+        let matching: Vec<_> = all.iter().filter(|a| a.seq > start).collect();
         let has_more = matching.len() > limit;
+        let next_cursor = if has_more {
+            Json::s(&matching[limit - 1].seq.to_string())
+        } else {
+            Json::Null
+        };
         let items: Vec<Json> = matching
             .into_iter()
             .take(limit)
             .map(|a| a.to_json())
             .collect();
-        let next_cursor = if has_more {
-            let last_seq = st
-                .audit
-                .iter()
-                .filter(|a| a.seq > start)
-                .nth(limit - 1)
-                .map(|a| a.seq)
-                .unwrap_or(start);
-            Json::s(&last_seq.to_string())
-        } else {
-            Json::Null
-        };
         Ok(HttpResponse::json(
             200,
             Json::obj(vec![
@@ -3538,9 +3634,13 @@ impl Server {
         if !has_scope(&who, "audit:read") {
             return Err(ApiError::new(403, "FORBIDDEN", "audit:read scope required"));
         }
-        let mut valid = true;
+        let full_audit = match load_full_audit(&self.config.state_dir) {
+            Ok(v) => v,
+            Err(_) => Vec::new(),
+        };
+        let mut valid = !full_audit.is_empty() || !self.config.state_dir.join("audit.jsonl").exists();
         let mut prev = String::new();
-        for (i, rec) in st.audit.iter().enumerate() {
+        for (i, rec) in full_audit.iter().enumerate() {
             if rec.seq != (i as u64 + 1) || rec.prev_hash != prev || rec.hash != hash_audit(rec) {
                 valid = false;
                 break;
@@ -3551,7 +3651,7 @@ impl Server {
         let audit_keys = load_audit_keyring(&self.config.state_dir, &verifying_key)
             .unwrap_or_else(|_| vec![verifying_key]);
         let checkpoint_valid =
-            match verify_checkpoint_file(&self.config.state_dir, &audit_keys, &st.audit) {
+            match verify_checkpoint_file(&self.config.state_dir, &audit_keys, &full_audit) {
                 Ok(Some(_)) => true,
                 Ok(None) => false,
                 Err(_) => false,
@@ -3559,7 +3659,7 @@ impl Server {
         let mut anchor_valid = true;
         if let Some(anchor) = &self.config.audit_anchor {
             anchor_valid = matches!(
-                verify_audit_anchor(anchor, &audit_keys, &st.audit),
+                verify_audit_anchor(anchor, &audit_keys, &full_audit),
                 Ok(Some(_))
             );
         }
@@ -3568,7 +3668,7 @@ impl Server {
             200,
             Json::obj(vec![
                 ("valid", Json::Bool(valid)),
-                ("count", Json::Num(st.audit.len() as i64)),
+                ("count", Json::Num(full_audit.len() as i64)),
                 ("head", s(prev)),
                 ("checkpoint_valid", Json::Bool(checkpoint_valid)),
                 (
@@ -3593,8 +3693,10 @@ impl Server {
         *self.audit_key.lock().unwrap() = new_key;
         // Sign the current head with the new key immediately so a restart
         // verifies through the keyring instead of waiting for the next event.
-        let head_seq = st.audit.len() as u64;
-        let head_hash = st.audit.last().map(|r| r.hash.clone()).unwrap_or_default();
+        let full_audit = load_full_audit(&self.config.state_dir)
+            .map_err(|e| ApiError::new(500, "AUDIT_ROTATION_FAILED", e))?;
+        let head_seq = full_audit.len() as u64;
+        let head_hash = full_audit.last().map(|r| r.hash.clone()).unwrap_or_default();
         let cp = {
             let key = self.audit_key.lock().unwrap();
             make_audit_checkpoint(&key, head_seq, &head_hash)
@@ -3605,7 +3707,7 @@ impl Server {
             let new_vk = self.audit_key.lock().unwrap().verifying_key();
             let keys = load_audit_keyring(&self.config.state_dir, &new_vk)
                 .map_err(|e| ApiError::new(500, "AUDIT_ROTATION_FAILED", e))?;
-            let anchor_last = verify_audit_anchor(anchor, &keys, &st.audit)
+            let anchor_last = verify_audit_anchor(anchor, &keys, &full_audit)
                 .map_err(|e| ApiError::new(503, "AUDIT_ANCHOR_UNAVAILABLE", e))?;
             if anchor_last.as_ref().map(|(s, h)| (*s, h.as_str()))
                 != Some((head_seq, head_hash.as_str()))

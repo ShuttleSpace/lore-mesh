@@ -28,3 +28,5 @@ V0.1 ships as a local single-admin, single-organization deployment with an optio
 - `state/audit-keyring.json` retains previous public verification keys. `POST /v1/audit/rotate-key` creates a new active key, preserves old keys for checkpoint/anchor verification, and signs the current audit head with the new key.
 - `state/audit-checkpoint.json` is the latest signed checkpoint. With `LO_AUDIT_ANCHOR` configured, every checkpoint is appended to the external anchor file; startup fails closed if the ledger, checkpoint, anchor, or keyring verification fails.
 - The file anchor is the implemented WORM-style append adapter; `--audit-worm-url` configures an HTTP(S) WORM sink that receives signed audit checkpoints via idempotent POST and fails closed when unavailable. Production object-lock policy/retention remains a deployment integration boundary.
+
+Audit checkpoints remain verifiable after tail retention: `/v1/audit/verify` reloads and verifies the full `audit.jsonl` chain plus `audit-archive.jsonl` prefix against signed checkpoints/anchors.
