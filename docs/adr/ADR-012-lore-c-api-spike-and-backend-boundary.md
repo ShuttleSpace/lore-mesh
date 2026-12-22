@@ -1,6 +1,6 @@
 # ADR-012 Lore C API Availability Spike and Backend Boundary
 
-- Status: Accepted (spike complete; dynamic C API repository-create and branch-create bindings landed)
+- Status: Accepted (spike complete; dynamic C API repository-create, file-stage and branch-create bindings landed)
 - Date: 2026-12-22
 
 ## Findings
@@ -15,5 +15,5 @@ The pinned Lore source (`/tmp/lore-upstream`, baseline commit `8359fdf770ec19e21
 - Implement the event-callback FFI binding, async-to-sync adapter, durable operation journal (`operation_id`, idempotency key, request hash, control revision, target repo/branch, observed outcome), `OUTCOME_UNKNOWN` reconcile-by-probe, durable sync plan/cursor persistence, and real two-node Lore E2E evidence.
 
 ## Progress
-- `lo-lore-adapter::capi::CapiLore` dynamically loads the public Lore shared library (path from `LO_LORE_CAPI_LIB` or the local artifact default), forwards the zero-initialized C argument structs, captures COMPLETE/END callback events, and has a real offline repository-create plus branch-create test against the pinned build.
+- `lo-lore-adapter::capi::CapiLore` dynamically loads the public Lore shared library (path from `LO_LORE_CAPI_LIB` or the local artifact default), forwards the zero-initialized C argument structs, captures COMPLETE/END callback events, and has a real offline repository-create, file-stage and branch-create test against the pinned build.
 - Still open: remaining C API operations, async-to-sync adapter, durable operation journal wiring in the backend, durable sync cursor, and real two-node Lore E2E.

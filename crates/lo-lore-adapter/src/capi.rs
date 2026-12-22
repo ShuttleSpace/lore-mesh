@@ -68,6 +68,19 @@ struct LoreRepositoryCreateArgs {
 }
 
 #[repr(C)]
+struct LoreStringArray {
+    ptr: *const LoreString,
+    count: usize,
+}
+
+#[repr(C)]
+struct LoreFileStageArgs {
+    paths: LoreStringArray,
+    case_change: u32,
+    scan: u8,
+}
+
+#[repr(C)]
 struct LoreBranchCreateArgs {
     branch: LoreString,
     category: LoreString,
@@ -118,6 +131,11 @@ type RepositoryCreateFn = unsafe extern "C" fn(
     *const LoreRepositoryCreateArgs,
     LoreEventCallbackConfig,
 ) -> i32;
+type FileStageFn = unsafe extern "C" fn(
+    *const LoreGlobalArgs,
+    *const LoreFileStageArgs,
+    LoreEventCallbackConfig,
+) -> i32;
 type BranchCreateFn = unsafe extern "C" fn(
     *const LoreGlobalArgs,
     *const LoreBranchCreateArgs,
@@ -128,6 +146,7 @@ type ShutdownFn = unsafe extern "C" fn() -> i32;
 pub struct CapiLore {
     lib: libloading::Library,
     create_repository: RepositoryCreateFn,
+    file_stage: FileStageFn,
     branch_create: BranchCreateFn,
     shutdown: ShutdownFn,
 }
@@ -166,6 +185,10 @@ impl CapiLore {
             *lib.get::<RepositoryCreateFn>(b"lore_repository_create\0")
                 .map_err(|e| CapiError(format!("symbol lore_repository_create: {e}")))?
         };
+        let file_stage = unsafe {
+            *lib.get::<FileStageFn>(b"lore_file_stage\0")
+                .map_err(|e| CapiError(format!("symbol lore_file_stage: {e}")))?
+        };
         let branch_create = unsafe {
             *lib.get::<BranchCreateFn>(b"lore_branch_create\0")
                 .map_err(|e| CapiError(format!("symbol lore_branch_create: {e}")))?
@@ -174,7 +197,7 @@ impl CapiLore {
             *lib.get::<ShutdownFn>(b"lore_shutdown\0")
                 .map_err(|e| CapiError(format!("symbol lore_shutdown: {e}")))?
         };
-        Ok(Self { lib, create_repository, branch_create, shutdown })
+        Ok(Self { lib, create_repository, file_stage, branch_create, shutdown })
     }
 
     /// Create an offline repository at `repository_path` using the public API.
@@ -205,6 +228,30 @@ impl CapiLore {
         check_call("lore_repository_create", rc, &state)
     }
 
+    /// Stage paths in an existing repository through the public C API.
+    pub fn stage_files(&self, repository_path: &Path, paths: &[&str]) -> Result<(), CapiError> {
+        let path = repository_path
+            .to_str()
+            .ok_or_else(|| CapiError("repository path is not UTF-8".into()))?;
+        let globals = unsafe {
+            let mut g: LoreGlobalArgs = std::mem::zeroed();
+            g.repository_path = LoreString::from_bytes(path);
+            g.working_directory = LoreString::from_bytes(path);
+            g.offline = 1;
+            g.local = 1;
+            g
+        };
+        let strings: Vec<LoreString> = paths.iter().map(|p| LoreString::from_bytes(p)).collect();
+        let args = LoreFileStageArgs {
+            paths: LoreStringArray { ptr: strings.as_ptr(), count: strings.len() },
+            case_change: 0,
+            scan: 0,
+        };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let rc = unsafe { (self.file_stage)(&globals, &args, callback_config(&state)) };
+        check_call("lore_file_stage", rc, &state)
+    }
+
     /// Create a branch in an existing repository through the public C API.
     pub fn branch_create(&self, repository_path: &Path, branch: &str) -> Result<(), CapiError> {
         let path = repository_path
@@ -213,6 +260,7 @@ impl CapiLore {
         let globals = unsafe {
             let mut g: LoreGlobalArgs = std::mem::zeroed();
             g.repository_path = LoreString::from_bytes(path);
+            g.working_directory = LoreString::from_bytes(path);
             g.offline = 1;
             g.local = 1;
             g
@@ -283,17 +331,13 @@ mod tests {
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(text.contains("branch") || text.contains("revision"), "status output: {text}");
         std::fs::write(dir.join("seed.txt"), "hello\n").unwrap();
-        for args in [
-            vec!["stage", "seed.txt"],
-            vec!["commit", "initial commit"],
-        ] {
-            let out = std::process::Command::new("/tmp/lore-target/release/lore")
-                .args(&args)
-                .current_dir(&dir)
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "lore {:?} stderr: {}", args, String::from_utf8_lossy(&out.stderr));
-        }
+        lore.stage_files(&dir, &["seed.txt"]).unwrap();
+        let out = std::process::Command::new("/tmp/lore-target/release/lore")
+            .args(["commit", "initial commit"])
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "lore commit stderr: {}", String::from_utf8_lossy(&out.stderr));
         lore.branch_create(&dir, "feature-capi").unwrap();
         let branches = std::process::Command::new("/tmp/lore-target/release/lore")
             .args(["branch", "list", "--json"])
