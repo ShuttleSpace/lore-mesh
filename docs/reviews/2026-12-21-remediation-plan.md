@@ -66,9 +66,9 @@ Acceptance: two-node E2E passes against real Lore; no production path falls back
 | M0 | This plan | Reviewed plan committed; remediation doc links to it |
 | M1 | Workstream A | **Completed (`55b5e5e`):** CLI modules + durable task/batch/domain persistence; all existing tests green |
 | M2 | Workstream B | **Completed:** standard zstd + multi-volume bundle tests green |
-| M3 | Workstream C | **Implemented in worktree:** audit key rotation/keyring + file WORM anchor, built-in device authorization, refresh rotation/family replay revocation, org recovery key lifecycle; external OIDC discovery/JWKS and HTTP WORM adapter remain explicit deployment boundaries |
-| M4 | Workstream D | **In progress:** direct TLS termination (`rustls`, cert/key listener test) and bounded cursor pagination for events/audit implemented; HTTP/2/gRPC/Datagram contracts, partitioned control-state persistence/per-session locking, archive retention and concurrent load tests remain open |
-| M5 | Workstream E | Real two-node Lore E2E + durable recovery evidence |
+| M3 | Workstream C | **Completed (`dbe7ede`):** audit key rotation/keyring + file WORM anchor, built-in device authorization, refresh rotation/family replay revocation, org recovery key lifecycle; external OIDC discovery/JWKS and HTTP WORM adapter remain explicit deployment boundaries |
+| M4 | Workstream D | **In progress (`fd70ed5`):** direct TLS termination (`rustls`, cert/key listener test) and bounded cursor pagination for events/audit implemented; HTTP/2/gRPC/Datagram contracts, partitioned control-state persistence/per-session locking, archive retention and concurrent load tests remain open |
+| M5 | Workstream E | **API spike complete (ADR-012):** public Lore C API covers required operations; FFI event-callback backend, durable operation journal, sync/host persistence and real two-node E2E implementation remain open |
 
 M2 and M3 may proceed in parallel with M4 once M1's state-store migration lands. M5 starts with an API/availability spike against the pinned Lore commit before implementing the backend; if a required Lore operation has no public API, stop and record an ADR rather than inventing a private call.
 
