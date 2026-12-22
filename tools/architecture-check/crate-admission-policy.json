@@ -188,7 +188,8 @@
       "ed25519-dalek",
       "rustls",
       "rustls-pemfile",
-      "ring"
+      "ring",
+      "webpki-roots"
     ],
     "lo-server": [
       "lo-server-core",

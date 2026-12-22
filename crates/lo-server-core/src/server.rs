@@ -1028,10 +1028,8 @@ impl Server {
         } else {
             initial_revision
         };
-        if let (Some(issuer), Some(jwks_path)) = (&config.oidc_issuer, &config.oidc_jwks) {
-            let raw = fs::read_to_string(jwks_path)
-                .map_err(|e| format!("read OIDC JWKS {}: {e}", jwks_path.display()))?;
-            let parsed = json::parse(&raw).map_err(|e| format!("parse OIDC JWKS: {e}"))?;
+        if let Some(issuer) = &config.oidc_issuer {
+            let parsed = load_oidc_jwks(issuer, config.oidc_jwks.as_deref())?;
             let keys = parse_jwks(&parsed)?;
             if keys.is_empty() {
                 return Err("OIDC JWKS contains no usable Ed25519/RSA keys".into());
@@ -1350,6 +1348,123 @@ fn parse_jwks(v: &Json) -> Result<Vec<OidcKey>, String> {
     }
     Ok(keys)
 }
+
+fn http_get_text(url: &str) -> Result<String, String> {
+    let (scheme, rest) = url
+        .split_once("://")
+        .ok_or_else(|| format!("invalid OIDC URL {url}"))?;
+    let (authority, path) = match rest.split_once('/') {
+        Some((a, p)) => (a, format!("/{p}")),
+        None => (rest, "/".to_string()),
+    };
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => {
+            (h, p.parse::<u16>().map_err(|_| format!("invalid port in {url}"))?)
+        }
+        _ => (
+            authority,
+            if scheme == "https" { 443 } else { 80 },
+        ),
+    };
+    let mut tcp = std::net::TcpStream::connect((host, port))
+        .map_err(|e| format!("OIDC discovery connect {host}:{port}: {e}"))?;
+    tcp.set_read_timeout(Some(Duration::from_secs(15))).ok();
+    tcp.set_write_timeout(Some(Duration::from_secs(15))).ok();
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {authority}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+    );
+    let raw = if scheme == "https" {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let cfg = rustls::ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let server_name = rustls::pki_types::ServerName::try_from(host.to_string())
+            .map_err(|_| format!("invalid OIDC TLS host {host}"))?;
+        let conn = rustls::ClientConnection::new(Arc::new(cfg), server_name)
+            .map_err(|e| format!("OIDC TLS setup: {e}"))?;
+        let mut tls = rustls::StreamOwned::new(conn, tcp);
+        tls.write_all(request.as_bytes())
+            .map_err(|e| format!("OIDC discovery write: {e}"))?;
+        let mut out = Vec::new();
+        tls.read_to_end(&mut out)
+            .map_err(|e| format!("OIDC discovery read: {e}"))?;
+        out
+    } else if scheme == "http" {
+        tcp.write_all(request.as_bytes())
+            .map_err(|e| format!("OIDC discovery write: {e}"))?;
+        let mut out = Vec::new();
+        tcp.read_to_end(&mut out)
+            .map_err(|e| format!("OIDC discovery read: {e}"))?;
+        out
+    } else {
+        return Err(format!("unsupported OIDC URL scheme in {url}"));
+    };
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| format!("malformed HTTP response from {url}"))?;
+    let headers = String::from_utf8_lossy(&raw[..split]);
+    let status = headers
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .unwrap_or("");
+    if status != "200" {
+        return Err(format!("OIDC discovery {url} returned HTTP {status}"));
+    }
+    let mut body = raw[split + 4..].to_vec();
+    if headers.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        let mut decoded = Vec::new();
+        let mut rest = &body[..];
+        loop {
+            let Some(pos) = rest.windows(2).position(|w| w == b"\r\n") else { break };
+            let size_line = String::from_utf8_lossy(&rest[..pos]);
+            let size = usize::from_str_radix(size_line.split(';').next().unwrap_or("").trim(), 16)
+                .map_err(|_| format!("bad chunk header from {url}"))?;
+            rest = &rest[pos + 2..];
+            if size == 0 { break; }
+            if rest.len() < size + 2 {
+                return Err(format!("truncated chunk from {url}"));
+            }
+            decoded.extend_from_slice(&rest[..size]);
+            rest = &rest[size + 2..];
+        }
+        body = decoded;
+    }
+    if body.len() > 2 * 1024 * 1024 {
+        return Err(format!("OIDC response from {url} exceeds 2 MiB"));
+    }
+    String::from_utf8(body).map_err(|_| format!("OIDC response from {url} is not UTF-8"))
+}
+
+/// Load the OIDC JWKS from a pinned file, or fetch it once at startup through
+/// the issuer's discovery document. Key rotation requires a server restart.
+fn load_oidc_jwks(issuer: &str, jwks_path: Option<&Path>) -> Result<Json, String> {
+    let raw = if let Some(path) = jwks_path {
+        fs::read_to_string(path).map_err(|e| format!("read OIDC JWKS {}: {e}", path.display()))?
+    } else if issuer.starts_with("https://") || issuer.starts_with("http://") {
+        let base = issuer.trim_end_matches('/');
+        let discovery_raw = http_get_text(&format!("{base}/.well-known/openid-configuration"))?;
+        let discovery = json::parse(&discovery_raw)
+            .map_err(|e| format!("parse OIDC discovery document: {e}"))?;
+        if let Some(doc_issuer) = discovery.get_str("issuer") {
+            if doc_issuer != issuer {
+                return Err(format!(
+                    "OIDC discovery issuer mismatch: configured {issuer}, document {doc_issuer}"
+                ));
+            }
+        }
+        let jwks_uri = discovery
+            .get_str("jwks_uri")
+            .ok_or_else(|| "OIDC discovery document has no jwks_uri".to_string())?;
+        http_get_text(jwks_uri)?
+    } else {
+        return Err("OIDC issuer URL must be http(s) or oidc_jwks must be provided".into());
+    };
+    json::parse(&raw).map_err(|e| format!("parse OIDC JWKS: {e}"))
+}
+
 fn rsa_spki_der(n: &[u8], e: &[u8]) -> Vec<u8> {
     fn len(out: &mut Vec<u8>, n: usize) {
         if n < 128 { out.push(n as u8); }
