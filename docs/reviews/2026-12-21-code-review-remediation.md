@@ -32,3 +32,7 @@ This pass fixes concrete correctness/security defects without claiming the archi
 - **P1-07 remaining:** server checkpoints are signed and can be anchored externally, but the anchor path must be independently append-only/remote in production; signing-key rotation/recovery and remote WORM storage are not implemented.
 - **P1-08 remaining:** no OIDC/device authorization, refresh rotation/replay detection, or organization key recovery; only the V0.1 boundary is now explicit.
 - **P2:** CLI remains monolithic; capability statuses still need release gating enforcement beyond test evidence; binary-safe paths were extended for `show` only (bundle/transfer remain structured binary already; diff paths need review).
+
+## Implementation plan
+
+Remaining workstreams and milestone sequencing are defined in `docs/reviews/2026-12-21-remediation-plan.md` (2026-12-22).
