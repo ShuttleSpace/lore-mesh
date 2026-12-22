@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 pub const CAPI_DEFAULT_LIB: &str = "/tmp/lore-target-capi/release/liblore.dylib";
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct LoreString {
     ptr: *const u8,
     len: usize,
@@ -68,6 +69,7 @@ struct LoreRepositoryCreateArgs {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct LoreStringArray {
     ptr: *const LoreString,
     count: usize,
@@ -78,6 +80,27 @@ struct LoreFileStageArgs {
     paths: LoreStringArray,
     case_change: u32,
     scan: u8,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct LoreMetadataTypeArray {
+    ptr: *const u32,
+    count: usize,
+}
+
+#[repr(C)]
+struct LoreRevisionCommitArgs {
+    message: LoreString,
+    link: LoreString,
+    link_paths: LoreStringArray,
+    link_messages: LoreStringArray,
+    layer: LoreString,
+    layer_paths: LoreStringArray,
+    layer_messages: LoreStringArray,
+    metadata_keys: LoreStringArray,
+    metadata_values: LoreStringArray,
+    metadata_formats: LoreMetadataTypeArray,
 }
 
 #[repr(C)]
@@ -136,6 +159,11 @@ type FileStageFn = unsafe extern "C" fn(
     *const LoreFileStageArgs,
     LoreEventCallbackConfig,
 ) -> i32;
+type RevisionCommitFn = unsafe extern "C" fn(
+    *const LoreGlobalArgs,
+    *const LoreRevisionCommitArgs,
+    LoreEventCallbackConfig,
+) -> i32;
 type BranchCreateFn = unsafe extern "C" fn(
     *const LoreGlobalArgs,
     *const LoreBranchCreateArgs,
@@ -147,6 +175,7 @@ pub struct CapiLore {
     lib: libloading::Library,
     create_repository: RepositoryCreateFn,
     file_stage: FileStageFn,
+    revision_commit: RevisionCommitFn,
     branch_create: BranchCreateFn,
     shutdown: ShutdownFn,
 }
@@ -189,6 +218,10 @@ impl CapiLore {
             *lib.get::<FileStageFn>(b"lore_file_stage\0")
                 .map_err(|e| CapiError(format!("symbol lore_file_stage: {e}")))?
         };
+        let revision_commit = unsafe {
+            *lib.get::<RevisionCommitFn>(b"lore_revision_commit\0")
+                .map_err(|e| CapiError(format!("symbol lore_revision_commit: {e}")))?
+        };
         let branch_create = unsafe {
             *lib.get::<BranchCreateFn>(b"lore_branch_create\0")
                 .map_err(|e| CapiError(format!("symbol lore_branch_create: {e}")))?
@@ -197,7 +230,7 @@ impl CapiLore {
             *lib.get::<ShutdownFn>(b"lore_shutdown\0")
                 .map_err(|e| CapiError(format!("symbol lore_shutdown: {e}")))?
         };
-        Ok(Self { lib, create_repository, file_stage, branch_create, shutdown })
+        Ok(Self { lib, create_repository, file_stage, revision_commit, branch_create, shutdown })
     }
 
     /// Create an offline repository at `repository_path` using the public API.
@@ -250,6 +283,38 @@ impl CapiLore {
         let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
         let rc = unsafe { (self.file_stage)(&globals, &args, callback_config(&state)) };
         check_call("lore_file_stage", rc, &state)
+    }
+
+    /// Commit staged changes through the public C API.
+    pub fn commit(&self, repository_path: &Path, message: &str) -> Result<(), CapiError> {
+        let path = repository_path
+            .to_str()
+            .ok_or_else(|| CapiError("repository path is not UTF-8".into()))?;
+        let globals = unsafe {
+            let mut g: LoreGlobalArgs = std::mem::zeroed();
+            g.repository_path = LoreString::from_bytes(path);
+            g.working_directory = LoreString::from_bytes(path);
+            g.offline = 1;
+            g.local = 1;
+            g
+        };
+        let empty = LoreString { ptr: ptr::null(), len: 0 };
+        let empty_array = LoreStringArray { ptr: ptr::null(), count: 0 };
+        let args = LoreRevisionCommitArgs {
+            message: LoreString::from_bytes(message),
+            link: empty,
+            link_paths: empty_array,
+            link_messages: empty_array,
+            layer: empty,
+            layer_paths: empty_array,
+            layer_messages: empty_array,
+            metadata_keys: empty_array,
+            metadata_values: empty_array,
+            metadata_formats: LoreMetadataTypeArray { ptr: ptr::null(), count: 0 },
+        };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let rc = unsafe { (self.revision_commit)(&globals, &args, callback_config(&state)) };
+        check_call("lore_revision_commit", rc, &state)
     }
 
     /// Create a branch in an existing repository through the public C API.
@@ -332,12 +397,7 @@ mod tests {
         assert!(text.contains("branch") || text.contains("revision"), "status output: {text}");
         std::fs::write(dir.join("seed.txt"), "hello\n").unwrap();
         lore.stage_files(&dir, &["seed.txt"]).unwrap();
-        let out = std::process::Command::new("/tmp/lore-target/release/lore")
-            .args(["commit", "initial commit"])
-            .current_dir(&dir)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "lore commit stderr: {}", String::from_utf8_lossy(&out.stderr));
+        lore.commit(&dir, "initial commit").unwrap();
         lore.branch_create(&dir, "feature-capi").unwrap();
         let branches = std::process::Command::new("/tmp/lore-target/release/lore")
             .args(["branch", "list", "--json"])
