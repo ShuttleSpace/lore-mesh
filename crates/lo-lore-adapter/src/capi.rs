@@ -104,6 +104,24 @@ struct LoreRevisionCommitArgs {
 }
 
 #[repr(C)]
+struct LoreBranchPushArgs {
+    branch: LoreString,
+    fast_forward_merge: u8,
+}
+
+#[repr(C)]
+struct LoreRevisionSyncArgs {
+    revision: LoreString,
+    forward_changes: u8,
+    reset: u8,
+    root_files: LoreStringArray,
+    dependency_tags: LoreStringArray,
+    dependency_recursive: u8,
+    dependency_depth_limit: u32,
+    view: LoreString,
+}
+
+#[repr(C)]
 struct LoreBranchCreateArgs {
     branch: LoreString,
     category: LoreString,
@@ -164,6 +182,16 @@ type RevisionCommitFn = unsafe extern "C" fn(
     *const LoreRevisionCommitArgs,
     LoreEventCallbackConfig,
 ) -> i32;
+type BranchPushFn = unsafe extern "C" fn(
+    *const LoreGlobalArgs,
+    *const LoreBranchPushArgs,
+    LoreEventCallbackConfig,
+) -> i32;
+type RevisionSyncFn = unsafe extern "C" fn(
+    *const LoreGlobalArgs,
+    *const LoreRevisionSyncArgs,
+    LoreEventCallbackConfig,
+) -> i32;
 type BranchCreateFn = unsafe extern "C" fn(
     *const LoreGlobalArgs,
     *const LoreBranchCreateArgs,
@@ -176,6 +204,8 @@ pub struct CapiLore {
     create_repository: RepositoryCreateFn,
     file_stage: FileStageFn,
     revision_commit: RevisionCommitFn,
+    branch_push: BranchPushFn,
+    revision_sync: RevisionSyncFn,
     branch_create: BranchCreateFn,
     shutdown: ShutdownFn,
 }
@@ -222,6 +252,14 @@ impl CapiLore {
             *lib.get::<RevisionCommitFn>(b"lore_revision_commit\0")
                 .map_err(|e| CapiError(format!("symbol lore_revision_commit: {e}")))?
         };
+        let branch_push = unsafe {
+            *lib.get::<BranchPushFn>(b"lore_branch_push\0")
+                .map_err(|e| CapiError(format!("symbol lore_branch_push: {e}")))?
+        };
+        let revision_sync = unsafe {
+            *lib.get::<RevisionSyncFn>(b"lore_revision_sync\0")
+                .map_err(|e| CapiError(format!("symbol lore_revision_sync: {e}")))?
+        };
         let branch_create = unsafe {
             *lib.get::<BranchCreateFn>(b"lore_branch_create\0")
                 .map_err(|e| CapiError(format!("symbol lore_branch_create: {e}")))?
@@ -230,7 +268,7 @@ impl CapiLore {
             *lib.get::<ShutdownFn>(b"lore_shutdown\0")
                 .map_err(|e| CapiError(format!("symbol lore_shutdown: {e}")))?
         };
-        Ok(Self { lib, create_repository, file_stage, revision_commit, branch_create, shutdown })
+        Ok(Self { lib, create_repository, file_stage, revision_commit, branch_push, revision_sync, branch_create, shutdown })
     }
 
     /// Create an offline repository at `repository_path` using the public API.
@@ -259,6 +297,77 @@ impl CapiLore {
         };
         let rc = unsafe { (self.create_repository)(&globals, &args, callback_config(&state)) };
         check_call("lore_repository_create", rc, &state)
+    }
+
+    /// Create a repository connected to a remote URL.
+    pub fn create_remote_repository(&self, repository_path: &Path, url: &str) -> Result<(), CapiError> {
+        let path = repository_path
+            .to_str()
+            .ok_or_else(|| CapiError("repository path is not UTF-8".into()))?;
+        let globals = unsafe {
+            let mut g: LoreGlobalArgs = std::mem::zeroed();
+            g.repository_path = LoreString::from_bytes(path);
+            g.working_directory = LoreString::from_bytes(path);
+            g
+        };
+        let args = LoreRepositoryCreateArgs {
+            repository_url: LoreString::from_bytes(url),
+            description: LoreString { ptr: ptr::null(), len: 0 },
+            id: LoreString { ptr: ptr::null(), len: 0 },
+            vfs: 0,
+            use_shared_store: 0,
+            shared_store_path: LoreString { ptr: ptr::null(), len: 0 },
+        };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let rc = unsafe { (self.create_repository)(&globals, &args, callback_config(&state)) };
+        check_call("lore_repository_create", rc, &state)
+    }
+
+    /// Push the current (or named) branch to the remote through the public C API.
+    pub fn push_branch(&self, repository_path: &Path, branch: &str, fast_forward_merge: bool) -> Result<(), CapiError> {
+        let path = repository_path
+            .to_str()
+            .ok_or_else(|| CapiError("repository path is not UTF-8".into()))?;
+        let globals = unsafe {
+            let mut g: LoreGlobalArgs = std::mem::zeroed();
+            g.repository_path = LoreString::from_bytes(path);
+            g.working_directory = LoreString::from_bytes(path);
+            g
+        };
+        let args = LoreBranchPushArgs {
+            branch: LoreString::from_bytes(branch),
+            fast_forward_merge: u8::from(fast_forward_merge),
+        };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let rc = unsafe { (self.branch_push)(&globals, &args, callback_config(&state)) };
+        check_call("lore_branch_push", rc, &state)
+    }
+
+    /// Sync the working tree to a revision (empty = branch tip) through the public C API.
+    pub fn sync_revision(&self, repository_path: &Path, revision: &str, reset: bool) -> Result<(), CapiError> {
+        let path = repository_path
+            .to_str()
+            .ok_or_else(|| CapiError("repository path is not UTF-8".into()))?;
+        let globals = unsafe {
+            let mut g: LoreGlobalArgs = std::mem::zeroed();
+            g.repository_path = LoreString::from_bytes(path);
+            g.working_directory = LoreString::from_bytes(path);
+            g
+        };
+        let empty_array = LoreStringArray { ptr: ptr::null(), count: 0 };
+        let args = LoreRevisionSyncArgs {
+            revision: LoreString::from_bytes(revision),
+            forward_changes: 0,
+            reset: u8::from(reset),
+            root_files: empty_array,
+            dependency_tags: empty_array,
+            dependency_recursive: 0,
+            dependency_depth_limit: 0,
+            view: LoreString { ptr: ptr::null(), len: 0 },
+        };
+        let state = CallbackState { status: AtomicI32::new(0), ended: AtomicBool::new(false) };
+        let rc = unsafe { (self.revision_sync)(&globals, &args, callback_config(&state)) };
+        check_call("lore_revision_sync", rc, &state)
     }
 
     /// Stage paths in an existing repository through the public C API.
@@ -362,18 +471,80 @@ fn check_call(name: &str, rc: i32, state: &CallbackState) -> Result<(), CapiErro
     Ok(())
 }
 
-impl Drop for CapiLore {
-    fn drop(&mut self) {
-        // SAFETY: all synchronous calls have completed before drop; shutdown
-        // returns with no remaining work for this library instance.
-        let _ = unsafe { (self.shutdown)() };
-        let _ = &self.lib;
+impl CapiLore {
+    /// Shut down the process-wide Lore C library. Only call after all calls on
+    /// every CapiLore instance in this process have completed.
+    pub fn shutdown(&self) -> i32 {
+        // SAFETY: caller guarantees no in-flight calls in this process.
+        unsafe { (self.shutdown)() }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn pushes_commit_to_real_loreserver_and_clone_sees_it() {
+        const LORE: &str = "/tmp/lore-target/release/lore";
+        const SERVER: &str = "/tmp/lore-target/release/loreserver";
+        if !Path::new(CAPI_DEFAULT_LIB).exists() || !Path::new(LORE).exists() || !Path::new(SERVER).exists() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("lo-capi-push-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("home");
+        let tmp = root.join("tmp");
+        let repo = root.join("repo");
+        let clone = root.join("clone");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::create_dir_all(&repo).unwrap();
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let http_port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let mut server = std::process::Command::new(SERVER)
+            .env("HOME", &home)
+            .env("TMPDIR", &tmp)
+            .env("LORE__SERVER__GRPC__PORT", port.to_string())
+            .env("LORE__SERVER__QUIC__PORT", port.to_string())
+            .env("LORE__SERVER__HTTP__PORT", http_port.to_string())
+            .env("RUST_LOG", "warn")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::net::TcpStream::connect(("127.0.0.1", http_port)).is_err() {
+            assert!(std::time::Instant::now() < deadline, "loreserver did not listen");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let url = format!("lore://127.0.0.1:{port}/capi-push");
+        let lore = CapiLore::load(Path::new(CAPI_DEFAULT_LIB)).unwrap();
+        lore.create_remote_repository(&repo, &url).unwrap();
+        std::fs::write(repo.join("remote.txt"), "from capi\n").unwrap();
+        lore.stage_files(&repo, &["remote.txt"]).unwrap();
+        lore.commit(&repo, "capi remote commit").unwrap();
+        lore.push_branch(&repo, "main", false).unwrap();
+        let out = std::process::Command::new(LORE)
+            .args(["clone", &url])
+            .arg(&clone)
+            .env("HOME", &home)
+            .env("TMPDIR", &tmp)
+            .output()
+            .unwrap();
+        let _ = server.kill();
+        let _ = server.wait();
+        assert!(out.status.success(), "clone stderr: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(clone.join("remote.txt")).unwrap(), "from capi\n");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn creates_repository_through_public_c_api() {
