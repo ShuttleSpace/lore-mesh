@@ -6,10 +6,13 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -19,6 +22,7 @@ WINE_ROOT = Path(os.environ.get("WHISKY_WINE_ROOT", str(Path.home() / "Library/A
 WINE = WINE_ROOT / "bin/wine64"
 LORE_RELEASE = "v0.16.0"
 LORE_ASSET = f"lore-{LORE_RELEASE}-x86_64-pc-windows-msvc.zip"
+LORESERVER_ASSET = f"loreserver-{LORE_RELEASE}-x86_64-pc-windows-msvc.zip"
 
 
 def run(cmd, env, timeout=180):
@@ -37,16 +41,20 @@ def default_artifact():
     return found[-1]
 
 
-def lore_zip(path):
-    if path:
-        return Path(path)
-    cache = Path.home() / ".cache/lo-mesh" / LORE_ASSET
+def lore_asset(asset, explicit=None):
+    if explicit:
+        return Path(explicit)
+    cache = Path.home() / ".cache/lo-mesh" / asset
     if not cache.exists():
         cache.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(["gh", "release", "download", LORE_RELEASE, "-R", "EpicGames/lore",
-                        "-p", LORE_ASSET, "-D", str(cache.parent), "--clobber"], check=True)
+                        "-p", asset, "-D", str(cache.parent), "--clobber"], check=True)
     assert cache.exists(), f"missing {cache}"
     return cache
+
+
+def lore_zip(path):
+    return lore_asset(LORE_ASSET, path)
 
 
 def main():
@@ -54,6 +62,7 @@ def main():
     ap.add_argument("--artifact", default=None)
     ap.add_argument("--sha256-file", default=None)
     ap.add_argument("--lore-zip", default=None)
+    ap.add_argument("--loreserver-zip", default=None)
     args = ap.parse_args()
 
     art = Path(args.artifact) if args.artifact else default_artifact()
@@ -160,6 +169,105 @@ def main():
         assert "main" in branches, branches
         print("WINE_DESKTOP PASS install upgrade rollback recovery local-lore-loop", flush=True)
 
+        # two-node loreserver sync E2E: Wine's Winsock cannot bind quinn's QUIC socket
+        # (getsockopt IPV6_V6ONLY / IPV6_RECVECN fail), so run loreserver.exe with QUIC disabled
+        # and use Lore's grpc:// transport (gRPC for storage and revision).
+        srv_dir = work / "loreserver"
+        srv_dir.mkdir()
+        zs = lore_asset(LORESERVER_ASSET, args.loreserver_zip)
+        with zipfile.ZipFile(zs) as zf:
+            zf.extractall(srv_dir)
+        srv_exe = srv_dir / "loreserver.exe"
+        assert srv_exe.exists(), f"missing loreserver.exe in {zs}"
+
+        def free_port():
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            p = s.getsockname()[1]
+            s.close()
+            return p
+
+        grpc_port, http_port = free_port(), free_port()
+        srv_home = work / "srv-home"
+        srv_tmp = work / "srv-tmp"
+        srv_home.mkdir()
+        srv_tmp.mkdir()
+        srv_env = dict(env, HOME=str(srv_home), TMPDIR=str(srv_tmp),
+                       LORE__SERVER__GRPC__PORT=str(grpc_port),
+                       LORE__SERVER__QUIC__PORT=str(grpc_port),
+                       LORE__SERVER__HTTP__PORT=str(http_port),
+                       LORE__SERVER__QUIC__ENABLED="false", RUST_LOG="warn")
+        srv_log = open(work / "loreserver.log", "wb")
+        srv = subprocess.Popen([str(WINE), str(srv_exe)], cwd=work, env=srv_env,
+                               stdout=srv_log, stderr=subprocess.STDOUT)
+        try:
+            ready = False
+            for _ in range(200):
+                assert srv.poll() is None, "loreserver exited: " + (work / "loreserver.log").read_text(errors="replace")[-1500:]
+                try:
+                    if urllib.request.urlopen(f"http://127.0.0.1:{http_port}/health_check", timeout=1).status == 200:
+                        ready = True
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.2)
+            assert ready, "loreserver health timeout"
+            for _ in range(200):
+                try:
+                    with socket.create_connection(("127.0.0.1", grpc_port), timeout=1):
+                        break
+                except OSError:
+                    time.sleep(0.2)
+            else:
+                raise AssertionError("loreserver gRPC port did not open")
+
+            sync_env = dict(loop_env, LO_STATE_DIR="Z:" + str(work / "state").replace("/", "\\"))
+            url = f"grpc://127.0.0.1:{grpc_port}/two-node"
+
+            def lo_at(cwd, *argv):
+                cwd.mkdir(parents=True, exist_ok=True)
+                r = subprocess.run([str(WINE), str(exe), *map(str, argv)], cwd=cwd, env=sync_env,
+                                   text=True, capture_output=True, timeout=180)
+                out = (r.stdout + r.stderr).strip()
+                print(r"$ lo " + " ".join(map(str, argv)) + "\n" + out[-4000:], flush=True)
+                log.append("$ lo " + " ".join(map(str, argv)) + "\n" + out[-4000:])
+                assert r.returncode == 0, f"lo {argv} failed ({r.returncode}): {out}"
+                return out
+
+            r1, r2 = work / "sync-r1", work / "sync-r2"
+            init2 = lo_at(r1, "init", url, "--description", "wine two node sync")
+            assert "Created repository" in init2, init2
+            (r1 / "a.txt").write_text("node a wine\n")
+            lo_at(r1, "status", "--scan")
+            lo_at(r1, "add", "a.txt")
+            c1 = lo_at(r1, "commit", "node a initial")
+            assert "Commit succeeded" in c1, c1
+            p1 = lo_at(r1, "push")
+            assert "Pushed revision 1" in p1, p1
+            cl = lo_at(work, "clone", url, "Z:" + str(r2).replace("/", "\\"))
+            assert "Cloned" in cl, cl
+            assert (r2 / "a.txt").read_text() == "node a wine\n"
+            (r2 / "b.txt").write_text("node b wine\n")
+            lo_at(r2, "add", "b.txt")
+            c2 = lo_at(r2, "commit", "node b change")
+            assert "Commit succeeded" in c2, c2
+            p2 = lo_at(r2, "push")
+            assert "Pushed revision 2" in p2, p2
+            sy = lo_at(r1, "sync")
+            assert (r1 / "b.txt").read_text() == "node b wine\n", sy
+            v1 = lo_at(r1, "verify")
+            v2 = lo_at(r2, "verify")
+            assert "Verified repository state integrity" in v1 and "Verified repository state integrity" in v2, (v1, v2)
+            print("WINE_TWO_NODE_SYNC PASS transport=grpc", flush=True)
+            log.append("WINE_TWO_NODE_SYNC PASS transport=grpc (QUIC disabled under Wine Winsock)")
+        finally:
+            srv.terminate()
+            try:
+                srv.wait(timeout=10)
+            except Exception:
+                srv.kill()
+            srv_log.close()
+
         EVID.mkdir(parents=True, exist_ok=True)
         log_name = "desktop-wine-test-windows-x64.log"
         (EVID / log_name).write_text("\n".join(log) + "\n")
@@ -179,8 +287,12 @@ def main():
                 "rustc": rel.get("toolchain", {}).get("rustc"),
             },
             "lore_binary": {"name": LORE_ASSET, "version": LORE_RELEASE},
+            "loreserver": {"name": LORESERVER_ASSET, "version": LORE_RELEASE, "transport": "grpc",
+                            "quic_enabled": False,
+                            "note": "QUIC disabled under Wine: Wine Winsock rejects quinn UDP socket options; grpc:// is used for storage and revision"},
             "checks": ["sha256_verify", "wineboot", "version_smoke", "install", "upgrade", "rollback",
-                       "recovery", "lore_init", "lore_add", "lore_commit", "lore_status_scan", "lore_log", "lore_branch_list"],
+                       "recovery", "lore_init", "lore_add", "lore_commit", "lore_status_scan", "lore_log", "lore_branch_list",
+                       "loreserver_init", "loreserver_push", "loreserver_clone", "loreserver_sync", "loreserver_verify"],
             "evidence": f"docs/phase-3/evidence/P3-02-DESKTOP/{log_name}",
         }
         out = EVID / "desktop-wine-result-windows-x64.json"

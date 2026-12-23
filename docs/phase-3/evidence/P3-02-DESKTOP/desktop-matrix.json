@@ -84,7 +84,7 @@
       "script": "tests/platform/desktop/run_wine_windows_test.py",
       "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-wine-test-windows-x64.log",
       "result": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-wine-result-windows-x64.json",
-      "notes": "Packaged lo.exe under Wine 11.19: install/upgrade/rollback/recovery plus real lore.exe 0.16.0 local VCS loop (init/add/commit/status/log/branch)."
+      "notes": "Packaged lo.exe under Wine 11.19: install/upgrade/rollback/recovery plus real lore.exe 0.16.0 local VCS loop (init/add/commit/status/log/branch), and two-node loreserver.exe 0.16.0 sync E2E over grpc transport (init/add/commit/push/clone/push/sync/verify; QUIC disabled because Wine Winsock cannot bind quinn QUIC socket options)."
     },
     {
       "os": "Linux",
@@ -95,7 +95,7 @@
       "script": "tests/platform/desktop/run_docker_linux_test.py",
       "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-docker-test-linux-arm64.log",
       "result": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-docker-result-linux-arm64.json",
-      "notes": "Packaged linux-arm64 lo binary in Docker: real lore 0.16.0 local VCS loop (init/add/commit/status/log/branch)."
+      "notes": "Packaged linux-arm64 lo binary in Docker: real lore 0.16.0 local VCS loop (init/add/commit/status/log/branch), and two-node loreserver 0.16.0 sync E2E over default QUIC transport (init/add/commit/push/clone/push/sync/verify)."
     }
   ],
   "acceptance": {
@@ -106,6 +106,6 @@
   },
   "notes": [
     "All four target OS/arch combinations ran on real GitHub-hosted OS runners (including ubuntu-24.04-arm) via commit e2019ff; artifacts are unsigned internal RC per approved scope adjustment SA-4-01.",
-    "Packaged artifact install/upgrade/rollback/recovery is verified on each platform. Full lore-backed local VCS loops on packaged Windows/Linux artifacts are verified via Wine/Whisky and OrbStack Docker (see host_verification); no private Lore binary is embedded in desktop artifacts."
+    "Packaged artifact install/upgrade/rollback/recovery is verified on each platform. Full lore-backed local VCS loops and two-node loreserver sync E2E on packaged Windows/Linux artifacts are verified via Wine/Whisky (gRPC transport with QUIC disabled) and OrbStack Docker (QUIC transport; see host_verification); no private Lore binary is embedded in desktop artifacts."
   ]
 }

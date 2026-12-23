@@ -1,5 +1,11 @@
 artifact=lore-mesh-0.1.0-windows-x64.tar.gz sha256=63d609192f174780ac871e015550b47e19c82b03d700042794df4af99442fc1a
-t_wait2 v1
+_map_memory2 v1
+	VK_KHR_multiview v1
+	VK_KHR_portability_subset v1
+	VK_KHR_present_id v1
+	VK_KHR_present_id2 v1
+	VK_KHR_present_wait v1
+	VK_KHR_present_wait2 v1
 	VK_KHR_push_descriptor v2
 	VK_KHR_relaxed_block_layout v1
 	VK_KHR_robustness2 v1
@@ -104,7 +110,6 @@ t_wait2 v1
 	VK_MVK_macos_surface v3
 	VK_MVK_moltenvk v37
 	VK_NV_fragment_shader_barycentric v1
-[mvk-info] GPU device:
 	model: Apple M4 Pro
 	type: Integrated
 	vendorID: 0x106b
@@ -119,7 +124,6 @@ t_wait2 v1
 		GPU Family Mac 1
 		GPU Family Mac 2
 		Read-Write Texture Tier 2
-[mvk-info] Created VkInstance for Vulkan version 1.0.357, as requested by app, with the following 3 Vulkan extensions enabled:
 	VK_KHR_external_fence_capabilities v1
 	VK_KHR_external_semaphore_capabilities v1
 	VK_KHR_get_physical_device_properties2 v2
@@ -129,14 +133,39 @@ wine-11.19
 {"version":"0.1.0","contract_version":"1.0.0"}
 lore 0.16.0+3224
 $ lo init
-{"stdout":"Created repository repo in Z:/Users/humphrey/lo-wine-0dvuyjng/repo with ID 01a2a161095e7630a63418e4807e87eb\n","stderr":"","exit_code":0}
+{"stdout":"Created repository repo in Z:/Users/humphrey/lo-wine-hc86or0e/repo with ID 01a2a1cc0bc5726cadd0d884efd569e3\n","stderr":"","exit_code":0}
 $ lo add a.txt
-{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 13715b495c46001ab5236d3791fe3c51d47bf7b35db9efe85fc809c81f9a7cdc\n","stderr":"","exit_code":0}
+{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state adf449f9060885602692a480d4d9d475e08d4799ee6a852a95d248581d961add\n","stderr":"","exit_code":0}
 $ lo commit wine smoke commit
-{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 6 bytes/6 bytes (1 modified, 0 deleted)\nRepository: 01a2a161095e7630a63418e4807e87eb\nRevision  : 1\nSignature : a98e454cc6d27c786b3077a89041326c89285652402749eac3efef09ad339bb9\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Wed, 23 Dec 2026 05:30:33 +0000\n    wine smoke commit\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0}
+{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 6 bytes/6 bytes (1 modified, 0 deleted)\nRepository: 01a2a1cc0bc5726cadd0d884efd569e3\nRevision  : 1\nSignature : d6d295615f645c6aaf5a187a6c682332e91749940a4e858dd692ffdacd6d173d\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Wed, 23 Dec 2026 07:27:26 +0000\n    wine smoke commit\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0}
 $ lo status --scan
-{"workspace":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"a.txt","kind":"file","size":6,"modified_ns":1798003824553916500}],"issues":[]},"vcs":{"stdout":"{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01a2a161095e7630a63418e4807e87eb\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"branchName\":\"main\",\"revision\":\"a98e454cc6d27c786b3077a89041326c89285652402749eac3efef09ad339bb9\",\"revisionNumber\":1,\"revisionStaged\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionMerged\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionMergedParentBranch\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionLocal\":\"a98e454cc6d27c786b3077a89041326c89285652402749eac3efef09ad339bb9\",\"revisionLocalNumber\":1,\"revisionRemote\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionRemoteNumber\":0,\"isLocalAhead\":0,\"isRemoteAhead\":0,\"remoteAvailable\":0,\"remoteAuthorized\":0,\"remoteBranchExist\":0,\"remoteUnauthenticated\":0}}\n{\"tagName\":\"repositoryStatusSummary\",\"data\":{\"adds\":0,\"deletes\":0,\"modifies\":0,\"moves\":0,\"copies\":0,\"hashChecks\":0,\"mtimeMatches\":1}}\n{\"tagName\":\"complete\",\"data\":{\"status\":0,\"error\":{\"errorCode\":0,\"message\":\"\",\"traceLocations\":[]}}}\n","stderr":"","exit_code":0}}
+{"workspace":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"a.txt","kind":"file","size":6,"modified_ns":1798010837522128300}],"issues":[]},"vcs":{"stdout":"{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01a2a1cc0bc5726cadd0d884efd569e3\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"branchName\":\"main\",\"revision\":\"d6d295615f645c6aaf5a187a6c682332e91749940a4e858dd692ffdacd6d173d\",\"revisionNumber\":1,\"revisionStaged\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionMerged\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionMergedParentBranch\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionLocal\":\"d6d295615f645c6aaf5a187a6c682332e91749940a4e858dd692ffdacd6d173d\",\"revisionLocalNumber\":1,\"revisionRemote\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionRemoteNumber\":0,\"isLocalAhead\":0,\"isRemoteAhead\":0,\"remoteAvailable\":0,\"remoteAuthorized\":0,\"remoteBranchExist\":0,\"remoteUnauthenticated\":0}}\n{\"tagName\":\"repositoryStatusSummary\",\"data\":{\"adds\":0,\"deletes\":0,\"modifies\":0,\"moves\":0,\"copies\":0,\"hashChecks\":0,\"mtimeMatches\":1}}\n{\"tagName\":\"complete\",\"data\":{\"status\":0,\"error\":{\"errorCode\":0,\"message\":\"\",\"traceLocations\":[]}}}\n","stderr":"","exit_code":0}}
 $ lo log
 {"stdout":"1 wine smoke commit\n","stderr":"","exit_code":0}
 $ lo branch list
 {"stdout":"Local branches:\n* main\n","stderr":"","exit_code":0}
+$ lo init grpc://127.0.0.1:58551/two-node --description wine two node sync
+{"stdout":"Created repository two-node in Z:/Users/humphrey/lo-wine-hc86or0e/sync-r1 with ID 01a2a1ccade275c599a252f458a2da91\n","stderr":"","exit_code":0}
+$ lo status --scan
+{"workspace":{"generation":1,"full_scan":true,"persisted":true,"storage_degraded":false,"rebuilt":false,"entries":[{"path":"a.txt","kind":"file","size":12,"modified_ns":1798010875567701100}],"issues":[]},"vcs":{"stdout":"{\"tagName\":\"repositoryStatusRevision\",\"data\":{\"repository\":\"01a2a1ccade275c599a252f458a2da91\",\"branch\":\"e726318bbc3fd75ac8733a7e030cc35b\",\"branchName\":\"main\",\"revision\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionNumber\":0,\"revisionStaged\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionMerged\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionMergedParentBranch\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionLocal\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionLocalNumber\":0,\"revisionRemote\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"revisionRemoteNumber\":0,\"isLocalAhead\":0,\"isRemoteAhead\":0,\"remoteAvailable\":1,\"remoteAuthorized\":1,\"remoteBranchExist\":1,\"remoteUnauthenticated\":0}}\n{\"tagName\":\"repositoryStatusFile\",\"data\":{\"path\":\"a.txt\",\"size\":12,\"action\":\"add\",\"type\":\"file\",\"flagStaged\":false,\"flagMerged\":false,\"flagConflict\":false,\"flagConflictUnresolved\":false,\"flagConflictAutomerged\":false,\"flagConflictMine\":false,\"flagConflictTheirs\":false,\"flagDirty\":true,\"fromPath\":\"\"}}\n{\"tagName\":\"repositoryStatusSummary\",\"data\":{\"adds\":1,\"deletes\":0,\"modifies\":0,\"moves\":0,\"copies\":0,\"hashChecks\":0,\"mtimeMatches\":0}}\n{\"tagName\":\"complete\",\"data\":{\"status\":0,\"error\":{\"errorCode\":0,\"message\":\"\",\"traceLocations\":[]}}}\n","stderr":"","exit_code":0}}
+$ lo add a.txt
+{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state fafc1ab0ffd2dc8535623f6faeb2383e094cc6defc7bb7e1202f6bf58ada6ced\n","stderr":"","exit_code":0}
+$ lo commit node a initial
+{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 12 bytes/12 bytes (1 modified, 0 deleted)\nRepository: 01a2a1ccade275c599a252f458a2da91\nRevision  : 1\nSignature : 44ecf3e1c3fb3f106d5ae03d1f66a30a3724503fdf12856d9e012030f9b3d754\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Wed, 23 Dec 2026 07:27:57 +0000\n    node a initial\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0}
+$ lo push
+{"stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 44ecf3e1c3fb3f106d5ae03d1f66a30a3724503fdf12856d9e012030f9b3d754 to branch main\nPushed revision 1 -> 44ecf3e1c3fb3f106d5ae03d1f66a30a3724503fdf12856d9e012030f9b3d754 to branch main\n","stderr":"","exit_code":0}
+$ lo clone grpc://127.0.0.1:58551/two-node Z:\Users\humphrey\lo-wine-hc86or0e\sync-r2
+{"stdout":"Cloning repository 01a2a1ccade275c599a252f458a2da91 branch main into Z:\\Users\\humphrey\\lo-wine-hc86or0e\\sync-r2\nPull state 44ecf3e1c3fb3f106d5ae03d1f66a30a3724503fdf12856d9e012030f9b3d754\nCloned 1/1 files (12 bytes/12 bytes)\nBranch main revision 44ecf3e1c3fb3f106d5ae03d1f66a30a3724503fdf12856d9e012030f9b3d754\nCloned in 0.24s\n","stderr":"","exit_code":0}
+$ lo add b.txt
+{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 485d85af28bb853b74e7f45cc0dcb9d5181c2bf039e6bb1e3daa6b85f2119248\n","stderr":"","exit_code":0}
+$ lo commit node b change
+{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 12 bytes/12 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a2a1ccade275c599a252f458a2da91\nRevision  : 2\nSignature : 03c8fd841f70378d7f571b557e0bb148dcd18a8cdcb56da203a1e99521e6dac7\nParent    : 44ecf3e1c3fb3f106d5ae03d1f66a30a3724503fdf12856d9e012030f9b3d754\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Wed, 23 Dec 2026 07:28:01 +0000\n    node b change\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0}
+$ lo push
+{"stdout":"Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a2a1ccade275c599a252f458a2da91\nPushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 03c8fd841f70378d7f571b557e0bb148dcd18a8cdcb56da203a1e99521e6dac7 to branch main\nPushed revision 2 -> 03c8fd841f70378d7f571b557e0bb148dcd18a8cdcb56da203a1e99521e6dac7 to branch main\n","stderr":"","exit_code":0}
+$ lo sync
+{"stdout":"Sync from remote grpc://127.0.0.1:58551\nOn branch main revision 1 -> 44ecf3e1c3fb3f106d5ae03d1f66a30a3724503fdf12856d9e012030f9b3d754\nSynchronizing to revision 2 -> 03c8fd841f70378d7f571b557e0bb148dcd18a8cdcb56da203a1e99521e6dac7\nCalculating deltas 1 -> 2\nVerifying 1 changes with local file system\n\n","stderr":"","exit_code":0}
+$ lo verify
+{"stdout":"Verified repository state integrity\n","stderr":"","exit_code":0}
+$ lo verify
+{"stdout":"Verified repository state integrity\n","stderr":"","exit_code":0}
+WINE_TWO_NODE_SYNC PASS transport=grpc (QUIC disabled under Wine Winsock)

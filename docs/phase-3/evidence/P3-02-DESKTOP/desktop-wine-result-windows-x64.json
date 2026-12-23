@@ -6,7 +6,7 @@
   "host": "macOS + Whisky Wine",
   "wine_version": "wine-11.19",
   "status": "VERIFIED_HOST",
-  "generated_at": "2026-12-23T05:30:56.373986+00:00",
+  "generated_at": "2026-12-23T07:28:05.771315+00:00",
   "artifact": {
     "name": "lore-mesh-0.1.0-windows-x64.tar.gz",
     "sha256": "63d609192f174780ac871e015550b47e19c82b03d700042794df4af99442fc1a",
@@ -16,6 +16,13 @@
   "lore_binary": {
     "name": "lore-v0.16.0-x86_64-pc-windows-msvc.zip",
     "version": "v0.16.0"
+  },
+  "loreserver": {
+    "name": "loreserver-v0.16.0-x86_64-pc-windows-msvc.zip",
+    "version": "v0.16.0",
+    "transport": "grpc",
+    "quic_enabled": false,
+    "note": "QUIC disabled under Wine: Wine Winsock rejects quinn UDP socket options; grpc:// is used for storage and revision"
   },
   "checks": [
     "sha256_verify",
@@ -30,7 +37,12 @@
     "lore_commit",
     "lore_status_scan",
     "lore_log",
-    "lore_branch_list"
+    "lore_branch_list",
+    "loreserver_init",
+    "loreserver_push",
+    "loreserver_clone",
+    "loreserver_sync",
+    "loreserver_verify"
   ],
   "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-wine-test-windows-x64.log"
 }
