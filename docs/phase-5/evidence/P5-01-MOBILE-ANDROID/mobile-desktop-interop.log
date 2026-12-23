@@ -1,0 +1,35 @@
+loreserver started: quic/tcp=64375 http=64376 pid=21133
+PASS fresh real loreserver starts and /health_check returns 200
+$ desktop lo init lore://192.168.8.102:64375/mobile-desktop-interop-1798013730 /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-mobile-desktop-interop-6s7bv14n/desktop-repo -> rc=0
+{"schema_version":"1.0","ok":true,"command":"init","data":{"stdout":"Created repository mobile-desktop-interop-1798013730 in /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-mobile-desktop-interop-6s7bv14n/desktop-repo with ID 01a2a1f83e897634b46c110c8e54bc6f\n","stderr":"","exit_code":0},"error":null}
+PASS desktop packaged lo init creates interop repository
+$ desktop lo stage desktop.txt -> rc=0
+{"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state a0209c32391144521dcfb61273b8fda3bee86eb87c3105385ea7391237dec003\n","stderr":"","exit_code":0},"error":null}
+PASS desktop stages interop seed file
+$ desktop lo commit desktop interop seed -> rc=0
+{"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 20 bytes/20 bytes (1 modified, 0 deleted)\nRepository: 01a2a1f83e897634b46c110c8e54bc6f\nRevision  : 1\nSignature : 2ce13af4830335cb34fad59c4d2c8cb00e30e574fc8ee31e56c5d2b07c7c9a70\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Wed, 23 Dec 2026 08:15:30 +0000\n    desktop interop seed\nCreator   : desktop-interop@localhost\nCommitter : desktop-interop@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+PASS desktop commits interop seed revision
+$ desktop lo push -> rc=0
+{"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 2ce13af4830335cb34fad59c4d2c8cb00e30e574fc8ee31e56c5d2b07c7c9a70 to branch main\nPushed revision 1 -> 2ce13af4830335cb34fad59c4d2c8cb00e30e574fc8ee31e56c5d2b07c7c9a70 to branch main\n","stderr":"","exit_code":0},"error":null}
+PASS desktop pushes revision to shared loreserver
+PASS mobile target + instrumentation APKs installed
+$ adb am instrument phase=interop -> rc=0
+INSTRUMENTATION_RESULT: passed=true
+INSTRUMENTATION_RESULT: summary=PASS bundled lo CLI executable present: /data/app/~~2WmZr0Y2zy3hkzIfZeEtCA==/com.loremesh.loandroid.demo-AqwqEeQdQdX24Uw2afvQGQ==/lib/arm64/liblo_cli.so
+PASS bundled lore CLI executable present: /data/app/~~2WmZr0Y2zy3hkzIfZeEtCA==/com.loremesh.loandroid.demo-AqwqEeQdQdX24Uw2afvQGQ==/lib/arm64/liblore_cli.so
+PASS interop repository URL provided: lore://192.168.8.102:64375/mobile-desktop-interop-1798013730
+PASS mobile clones desktop revision and verifies desktop.txt
+PASS mobile stages desktop-synced interop changes
+PASS mobile commits interop changes
+PASS mobile pushes interop changes to shared remote
+INSTRUMENTATION_CODE: -1
+PASS mobile clones desktop revision, commits changes, pushes to shared loreserver
+$ desktop lo sync -> rc=0
+{"schema_version":"1.0","ok":true,"command":"sync","data":{"stdout":"Sync from remote lore://192.168.8.102:64375\nOn branch main revision 1 -> 2ce13af4830335cb34fad59c4d2c8cb00e30e574fc8ee31e56c5d2b07c7c9a70\nSynchronizing to revision 2 -> 5fac65e4c1213e9bf7c5d59105f10626a4565e911eb5c807b1de89ba9a6db264\nCalculating deltas 1 -> 2\nVerifying 2 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
+$ desktop lo sync -> rc=0
+{"schema_version":"1.0","ok":true,"command":"sync","data":{"stdout":"Sync from remote lore://192.168.8.102:64375\nOn branch main revision 1 -> 2ce13af4830335cb34fad59c4d2c8cb00e30e574fc8ee31e56c5d2b07c7c9a70\nSynchronizing to revision 2 -> 5fac65e4c1213e9bf7c5d59105f10626a4565e911eb5c807b1de89ba9a6db264\nCalculating deltas 1 -> 2\nVerifying 2 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
+PASS desktop sync receives android-created revision
+PASS desktop sync receives mobile update to desktop file
+$ desktop lo log -> rc=0
+{"schema_version":"1.0","ok":true,"command":"log","data":{"stdout":"2 android interop\n1 desktop interop seed\n","stderr":"","exit_code":0},"error":null}
+PASS desktop log records mobile interop commit

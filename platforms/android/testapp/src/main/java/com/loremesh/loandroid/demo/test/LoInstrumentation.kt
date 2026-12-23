@@ -177,6 +177,45 @@ class LoInstrumentation : Instrumentation() {
         }
     }
 
+    private fun interopTests(lines: MutableList<String>, check: (Boolean, String) -> Unit) {
+        val ctx = targetContext
+        val nativeDir = File(ctx.applicationInfo.nativeLibraryDir)
+        val lo = File(nativeDir, "liblo_cli.so")
+        val lore = File(nativeDir, "liblore_cli.so")
+        check(lo.canExecute(), "bundled lo CLI executable present: ${lo.absolutePath}")
+        check(lore.canExecute(), "bundled lore CLI executable present: ${lore.absolutePath}")
+        if (!lo.canExecute() || !lore.canExecute()) return
+        val repoUrl = args?.getString("interop_url") ?: ""
+        val desktopFile = args?.getString("interop_desktop_file") ?: "desktop.txt"
+        val desktopContent = args?.getString("interop_desktop_content") ?: "from desktop"
+        val androidFile = args?.getString("interop_android_file") ?: "android.txt"
+        val androidContent = args?.getString("interop_android_content") ?: "from android"
+        check(repoUrl.startsWith("lore://"), "interop repository URL provided: $repoUrl")
+        if (!repoUrl.startsWith("lore://")) return
+        val base = File(ctx.filesDir, "interop-mobile").apply { deleteRecursively(); mkdirs() }
+        val home = File(base, "home").apply { mkdirs() }
+        val repo = File(base, "repo")
+        val env = mapOf(
+            "HOME" to home.absolutePath,
+            "LO_LORE_BIN" to lore.absolutePath,
+            "LO_IDENTITY" to "android-interop@localhost",
+            "TMPDIR" to base.absolutePath
+        )
+        val okJson = { text: String -> text.lines().any { it.contains("\"ok\":true") } }
+        var r = runCmd("interop-clone", listOf(lo.absolutePath, "--json", "clone", repoUrl, repo.absolutePath), base, env)
+        check(r.first == 0 && okJson(r.second) && File(repo, desktopFile).exists() &&
+            File(repo, desktopFile).readText() == desktopContent, "mobile clones desktop revision and verifies $desktopFile")
+        if (r.first != 0 || !File(repo, desktopFile).exists()) return
+        File(repo, androidFile).writeText(androidContent)
+        File(repo, desktopFile).writeText(androidContent)
+        r = runCmd("interop-stage", listOf(lo.absolutePath, "--json", "stage", androidFile, desktopFile), repo, env)
+        check(r.first == 0 && okJson(r.second), "mobile stages desktop-synced interop changes")
+        r = runCmd("interop-commit", listOf(lo.absolutePath, "--json", "commit", "android interop"), repo, env)
+        check(r.first == 0 && okJson(r.second), "mobile commits interop changes")
+        r = runCmd("interop-push", listOf(lo.absolutePath, "--json", "push"), repo, env)
+        check(r.first == 0 && okJson(r.second), "mobile pushes interop changes to shared remote")
+    }
+
     override fun onStart() {
         super.onStart(); runTests()
     }
@@ -190,6 +229,8 @@ class LoInstrumentation : Instrumentation() {
             val phase = args?.getString("phase") ?: "all"
             if (phase == "mobile") {
                 mobileTests(lines, check)
+            } else if (phase == "interop") {
+                interopTests(lines, check)
             } else {
             check(LoAndroid.abiVersion() == 1, "JNI ABI version query = 1")
             check(LoAndroid.contractVersion() == "1.0.0", "JNI contract version query = 1.0.0")

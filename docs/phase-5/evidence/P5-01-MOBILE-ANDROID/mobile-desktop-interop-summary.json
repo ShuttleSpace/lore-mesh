@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0",
+  "platforms": {
+    "mobile": "Android real device (Redmi K30 Pro Zoom Edition, Android 12, arm64)",
+    "desktop": "macOS arm64 packaged desktop lo artifact"
+  },
+  "device": "3acc2e3b",
+  "remote": "lore://192.168.8.102:64375/mobile-desktop-interop-1798013730",
+  "ports": {
+    "lore": 64375,
+    "http": 64376
+  },
+  "artifacts": {
+    "desktop_artifact_sha256": "64b6f6716d66e2ba3a4e584a2c105555f87c3e7a623035246f4004b82dc46374",
+    "target_apk_sha256": "14e365a829d4e0bcc43ea34c630b7d29e6cf7973a932d6574a5705acd28bddf9",
+    "test_apk_sha256": "ec104cb18bd32c370be2507e63ac527c1f3ce69251758c4e6d9983e5cd6a4091"
+  },
+  "checks": [
+    {
+      "name": "fresh real loreserver starts and /health_check returns 200",
+      "passed": true
+    },
+    {
+      "name": "desktop packaged lo init creates interop repository",
+      "passed": true
+    },
+    {
+      "name": "desktop stages interop seed file",
+      "passed": true
+    },
+    {
+      "name": "desktop commits interop seed revision",
+      "passed": true
+    },
+    {
+      "name": "desktop pushes revision to shared loreserver",
+      "passed": true
+    },
+    {
+      "name": "mobile target + instrumentation APKs installed",
+      "passed": true
+    },
+    {
+      "name": "mobile clones desktop revision, commits changes, pushes to shared loreserver",
+      "passed": true
+    },
+    {
+      "name": "desktop sync receives android-created revision",
+      "passed": true
+    },
+    {
+      "name": "desktop sync receives mobile update to desktop file",
+      "passed": true
+    },
+    {
+      "name": "desktop log records mobile interop commit",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "started_at": "2026-12-23T08:15:29Z",
+  "finished_at": "2026-12-23T08:15:40Z"
+}
