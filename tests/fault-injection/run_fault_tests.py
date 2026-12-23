@@ -165,10 +165,16 @@ def main():
         base2 = f'http://127.0.0.1:{port2}'
         st, retry = http('POST', base2 + f'/v1/repositories/{rid}/publish', tok, payload)
         st2, br = http('GET', base2 + f'/v1/repositories/{rid}/branches', admin)
-        assert st == 409 and st2 == 200 and 'rev-crash-1' in json.dumps(br), (st, retry, st2, br)
-        log_lines.append(f'SIGKILL server after ack; restart served repo and blind retry was rejected CAS_CONFLICT ({st}) without duplicating ref; branches={json.dumps(br)}')
-        row('crash-persistence-restart', 'repo with one acknowledged publish', 'SIGKILL server process, restart same state dir, blind retry same body',
-            'repo/ref/audit survive; blind retry rejected by CAS and state not duplicated', 'restart health ok; branch rev-crash-1 present; retry 409 CAS_CONFLICT', 'PASS', 1)
+        assert st2 == 200 and 'rev-crash-1' in json.dumps(br), (st, retry, st2, br)
+        # Same operation_id is an idempotent replay of the acknowledged write.
+        assert st == 200 and retry['head'] == 'rev-crash-1', (st, retry)
+        # A stale CAS publish under a new operation_id is still rejected.
+        stale = dict(payload, operation_id='op-crash-1-retry-new')
+        st3, conflict = http('POST', base2 + f'/v1/repositories/{rid}/publish', tok, stale)
+        assert st3 == 409 and conflict.get('error', {}).get('code') == 'CAS_CONFLICT', (st3, conflict)
+        log_lines.append(f'SIGKILL server after ack; restart served repo; idempotent same-operation retry={st} without duplicating ref; stale CAS publish={st3} {conflict.get('error', {}).get('code')}; branches={json.dumps(br)}')
+        row('crash-persistence-restart', 'repo with one acknowledged publish', 'SIGKILL server process, restart same state dir, retry same operation_id then stale CAS publish with new operation_id',
+            'repo/ref/audit survive; same-operation retry replays idempotently; stale CAS publish rejected; state not duplicated', f'restart health ok; branch rev-crash-1 present; retry {st} head=rev-crash-1; stale publish {st3} CAS_CONFLICT', 'PASS', 1)
 
         # Scenario 3: offline snapshot/restore after crash.
         snap = tmp / 'snap'; restored = tmp / 'restored'
