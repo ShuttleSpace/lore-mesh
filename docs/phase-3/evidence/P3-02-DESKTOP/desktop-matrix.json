@@ -74,6 +74,30 @@
       "notes": "GitHub Actions linux-arm64 runner: release build, tar.gz artifact, sha256 verification, atomic install, upgrade, rollback, recovery and version smoke PASS."
     }
   ],
+  "host_verification": [
+    {
+      "os": "Windows",
+      "arch": "x64",
+      "platform": "windows-x64",
+      "host": "macOS + Whisky Wine",
+      "status": "VERIFIED_HOST",
+      "script": "tests/platform/desktop/run_wine_windows_test.py",
+      "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-wine-test-windows-x64.log",
+      "result": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-wine-result-windows-x64.json",
+      "notes": "Packaged lo.exe under Wine 11.19: install/upgrade/rollback/recovery plus real lore.exe 0.16.0 local VCS loop (init/add/commit/status/log/branch)."
+    },
+    {
+      "os": "Linux",
+      "arch": "arm64",
+      "platform": "linux-arm64",
+      "host": "macOS + OrbStack Docker (ubuntu:24.04, linux/arm64)",
+      "status": "VERIFIED_HOST",
+      "script": "tests/platform/desktop/run_docker_linux_test.py",
+      "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-docker-test-linux-arm64.log",
+      "result": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-docker-result-linux-arm64.json",
+      "notes": "Packaged linux-arm64 lo binary in Docker: real lore 0.16.0 local VCS loop (init/add/commit/status/log/branch)."
+    }
+  ],
   "acceptance": {
     "stable_platforms_have_real_evidence": true,
     "install_upgrade_rollback_recovery_available": true,
@@ -82,6 +106,6 @@
   },
   "notes": [
     "All four target OS/arch combinations ran on real GitHub-hosted OS runners (including ubuntu-24.04-arm) via commit e2019ff; artifacts are unsigned internal RC per approved scope adjustment SA-4-01.",
-    "Packaged artifact install/upgrade/rollback/recovery is verified on each platform. Full lore-backed local VCS + sync E2E remains covered by the host/CI test jobs and earlier macOS evidence; no private Lore binary is embedded in desktop artifacts."
+    "Packaged artifact install/upgrade/rollback/recovery is verified on each platform. Full lore-backed local VCS loops on packaged Windows/Linux artifacts are verified via Wine/Whisky and OrbStack Docker (see host_verification); no private Lore binary is embedded in desktop artifacts."
   ]
 }

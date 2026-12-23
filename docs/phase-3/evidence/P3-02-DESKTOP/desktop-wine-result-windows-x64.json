@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "phase": "3",
+  "task_id": "P3-02-DESKTOP",
+  "platform": "windows-x64",
+  "host": "macOS + Whisky Wine",
+  "wine_version": "wine-11.19",
+  "status": "VERIFIED_HOST",
+  "generated_at": "2026-12-23T05:30:56.373986+00:00",
+  "artifact": {
+    "name": "lore-mesh-0.1.0-windows-x64.tar.gz",
+    "sha256": "63d609192f174780ac871e015550b47e19c82b03d700042794df4af99442fc1a",
+    "source_commit": "4f2247e57cef697db4efde3ea4d6dc6abaec4902",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "lore_binary": {
+    "name": "lore-v0.16.0-x86_64-pc-windows-msvc.zip",
+    "version": "v0.16.0"
+  },
+  "checks": [
+    "sha256_verify",
+    "wineboot",
+    "version_smoke",
+    "install",
+    "upgrade",
+    "rollback",
+    "recovery",
+    "lore_init",
+    "lore_add",
+    "lore_commit",
+    "lore_status_scan",
+    "lore_log",
+    "lore_branch_list"
+  ],
+  "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-wine-test-windows-x64.log"
+}

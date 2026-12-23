@@ -13,4 +13,5 @@
 | Web WASM | local VCS / OPFS / IndexedDB | VERIFIED_SMOKE | headless Chromium local VCS PASS (experimental, Lo-free) |
 | Web WASM | Rust/WASM async host bridge | VERIFIED_SMOKE | wasm-bindgen `host_call` + OPFS host bridge open/write/fsync/read/close in headless Chromium |
 | Desktop (macOS host) | Rust/TS CLI | VERIFIED | Phase 2/3 host tests |
-| Desktop (Windows/Linux) | cross-platform runners | BLOCKED | no Windows/Linux runner on this machine |
+| Desktop (Windows x64) | packaged `lo.exe` + real `lore.exe` local VCS loop | VERIFIED_HOST | Whisky Wine on macOS: install/upgrade/rollback/recovery + real Lore init/add/commit/status/log/branch (`tests/platform/desktop/run_wine_windows_test.py`); native Windows CI release run PASS |
+| Desktop (Linux arm64) | packaged Linux binary + real `lore` local VCS loop | VERIFIED_HOST | OrbStack Docker Ubuntu 24.04 arm64: version + real Lore init/add/commit/status/log/branch (`tests/platform/desktop/run_docker_linux_test.py`); native Linux CI release runs PASS |

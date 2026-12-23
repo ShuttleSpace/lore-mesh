@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "phase": "3",
+  "task_id": "P3-02-DESKTOP",
+  "platform": "linux-arm64",
+  "host": "macOS + OrbStack Docker (linux/arm64, ubuntu:24.04)",
+  "status": "VERIFIED_HOST",
+  "generated_at": "2026-12-23T05:31:26.700264+00:00",
+  "artifact": {
+    "name": "lore-mesh-0.1.0-linux-arm64.tar.gz",
+    "sha256": "289ec1b742fa03adeb2691e58d8c90bd259d6ceed6e4c479c95654673f0d08a9"
+  },
+  "lore_binary": {
+    "name": "lore-v0.16.0-aarch64-unknown-linux-gnu.tar.gz",
+    "version": "v0.16.0"
+  },
+  "checks": [
+    "sha256_verify",
+    "version_smoke",
+    "lore_init",
+    "lore_add",
+    "lore_commit",
+    "lore_status_scan",
+    "lore_log",
+    "lore_branch_list"
+  ],
+  "evidence": "docs/phase-3/evidence/P3-02-DESKTOP/desktop-docker-test-linux-arm64.log"
+}
