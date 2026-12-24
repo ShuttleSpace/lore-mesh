@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0",
+  "milestone": "M5-TWO-NODE-LORE",
+  "status": "PASS",
+  "generated_at": "2026-12-24T04:24:48.259733+00:00",
+  "lore_version": "lore 0.16.2-nightly+local",
+  "loreserver_version": "loreserver 0.16.2-nightly",
+  "transport": "grpc",
+  "checks": [
+    {
+      "name": "create_commit_publish_clone",
+      "status": "PASS"
+    },
+    {
+      "name": "two_way_sync",
+      "status": "PASS"
+    },
+    {
+      "name": "explicit_merge",
+      "status": "PASS"
+    },
+    {
+      "name": "conflict_resolution_publication",
+      "status": "PASS"
+    },
+    {
+      "name": "offline_recovery_and_crash_restart",
+      "status": "PASS"
+    },
+    {
+      "name": "idempotent_push",
+      "status": "PASS"
+    },
+    {
+      "name": "fault_injection_crash_restart",
+      "status": "PASS"
+    },
+    {
+      "name": "bundle_roundtrip",
+      "status": "PASS"
+    }
+  ],
+  "evidence": "docs/phase-5/evidence/M5-TWO-NODE-LORE/two-node-lore-e2e.log"
+}

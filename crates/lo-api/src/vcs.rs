@@ -189,11 +189,30 @@ impl LocalVcs {
             "no public Lore delete command; use branch archive",
         ))
     }
-    pub fn merge(&self, _path: &Path, _branch: &str) -> Result<VcsResult, ApiError> {
-        Err(unsupported(
-            "merge",
-            "merge is DEFERRED until conflict/session gate is proven",
-        ))
+    pub fn merge(&self, path: &Path, branch: &str) -> Result<VcsResult, ApiError> {
+        if branch.trim().is_empty() {
+            return Err(ApiError::new(
+                "USAGE_ERROR",
+                ErrorCategory::Validation,
+                "merge requires <revision>",
+            ));
+        }
+        self.call(|cb| self.port.merge_branch(path, branch, cb))
+    }
+    pub fn resolve_conflict(
+        &self,
+        path: &Path,
+        strategy: &str,
+        paths: &[String],
+    ) -> Result<VcsResult, ApiError> {
+        if !matches!(strategy, "mine" | "theirs") {
+            return Err(ApiError::new(
+                "USAGE_ERROR",
+                ErrorCategory::Validation,
+                "resolve requires strategy mine or theirs",
+            ));
+        }
+        self.call(|cb| self.port.resolve_conflict(path, strategy, paths, cb))
     }
     pub fn rebase(&self, _path: &Path, _branch: &str) -> Result<VcsResult, ApiError> {
         Err(unsupported(
@@ -277,13 +296,22 @@ mod tests {
             assert_eq!(e.category, ErrorCategory::Unsupported);
         }
         for r in [
-            vcs.merge(&dir, "a"),
             vcs.rebase(&dir, "a"),
             vcs.cherry_pick(&dir, "x"),
             vcs.revert(&dir, "x"),
         ] {
             assert_eq!(r.unwrap_err().category, ErrorCategory::Unsupported);
         }
+        assert_eq!(vcs.merge(&dir, "").unwrap_err().code.as_str(), "USAGE_ERROR");
+        assert_eq!(
+            vcs.resolve_conflict(&dir, "invalid", &[])
+                .unwrap_err()
+                .code
+                .as_str(),
+            "USAGE_ERROR"
+        );
+        assert!(vcs.merge(&dir, "main").is_ok());
+        assert!(vcs.resolve_conflict(&dir, "mine", &["a.txt".into()]).is_ok());
     }
 
     #[test]

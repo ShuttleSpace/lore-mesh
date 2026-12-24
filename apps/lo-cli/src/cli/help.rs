@@ -113,6 +113,13 @@ const HELP_COMMANDS: &[HelpCommand] = &[
         usage: "lo merge <revision>",
     },
     HelpCommand {
+        name: "resolve",
+        group: HelpGroup::History,
+        en: "Resolve merge conflicts with mine or theirs",
+        zh: "使用 mine 或 theirs 解决合并冲突",
+        usage: "lo resolve <mine|theirs> [path...]",
+    },
+    HelpCommand {
         name: "rebase",
         group: HelpGroup::History,
         en: "Reapply commits on top of another revision",
@@ -630,8 +637,10 @@ fn top_children(name: &str) -> &'static [HelpNode] {
 fn top_option_sets(name: &str) -> &'static [&'static [HelpOpt]] {
     match name {
         "init" => &[OPT_DESCRIPTION, OPT_REPO, OPT_OFFLINE],
-        "open" | "add" | "stage" | "diff" | "log" | "show" | "branch" | "merge" | "rebase"
-        | "cherry-pick" | "revert" | "push" | "sync" | "verify" | "fragment" => &[OPT_REPO],
+        "open" | "add" | "stage" | "diff" | "log" | "show" | "branch" | "merge" | "resolve"
+        | "rebase" | "cherry-pick" | "revert" | "push" | "sync" | "verify" | "fragment" => {
+            &[OPT_REPO]
+        }
         "clone" => &[OPT_BRANCH],
         "status" => &[OPT_REPO, OPT_SCAN],
         "scan" => &[OPT_REPO, OPT_FULL],

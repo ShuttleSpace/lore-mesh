@@ -235,6 +235,11 @@ impl AdapterCapabilities {
                 "docs/phase-minus-1/lore-baseline/raw/lore-subcommand-help.txt",
             ),
             (
+                Capability::Merge,
+                "lore branch merge / lore branch merge resolve mine|theirs",
+                "docs/phase-5/evidence/M5-TWO-NODE-LORE/two-node-lore-e2e.log",
+            ),
+            (
                 Capability::Push,
                 "lore push (CAS enforced by Lore; conflict exit 41)",
                 "docs/phase-minus-1/fragment-cas/cas-race-test.log",
@@ -270,7 +275,6 @@ impl AdapterCapabilities {
             (Capability::BranchRename, "no public Lore rename command; API gap register", "UNSUPPORTED"),
             (Capability::BranchCopy, "no public Lore copy command; API gap register", "UNSUPPORTED"),
             (Capability::BranchDelete, "no public Lore delete command; use archive", "UNSUPPORTED"),
-            (Capability::Merge, "Lore has branch merge, but Lo V0.1 does not enable merge without conflict/session gate", "DEFERRED"),
             (Capability::Rebase, "not proven by Phase -1 public API probes", "DEFERRED"),
             (Capability::CherryPick, "not proven by Phase -1 public API probes", "DEFERRED"),
             (Capability::Revert, "not proven by Phase -1 public API probes", "DEFERRED"),
@@ -551,6 +555,29 @@ pub trait LorePort: Send + Sync {
         name: &str,
         progress: ProgressCallback<'_>,
     ) -> Result<CommandOutput, AdapterError>;
+    fn merge_branch(
+        &self,
+        _path: &Path,
+        _branch: &str,
+        _progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
+        Err(AdapterError::Unsupported {
+            capability: Capability::Merge,
+            detail: "merge is not supported by this Lore backend".into(),
+        })
+    }
+    fn resolve_conflict(
+        &self,
+        _path: &Path,
+        _strategy: &str,
+        _paths: &[String],
+        _progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
+        Err(AdapterError::Unsupported {
+            capability: Capability::Merge,
+            detail: "merge resolution is not supported by this Lore backend".into(),
+        })
+    }
     fn push(
         &self,
         path: &Path,
@@ -612,6 +639,7 @@ fn map_failure(exit_code: i32, output: &CommandOutput) -> AdapterError {
 pub struct CliLoreAdapter {
     binary: String,
     extra_env: Vec<(String, String)>,
+    offline: bool,
 }
 
 impl Default for CliLoreAdapter {
@@ -634,10 +662,15 @@ impl CliLoreAdapter {
         Self {
             binary: binary.into(),
             extra_env: Vec::new(),
+            offline: false,
         }
     }
     pub fn with_env(mut self, key: &str, value: &str) -> Self {
         self.extra_env.push((key.to_string(), value.to_string()));
+        self
+    }
+    pub fn with_offline(mut self, offline: bool) -> Self {
+        self.offline = offline;
         self
     }
     pub fn binary(&self) -> &str {
@@ -657,7 +690,15 @@ impl CliLoreAdapter {
                 });
             }
         }
+        let use_offline = self.offline
+            && !matches!(
+                args.first().map(String::as_str),
+                Some("push") | Some("init")
+            );
         let mut cmd = Command::new(&self.binary);
+        if use_offline {
+            cmd.arg("--offline");
+        }
         cmd.args(args)
             .current_dir(cwd)
             .stdin(Stdio::null())
@@ -1003,6 +1044,27 @@ impl LorePort for CliLoreAdapter {
         self.capabilities().require(Capability::BranchArchive)?;
         self.run(path, &["branch", "archive", name], progress)
     }
+    fn merge_branch(
+        &self,
+        path: &Path,
+        branch: &str,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
+        self.capabilities().require(Capability::Merge)?;
+        self.run(path, &["branch", "merge", branch], progress)
+    }
+    fn resolve_conflict(
+        &self,
+        path: &Path,
+        strategy: &str,
+        paths: &[String],
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
+        self.capabilities().require(Capability::Merge)?;
+        let mut args = vec!["branch", "merge", "resolve", strategy];
+        args.extend(paths.iter().map(String::as_str));
+        self.run(path, &args, progress)
+    }
     fn push(
         &self,
         path: &Path,
@@ -1251,6 +1313,12 @@ impl LorePort for CapiLorePort {
     }
     fn branch_archive(&self, path: &Path, name: &str, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
         self.cli.branch_archive(path, name, progress)
+    }
+    fn merge_branch(&self, path: &Path, branch: &str, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+        self.cli.merge_branch(path, branch, progress)
+    }
+    fn resolve_conflict(&self, path: &Path, strategy: &str, paths: &[String], progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+        self.cli.resolve_conflict(path, strategy, paths, progress)
     }
     fn push(&self, path: &Path, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
@@ -1575,6 +1643,33 @@ impl LorePort for MockLoreAdapter {
             argv: vec!["mock".into()],
         })
     }
+    fn merge_branch(
+        &self,
+        _path: &Path,
+        branch: &str,
+        _progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
+        Ok(CommandOutput {
+            stdout: format!("merged {branch}"),
+            stderr: String::new(),
+            exit_code: 0,
+            argv: vec!["mock".into()],
+        })
+    }
+    fn resolve_conflict(
+        &self,
+        _path: &Path,
+        strategy: &str,
+        paths: &[String],
+        _progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
+        Ok(CommandOutput {
+            stdout: format!("resolved {strategy} {}", paths.join(",")),
+            stderr: String::new(),
+            exit_code: 0,
+            argv: vec!["mock".into()],
+        })
+    }
     fn push(
         &self,
         _path: &Path,
@@ -1643,21 +1738,11 @@ mod tests {
         let caps = AdapterCapabilities::pinned();
         assert_eq!(caps.support(Capability::Init), Support::Supported);
         assert_eq!(caps.support(Capability::BranchRename), Support::Unsupported);
-        assert_eq!(caps.support(Capability::Merge), Support::Deferred);
+        assert_eq!(caps.support(Capability::Merge), Support::Supported);
+        assert!(caps.require(Capability::Merge).is_ok());
         let adapter = MockLoreAdapter::new();
         let mut cb = |_: ProgressEvent| {};
-        let err = adapter
-            .capabilities()
-            .require(Capability::Merge)
-            .unwrap_err();
-        assert_eq!(err.code(), "UNSUPPORTED_CAPABILITY");
-        assert!(matches!(
-            err,
-            AdapterError::Unsupported {
-                capability: Capability::Merge,
-                ..
-            }
-        ));
+        assert!(adapter.capabilities().require(Capability::Merge).is_ok());
         adapter
             .stage(Path::new("."), &["a".into()], &mut cb)
             .unwrap();

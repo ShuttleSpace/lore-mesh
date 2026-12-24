@@ -103,6 +103,7 @@ struct Parsed {
     non_interactive: bool,
     confirm: bool,
     dry_run: bool,
+    offline: bool,
     scan: bool,
     full: bool,
     guarded: bool,
@@ -137,6 +138,7 @@ fn parse_args() -> Result<Parsed, String> {
         non_interactive: false,
         confirm: false,
         dry_run: false,
+        offline: false,
         scan: false,
         full: false,
         guarded: false,
@@ -179,7 +181,7 @@ fn parse_args() -> Result<Parsed, String> {
             "--full" => p.full = true,
             "--guarded" => p.guarded = true,
             "--force" => p.force = true,
-            "--offline" => {}
+            "--offline" => p.offline = true,
             "--repo" => p.repo = Some(iter.next().ok_or("--repo requires a path")?),
             "--db" => p.db = Some(iter.next().ok_or("--db requires a path")?),
             "--operation" => p.operation = Some(iter.next().ok_or("--operation requires an id")?),
@@ -330,8 +332,8 @@ fn index_cache_path(repo: &Path) -> PathBuf {
     repo_state_dir(repo).join("cache/workspace-index.txt")
 }
 
-fn make_vcs() -> LocalVcs {
-    let cli = CliLoreAdapter::new(default_lore_binary());
+fn make_vcs(offline: bool) -> LocalVcs {
+    let cli = CliLoreAdapter::new(default_lore_binary()).with_offline(offline);
     let use_capi = std::env::var("LO_LORE_BACKEND")
         .map(|v| v.eq_ignore_ascii_case("capi"))
         .unwrap_or(false);
@@ -418,7 +420,7 @@ fn base64_encode(bytes: &[u8]) -> String {
 }
 
 fn execute(p: &Parsed) -> Result<String, ApiError> {
-    let vcs = make_vcs();
+    let vcs = make_vcs(p.offline);
     match p.command.as_str() {
         "version" => Ok(format!(
             "{{\"version\":\"{CLI_VERSION}\",\"contract_version\":\"1.0.0\"}}"
@@ -700,11 +702,31 @@ fn execute(p: &Parsed) -> Result<String, ApiError> {
             }
         }
         "merge" => {
-            let _ = vcs.merge(
-                &default_repo(p),
-                p.args.first().map(|s| s.as_str()).unwrap_or(""),
-            )?;
-            unreachable!()
+            let branch = p.args.first().ok_or_else(|| {
+                ApiError::new(
+                    "USAGE_ERROR",
+                    ErrorCategory::Validation,
+                    "merge requires <revision>",
+                )
+            })?;
+            let out = vcs.merge(&default_repo(p), branch)?;
+            Ok(vcs_data(&out.stdout, &out.stderr, out.exit_code))
+        }
+        "resolve" => {
+            let strategy = p.args.first().ok_or_else(|| {
+                ApiError::new(
+                    "USAGE_ERROR",
+                    ErrorCategory::Validation,
+                    "resolve requires <mine|theirs> [path...]",
+                )
+            })?;
+            let paths = if p.args.len() > 1 {
+                p.args[1..].to_vec()
+            } else {
+                Vec::new()
+            };
+            let out = vcs.resolve_conflict(&default_repo(p), strategy, &paths)?;
+            Ok(vcs_data(&out.stdout, &out.stderr, out.exit_code))
         }
         "rebase" => {
             let _ = vcs.rebase(
@@ -1499,6 +1521,7 @@ fn is_mutating(command: &str) -> bool {
             | "push"
             | "sync"
             | "merge"
+            | "resolve"
             | "rebase"
             | "cherry-pick"
             | "revert"
