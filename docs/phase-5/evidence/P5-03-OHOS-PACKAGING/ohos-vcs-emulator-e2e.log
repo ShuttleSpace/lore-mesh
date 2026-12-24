@@ -1,0 +1,37 @@
+hdc target: 127.0.0.1:5555
+device: model=emulator arch=aarch64
+pre-staged lo --help rc=0: usage: lo [--json|--jsonl] [--non-interactive] [--lang <auto|en|zh>] <command> [<args>]
+
+These are common Lo commands used in various situations:
+
+  start a working area
+    init           Create a lo
+real loreserver started: grpc=192.168.8.102:52138 http=127.0.0.1:52139
+[Info]App install path:/Users/humphrey/Project/Combine/lore-mesh/platforms/ohos/entry/build/default/outputs/default/entry-default-unsigned.hap msg:install bundle successfully. 
+AppMod finish
+start ability successfully.
+PASS ohos init creates repository {"schema_version":"1.0","ok":true,"command":"init","data":{"stdout":"Created repository ohos-vcs-1798080311 in /data/local/tmp/ohos-vcs-run/repo with ID 01a2a5f045687568923bf43a62b27386\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos stage seed file {"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 730f6bc4a80cbee7291ec9088fee0699a96174c92a0d98408bc8c16d73418984\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos commit seed revision nSignature : 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 24 Dec 2026 02:45:16 +0000\n    ohos seed\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos push revision to shared loreserver "stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053 to branch main\nPushed revision 1 -> 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053 to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos clone from shared loreserver o /data/local/tmp/ohos-vcs-run/clone\nPull state 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053\nCloned 1/1 files (17 bytes/17 bytes)\nBranch main revision 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053\nCloned in 0.04s\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos clone content matches ohos-client-seed
+
+PASS ohos stage cloned file {"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 143ed47448d2cbdd01a2ceac3d5d12e82f9ae4e160d66c086aa5348651125d94\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos commit cloned revision   : 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 24 Dec 2026 02:45:17 +0000\n    ohos cloned change\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos push cloned revision 62b27386\nPushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing e1a5073c61f90b8b1337de4a0993f189c88482b76699f9c0498559c9c4452557 to branch main\nPushed revision 2 -> e1a5073c61f90b8b1337de4a0993f189c88482b76699f9c0498559c9c4452557 to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos sync pulls cloned change h main revision 1 -> 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053\nSynchronizing to revision 2 -> e1a5073c61f90b8b1337de4a0993f189c88482b76699f9c0498559c9c4452557\nCalculating deltas 1 -> 2\nVerifying 1 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos synced content present from-cloned-ohos
+
+PASS ohos log shows synced commit {"schema_version":"1.0","ok":true,"command":"log","data":{"stdout":"2 ohos cloned change\n1 ohos seed\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos ArkTS page renders NAPI capabilities capabilities: {"platform":"ohos-arm64","release_level":"Experimental","stable_gate":"NOT_RUN","capabilities":{"storage":"stable","file":"stable","uri":"partial","fd":"stable","bookmark":"unknown","opfs":"unavailable","credential":"partial","network":"stable","task":"stable","runtime":"stable","clock":"stable","executor":"stable"}}

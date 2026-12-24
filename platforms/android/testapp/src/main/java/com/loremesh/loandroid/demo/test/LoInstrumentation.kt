@@ -216,6 +216,45 @@ class LoInstrumentation : Instrumentation() {
         check(r.first == 0 && okJson(r.second), "mobile pushes interop changes to shared remote")
     }
 
+    private fun serveTests(lines: MutableList<String>, check: (Boolean, String) -> Unit) {
+        val ctx = targetContext
+        val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+        val server = File(nativeDir, "libloreserver_cli.so")
+        check(server.canExecute(), "bundled loreserver executable present: ${server.absolutePath}")
+        if (!server.canExecute()) return
+        val base = File(ctx.filesDir, "android-server").apply { deleteRecursively(); mkdirs() }
+        val home = File(base, "home").apply { mkdirs() }
+        val log = File(base, "loreserver.log")
+        val pb = ProcessBuilder(listOf(server.absolutePath))
+            .directory(base)
+            .redirectErrorStream(true)
+            .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+        pb.environment().putAll(mapOf(
+            "HOME" to home.absolutePath,
+            "TMPDIR" to base.absolutePath,
+            "RUST_LOG" to "warn",
+            "LORE__SERVER__GRPC__PORT" to (args?.getString("server_grpc_port") ?: "51001"),
+            "LORE__SERVER__QUIC__PORT" to (args?.getString("server_grpc_port") ?: "51001"),
+            "LORE__SERVER__GRPC__HOST" to "0.0.0.0",
+            "LORE__SERVER__QUIC__HOST" to "0.0.0.0",
+            "LORE__SERVER__HTTP__PORT" to (args?.getString("server_http_port") ?: "51002"),
+            "LORE__SERVER__HTTP__HOST" to "0.0.0.0",
+            "LORE__SERVER__QUIC__ENABLED" to "false"
+        ))
+        val proc = pb.start()
+        check(proc.isAlive, "Android loreserver process started")
+        val waitMs = (args?.getString("server_wait_seconds") ?: "180").toLong() * 1000L
+        val end = System.currentTimeMillis() + waitMs
+        var healthy = false
+        while (System.currentTimeMillis() < end && proc.isAlive) {
+            if (log.exists() && log.readText().contains("Server version:")) { healthy = true }
+            if (healthy && System.currentTimeMillis() + 1000 > end) break
+            Thread.sleep(250)
+        }
+        check(healthy, "Android loreserver started and wrote server log")
+        try { proc.destroy() } catch (_: Throwable) {}
+    }
+
     override fun onStart() {
         super.onStart(); runTests()
     }
@@ -231,6 +270,8 @@ class LoInstrumentation : Instrumentation() {
                 mobileTests(lines, check)
             } else if (phase == "interop") {
                 interopTests(lines, check)
+            } else if (phase == "serve") {
+                serveTests(lines, check)
             } else {
             check(LoAndroid.abiVersion() == 1, "JNI ABI version query = 1")
             check(LoAndroid.contractVersion() == "1.0.0", "JNI contract version query = 1.0.0")

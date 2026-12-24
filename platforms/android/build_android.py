@@ -67,6 +67,7 @@ def main():
     BUILD.mkdir(parents=True, exist_ok=True)
     lib = build_rust(); jni = build_jni(lib)
     common_libs = {'arm64-v8a/liblo_ffi.so':lib,'arm64-v8a/liblo_jni.so':jni}
+    test_extra_libs = {}
     if mobile:
         lore_bin = Path(os.environ.get('LO_LORE_BIN', '/tmp/lore-upstream-android/target/aarch64-linux-android/release/lore'))
         lo_bin = Path(os.environ.get('LO_ANDROID_LO_BIN', str(ROOT/'target/aarch64-linux-android/release/lo')))
@@ -74,6 +75,9 @@ def main():
         assert lo_bin.exists(), f'missing Android lo binary: {lo_bin} (build lo-cli --target aarch64-linux-android first)'
         common_libs['arm64-v8a/liblore_cli.so'] = str(lore_bin)
         common_libs['arm64-v8a/liblo_cli.so'] = str(lo_bin)
+        loreserver_bin = Path(os.environ.get('LO_ANDROID_LORESERVER_BIN', '/tmp/lore-upstream-android/target/aarch64-linux-android/release/loreserver'))
+        assert loreserver_bin.exists(), f'missing Android loreserver binary: {loreserver_bin}'
+        test_extra_libs['arm64-v8a/libloreserver_cli.so'] = str(loreserver_bin)
     # wrapper jar
     wrapper_srcs = list((ROOT/'bindings/kotlin/src/main/kotlin').rglob('*.kt'))
     wrapper_jar = BUILD/'lo-android-classes.jar'; kotlinc(wrapper_srcs, wrapper_jar)
@@ -101,7 +105,7 @@ def main():
     test_jar = BUILD/'test-classes.jar'; kotlinc(wrapper_srcs + test_srcs, test_jar)
     test_dex = d8([test_jar, KOTLIN_STDLIB], BUILD/'dex-test')
     link_manifest(ROOT/'platforms/android/testapp/AndroidManifest.xml', ROOT/'platforms/android/testapp/res', BUILD/'base-test.apk')
-    test_apk = package_apk(BUILD/'base-test.apk', test_dex, common_libs, BUILD/'lo-android-test.apk')
+    test_apk = package_apk(BUILD/'base-test.apk', test_dex, {**common_libs, **test_extra_libs}, BUILD/'lo-android-test.apk')
     if write_phase3_evidence:
         shutil.copy2(target_apk, ev/target_apk.name); shutil.copy2(test_apk, ev/test_apk.name)
     trace = {
@@ -117,6 +121,8 @@ def main():
         ev5 = ROOT/'docs/phase-5/evidence/P5-01-MOBILE-ANDROID'; ev5.mkdir(parents=True, exist_ok=True)
         trace_path = ev5/'android-mobile-traceability.json'
         trace['mobile_cli'] = {'lore_bin_source': str(Path(os.environ.get('LO_LORE_BIN', '/tmp/lore-upstream-android/target/aarch64-linux-android/release/lore'))), 'lore_sha256': sha(lore_bin), 'lo_sha256': sha(lo_bin), 'embedded_as': ['arm64-v8a/liblore_cli.so','arm64-v8a/liblo_cli.so']}
+        trace['mobile_cli']['loreserver_sha256'] = sha(loreserver_bin)
+        trace['mobile_cli']['test_apk_embedded_as'] = ['arm64-v8a/libloreserver_cli.so']
     trace_path.write_text(json.dumps(trace,indent=2)+'\n')
     print(json.dumps({'aar':str(aar),'target_apk':str(target_apk),'test_apk':str(test_apk)}))
 if __name__=='__main__': main()

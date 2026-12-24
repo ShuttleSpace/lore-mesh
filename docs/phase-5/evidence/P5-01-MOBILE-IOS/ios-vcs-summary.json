@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "scope": "iOS Swift VCS/sync client using bundled-host CLI under booted simulator",
+  "passed": true,
+  "transport": "grpc",
+  "simulator": "booted arm64 iOS simulator",
+  "checks": [
+    "init",
+    "stage",
+    "commit",
+    "push",
+    "clone",
+    "commit cloned",
+    "push cloned",
+    "sync",
+    "log"
+  ],
+  "evidence": [
+    "IOS_VCS_SMOKE PASS transport=grpc via Swift LoVcs(posix_spawn) on booted arm64 iOS simulator"
+  ]
+}

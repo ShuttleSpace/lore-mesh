@@ -12,8 +12,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SDK = Path(os.environ.get("OHOS_SDK", "/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony"))
 TARGET = "aarch64-unknown-linux-ohos"
 PROJECT = ROOT / "platforms" / "ohos"
-OUT = PROJECT / "entry" / "libs" / "arm64-v8a" / "liblo_ohos.so"
+LIBDIR = PROJECT / "entry" / "libs" / "arm64-v8a"
+OUT = LIBDIR / "liblo_ohos.so"
 HAP = PROJECT / "entry" / "build" / "default" / "outputs" / "default" / "entry-default-unsigned.hap"
+LO_SOURCE = Path(os.environ.get("LO_OHOS_LORE_SOURCE", "/tmp/lore-upstream-ohos"))
+PATCH = PROJECT / "patches" / "lore-ohos.patch"
 
 
 def find_toolchain_with_target() -> Path | None:
@@ -22,6 +25,61 @@ def find_toolchain_with_target() -> Path | None:
         if list((tc / "lib" / "rustlib" / TARGET / "lib").glob("libstd-*.rlib")):
             return tc
     return None
+
+
+def ohos_env(tc: Path, native: Path, extra_rustflags: str = "") -> dict:
+    linker = native / "llvm" / "bin" / "aarch64-unknown-linux-ohos-clang"
+    sysroot = native / "sysroot"
+    env = dict(os.environ)
+    env["PATH"] = f"{tc / 'bin'}:{native / 'llvm' / 'bin'}:{env.get('PATH', '')}"
+    env["RUSTC"] = str(tc / "bin" / "rustc")
+    env["CC_aarch64_unknown_linux_ohos"] = str(linker)
+    env["CXX_aarch64_unknown_linux_ohos"] = str(native / "llvm" / "bin" / "aarch64-unknown-linux-ohos-clang++")
+    env["CFLAGS_aarch64_unknown_linux_ohos"] = f"--sysroot={sysroot} -I{sysroot / 'usr/include/aarch64-linux-ohos'}"
+    env["CXXFLAGS_aarch64_unknown_linux_ohos"] = env["CFLAGS_aarch64_unknown_linux_ohos"]
+    env["AR_aarch64_unknown_linux_ohos"] = str(native / "llvm" / "bin" / "llvm-ar")
+    env["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER"] = str(linker)
+    flags = f"-L native={sysroot / 'usr/lib/aarch64-linux-ohos'} -C link-arg=--sysroot={sysroot}"
+    if extra_rustflags:
+        flags += " " + extra_rustflags
+    env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + " " + flags).strip()
+    return env
+
+
+def ensure_lore_patch() -> None:
+    """Apply nanolize's tracked OHOS compatibility patch to the upstream Lore checkout once."""
+    if not PATCH.exists():
+        return
+    already = subprocess.run(
+        ["git", "-C", str(LO_SOURCE), "apply", "--reverse", "--check", str(PATCH)],
+        capture_output=True, text=True,
+    )
+    if already.returncode == 0:
+        return
+    subprocess.run(["git", "-C", str(LO_SOURCE), "apply", "--check", str(PATCH)], check=True)
+    subprocess.run(["git", "-C", str(LO_SOURCE), "apply", str(PATCH)], check=True)
+
+
+def build_vcs_binaries(tc: Path, native: Path) -> None:
+    """Cross-compile the real Lo + Lore CLIs and bundle them for the OHOS VCS client."""
+    if not LO_SOURCE.exists():
+        raise SystemExit(f"missing Lore source for OHOS VCS build: {LO_SOURCE}")
+    ensure_lore_patch()
+    env = ohos_env(tc, native)
+    subprocess.run(
+        ["cargo", "build", "-p", "lo-cli", "--bin", "lo", "--target", TARGET, "--release"],
+        cwd=ROOT, env=env, check=True,
+    )
+    subprocess.run(
+        ["cargo", "build", "-p", "lore-client", "--bin", "lore", "--target", TARGET, "--release",
+         "--manifest-path", str(LO_SOURCE / "Cargo.toml")],
+        cwd=ROOT, env=env, check=True,
+    )
+    shutil.copy2(ROOT / "target" / TARGET / "release" / "lo", LIBDIR / "liblo_cli.so")
+    shutil.copy2(ROOT / "target" / TARGET / "release" / "lore", LIBDIR / "liblore_cli.so")
+    for name in ("liblo_cli.so", "liblore_cli.so"):
+        (LIBDIR / name).chmod(0o755)
+        print(f"staged {LIBDIR / name} ({(LIBDIR / name).stat().st_size} bytes)")
 
 
 def build_hap() -> None:
@@ -50,6 +108,7 @@ def build_hap() -> None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lib-only", action="store_true", help="skip ArkTS HAP packaging")
+    ap.add_argument("--vcs", action="store_true", help="build and bundle real Lo/Lore CLIs for VCS/sync")
     args = ap.parse_args()
     native = SDK / "native"
     linker = native / "llvm" / "bin" / "aarch64-unknown-linux-ohos-clang"
@@ -60,19 +119,17 @@ def main() -> int:
     if tc is None:
         print(f"missing Rust target {TARGET}; install with rustup target add {TARGET}", file=sys.stderr)
         return 2
-    env = dict(os.environ)
-    env["PATH"] = f"{tc / 'bin'}:{env.get('PATH', '')}"
-    env["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER"] = str(linker)
-    flags = f"-L native={native / 'sysroot' / 'usr' / 'lib' / 'aarch64-linux-ohos'} -C link-arg=-lace_napi.z"
-    env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + " " + flags).strip()
+    env = ohos_env(tc, native, "-C link-arg=-lace_napi.z")
     subprocess.run(
         ["cargo", "build", "-p", "lo-napi-ohos", "--target", TARGET, "--release"],
         cwd=ROOT, env=env, check=True,
     )
     built = ROOT / "target" / TARGET / "release" / "liblo_napi_ohos.so"
-    OUT.parent.mkdir(parents=True, exist_ok=True)
+    LIBDIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built, OUT)
     print(f"staged {OUT} ({OUT.stat().st_size} bytes)")
+    if args.vcs:
+        build_vcs_binaries(tc, native)
     if not args.lib_only:
         build_hap()
         print(f"packaged {HAP} ({HAP.stat().st_size} bytes)")

@@ -1,0 +1,152 @@
+diff --git a/lore-fuse/src/transport/device.rs b/lore-fuse/src/transport/device.rs
+index 444d63d4..2b231e0c 100644
+--- a/lore-fuse/src/transport/device.rs
++++ b/lore-fuse/src/transport/device.rs
+@@ -179,7 +179,7 @@ fn clone_device(master: BorrowedFd<'_>) -> Result<OwnedFd, FuseError> {
+     let ret = unsafe {
+         libc::ioctl(
+             clone.as_raw_fd(),
+-            FUSE_DEV_IOC_CLONE,
++            FUSE_DEV_IOC_CLONE as _,
+             &master_raw as *const u32,
+         )
+     };
+diff --git a/lore-io/src/clone/faithful.rs b/lore-io/src/clone/faithful.rs
+index e90585f5..e62556c8 100644
+--- a/lore-io/src/clone/faithful.rs
++++ b/lore-io/src/clone/faithful.rs
+@@ -302,7 +302,7 @@ struct Status {
+ 
+ impl Status {
+     /// The status of `entry`.
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     fn of(entry: Entry<'_>) -> io::Result<Self> {
+         // SAFETY: zeroed is a valid `statx`, which the call fills.
+         let mut stat: libc::statx = unsafe { std::mem::zeroed() };
+@@ -333,6 +333,30 @@ impl Status {
+         })
+     }
+ 
++    /// OHOS libc lacks statx; fall back to fstatat.
++    #[cfg(target_env = "ohos")]
++    fn of(entry: Entry<'_>) -> io::Result<Self> {
++        // SAFETY: zeroed is a valid `stat`, which the call fills.
++        let mut stat: libc::stat = unsafe { std::mem::zeroed() };
++        match entry {
++            Entry::Fd(fd) => check(unsafe { libc::fstat(fd, &mut stat) })?,
++            Entry::Named(fd, name) => check(unsafe {
++                libc::fstatat(fd, name.as_ptr(), &mut stat, libc::AT_SYMLINK_NOFOLLOW)
++            })?,
++        }
++        Ok(Self {
++            uid: stat.st_uid,
++            gid: stat.st_gid,
++            mode: stat.st_mode as u32,
++            is_directory: stat.st_mode as u32 & libc::S_IFMT == libc::S_IFDIR,
++            links: stat.st_nlink as u64,
++            len: stat.st_size as u64,
++            atime: (stat.st_atime as i64, stat.st_atime_nsec as i64),
++            mtime: (stat.st_mtime as i64, stat.st_mtime_nsec as i64),
++            flags: 0,
++        })
++    }
++
+     /// The status of `entry`.
+     #[cfg(target_os = "macos")]
+     fn of(entry: Entry<'_>) -> io::Result<Self> {
+@@ -392,8 +416,10 @@ impl Status {
+ /// out.
+ #[lore_macro::test_pub]
+ fn refuses_flags(flags: u64) -> bool {
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+     let refused = libc::STATX_ATTR_IMMUTABLE | libc::STATX_ATTR_APPEND;
++    #[cfg(target_env = "ohos")]
++    let refused: u64 = 0;
+     #[cfg(target_os = "macos")]
+     let refused = libc::UF_IMMUTABLE | libc::UF_APPEND | libc::SF_IMMUTABLE | libc::SF_APPEND;
+     #[allow(clippy::cast_sign_loss)]
+diff --git a/lore-io/src/clone/volume.rs b/lore-io/src/clone/volume.rs
+index 9cef86e1..8de9df93 100644
+--- a/lore-io/src/clone/volume.rs
++++ b/lore-io/src/clone/volume.rs
+@@ -208,7 +208,7 @@ fn magic_is_local(magic: u64) -> bool {
+ 
+ /// The ID of the mount that holds `path`, as `statx` names it, or `None` where the kernel names
+ /// none.
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+ fn mount_id(path: &Path) -> Option<u64> {
+     let path =
+         std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str())).ok()?;
+@@ -227,10 +227,10 @@ fn mount_id(path: &Path) -> Option<u64> {
+     (done == 0 && stat.stx_mask & libc::STATX_MNT_ID != 0).then_some(stat.stx_mnt_id)
+ }
+ 
+-/// Other Unix systems name no mount.
+-#[cfg(all(
+-    target_family = "unix",
+-    not(any(target_os = "macos", target_os = "linux"))
++/// Other Unix systems / OHOS name no mount.
++#[cfg(any(
++    all(target_family = "unix", not(any(target_os = "macos", target_os = "linux"))),
++    target_env = "ohos"
+ ))]
+ fn mount_id(_path: &Path) -> Option<u64> {
+     None
+diff --git a/lore-transport/src/uds/mod.rs b/lore-transport/src/uds/mod.rs
+index 5a63c6cb..d44dbc47 100644
+--- a/lore-transport/src/uds/mod.rs
++++ b/lore-transport/src/uds/mod.rs
+@@ -177,7 +177,49 @@ pub async fn connect_channel(
+                 .connect_with_connector(SocketConnector::new(path))
+                 .await
+         }
+-        None => endpoint.connect().await,
++        None => {
++            #[cfg(target_env = "ohos")]
++            {
++                endpoint.connect_with_connector(OhosTcpConnector).await
++            }
++            #[cfg(not(target_env = "ohos"))]
++            {
++                endpoint.connect().await
++            }
++        }
++    }
++}
++
++/// HarmonyOS SELinux refuses `getsockopt(SO_ERROR)`, which tokio's nonblocking connect uses to
++/// confirm the connection; establish the socket with a blocking std connect and hand it to tokio.
++#[cfg(target_env = "ohos")]
++#[derive(Clone, Copy)]
++struct OhosTcpConnector;
++
++#[cfg(target_env = "ohos")]
++impl tower::Service<http::Uri> for OhosTcpConnector {
++    type Response = TokioIo<tokio::net::TcpStream>;
++    type Error = std::io::Error;
++    type Future =
++        Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send + 'static>>;
++
++    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
++        Poll::Ready(Ok(()))
++    }
++
++    fn call(&mut self, uri: http::Uri) -> Self::Future {
++        Box::pin(async move {
++            let host = uri.host().map(str::to_string).ok_or_else(|| {
++                std::io::Error::new(std::io::ErrorKind::InvalidInput, "missing host")
++            })?;
++            let port = uri
++                .port_u16()
++                .unwrap_or(if uri.scheme_str() == Some("https") { 443 } else { 80 });
++            let stream = std::net::TcpStream::connect((host.as_str(), port))?;
++            stream.set_nodelay(true)?;
++            stream.set_nonblocking(true)?;
++            Ok(TokioIo::new(tokio::net::TcpStream::from_std(stream)?))
++        })
+     }
+ }
+ 

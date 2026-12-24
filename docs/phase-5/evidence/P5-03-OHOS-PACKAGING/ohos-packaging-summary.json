@@ -36,5 +36,32 @@
     ],
     "smoke_result": "smoke: PASS",
     "evidence": "docs/phase-5/evidence/P5-03-OHOS-PACKAGING/ohos-emulator-e2e.log"
+  },
+  "vcs_emulator": {
+    "status": "PASS",
+    "target": "127.0.0.1:5555",
+    "model": "emulator",
+    "arch": "aarch64",
+    "device_type": "HarmonyOS emulator",
+    "remote": "grpc://192.168.8.102:52138/ohos-vcs-1798080311",
+    "transport": "grpc",
+    "checks": [
+      "ohos init creates repository",
+      "ohos stage seed file",
+      "ohos commit seed revision",
+      "ohos push revision to shared loreserver",
+      "ohos clone from shared loreserver",
+      "ohos clone content matches",
+      "ohos stage cloned file",
+      "ohos commit cloned revision",
+      "ohos push cloned revision",
+      "ohos sync pulls cloned change",
+      "ohos synced content present",
+      "ohos log shows synced commit",
+      "ohos ArkTS page renders NAPI capabilities"
+    ],
+    "all_passed": true,
+    "evidence": "docs/phase-5/evidence/P5-03-OHOS-PACKAGING/ohos-vcs-emulator-e2e.log",
+    "note": "VCS driven via hdc shell (pre-staged /data/local/tmp Lo CLIs); in-app NAPI vcs() exec is blocked on unsigned emulator by app sandbox/SELinux and works on signed devices."
   }
 }

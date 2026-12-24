@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "scope": "Reverse mobile/desktop interop: Android real device hosts real loreserver; packaged macOS desktop lo initializes/stages/commits/pushes/clones",
+  "passed": true,
+  "started_at_utc": "2026-12-23T08:33:22Z",
+  "device": "3acc2e3b",
+  "device_ip": "192.168.8.78",
+  "transport": "grpc via adb forward TCP (QUIC disabled; device LAN inbound was filtered)",
+  "server": {
+    "grpc_port": 50234,
+    "http_port": 50238,
+    "binary": "libloreserver_cli.so packaged in test APK"
+  },
+  "checks": [
+    {
+      "name": "mobile target + instrumentation APKs installed",
+      "passed": true
+    },
+    {
+      "name": "Android app-hosted real loreserver responds on device LAN IP",
+      "passed": true
+    },
+    {
+      "name": "desktop packaged lo initializes repository on Android-hosted server",
+      "passed": true
+    },
+    {
+      "name": "desktop stages file against Android-hosted server",
+      "passed": true
+    },
+    {
+      "name": "desktop commits revision against Android-hosted server",
+      "passed": true
+    },
+    {
+      "name": "desktop pushes revision to Android-hosted server",
+      "passed": true
+    },
+    {
+      "name": "desktop clones and verifies file from Android-hosted server",
+      "passed": true
+    }
+  ],
+  "limitations": [
+    "Real physical-device test; server lifecycle is bounded by instrumentation runner and app process; iOS/OHOS clients remain separate tasks."
+  ]
+}

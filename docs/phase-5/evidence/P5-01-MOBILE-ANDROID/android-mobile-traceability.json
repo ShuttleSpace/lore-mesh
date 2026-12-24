@@ -1,14 +1,14 @@
 {
   "schema_version": "1.0",
   "artifact": "lo-android-sdk-0.1.0.aar",
-  "aar_sha256": "31e6f9107470752d43593dad8f336f09fbda69d400c624c9386ae2f38633bbf6",
+  "aar_sha256": "8a0f2d9ab76d14f3d93e04dcb3650f00ecfdb1d949e94f39c820e4c879f640b1",
   "target_apk": "lo-android-target.apk",
-  "target_apk_sha256": "14e365a829d4e0bcc43ea34c630b7d29e6cf7973a932d6574a5705acd28bddf9",
+  "target_apk_sha256": "2c68d6af378d1adf24c7a1eef7a51e197585813c5d3bf8fd72fc2bcd167dfeab",
   "test_apk": "lo-android-test.apk",
-  "test_apk_sha256": "0a174c29d0c3e74ca2210b67da540628a58d0163a2b706c03543fce5d5cbb6c6",
+  "test_apk_sha256": "7746080c5d0274c41640f713c3827a1b1dc84f769fbf232de5e24ef5aefaede1",
   "source": {
     "rust_lib": "target/aarch64-linux-android/release/liblo_ffi.so",
-    "rust_sha256": "42c72acecc79a4996ad6aa453d94013990c9333c00efab7ccdd00a4035de4276",
+    "rust_sha256": "6ac84d99af5238303805850cc7a3aa060adbe8ba4793be4298c0aecebe9e1a4d",
     "wrapper_sources": [
       "bindings/kotlin/src/main/kotlin/com/loremesh/loandroid/LoAndroid.kt"
     ],
@@ -27,10 +27,14 @@
   "mobile_cli": {
     "lore_bin_source": "/tmp/lore-upstream-android/target/aarch64-linux-android/release/lore",
     "lore_sha256": "1b9301353bea4c9882c082cc4f3a7469bbf2c6695eb85ccdeeda03b441a90e1b",
-    "lo_sha256": "f2a9bb1add1a2285fb6ad0b5ef53af1d5a1e2d269937a3972dcf8181fdc632bb",
+    "lo_sha256": "685104643b1045f03bb9541d57d0a63884c6a5b2117a0bfd4c52735d29a9c13e",
     "embedded_as": [
       "arm64-v8a/liblore_cli.so",
       "arm64-v8a/liblo_cli.so"
+    ],
+    "loreserver_sha256": "734ce92376bc40a5b31de4247185ef16cb0efd5674dc55e936866bc60bdf4cb7",
+    "test_apk_embedded_as": [
+      "arm64-v8a/libloreserver_cli.so"
     ]
   }
 }
