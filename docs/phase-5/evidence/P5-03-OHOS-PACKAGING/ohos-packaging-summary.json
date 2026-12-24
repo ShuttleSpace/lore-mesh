@@ -43,7 +43,7 @@
     "model": "emulator",
     "arch": "aarch64",
     "device_type": "HarmonyOS emulator",
-    "remote": "grpc://192.168.8.102:52138/ohos-vcs-1798080311",
+    "remote": "grpc://192.168.8.102:54536/ohos-vcs-1798085249",
     "transport": "grpc",
     "checks": [
       "ohos init creates repository",
@@ -62,6 +62,81 @@
     ],
     "all_passed": true,
     "evidence": "docs/phase-5/evidence/P5-03-OHOS-PACKAGING/ohos-vcs-emulator-e2e.log",
-    "note": "VCS driven via hdc shell (pre-staged /data/local/tmp Lo CLIs); in-app NAPI vcs() exec is blocked on unsigned emulator by app sandbox/SELinux and works on signed devices."
+    "note": "VCS driven via hdc shell (pre-staged /data/local/tmp Lo CLIs); in-app NAPI vcs() exec is blocked on unsigned emulator by app sandbox/SELinux and works on signed devices.",
+    "desktop_interop": {
+      "status": "PASS",
+      "remote": "grpc://192.168.8.102:54536/ohos-desktop-interop-1798085255",
+      "desktop": "packaged macOS darwin-arm64 lo",
+      "checks": [
+        {
+          "name": "desktop packaged lo init creates interop repository",
+          "passed": true
+        },
+        {
+          "name": "desktop stages interop seed",
+          "passed": true
+        },
+        {
+          "name": "desktop commits interop seed",
+          "passed": true
+        },
+        {
+          "name": "desktop pushes interop seed",
+          "passed": true
+        },
+        {
+          "name": "ohos interop clone receives desktop seed",
+          "passed": true
+        },
+        {
+          "name": "ohos interop clone content matches desktop",
+          "passed": true
+        },
+        {
+          "name": "ohos interop stage new file",
+          "passed": true
+        },
+        {
+          "name": "ohos interop commit new file",
+          "passed": true
+        },
+        {
+          "name": "ohos interop push new file",
+          "passed": true
+        },
+        {
+          "name": "ohos interop stage update",
+          "passed": true
+        },
+        {
+          "name": "ohos interop commit update",
+          "passed": true
+        },
+        {
+          "name": "ohos interop push update",
+          "passed": true
+        },
+        {
+          "name": "ohos interop sync succeeds",
+          "passed": true
+        },
+        {
+          "name": "ohos interop log records commit",
+          "passed": true
+        },
+        {
+          "name": "desktop sync receives ohos file",
+          "passed": true
+        },
+        {
+          "name": "desktop sync receives ohos update",
+          "passed": true
+        },
+        {
+          "name": "desktop log shows ohos interop commit",
+          "passed": true
+        }
+      ]
+    }
   }
 }

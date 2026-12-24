@@ -6,32 +6,77 @@ These are common Lo commands used in various situations:
 
   start a working area
     init           Create a lo
-real loreserver started: grpc=192.168.8.102:52138 http=127.0.0.1:52139
+real loreserver started: grpc=192.168.8.102:54536 http=127.0.0.1:54537
 [Info]App install path:/Users/humphrey/Project/Combine/lore-mesh/platforms/ohos/entry/build/default/outputs/default/entry-default-unsigned.hap msg:install bundle successfully. 
 AppMod finish
 start ability successfully.
-PASS ohos init creates repository {"schema_version":"1.0","ok":true,"command":"init","data":{"stdout":"Created repository ohos-vcs-1798080311 in /data/local/tmp/ohos-vcs-run/repo with ID 01a2a5f045687568923bf43a62b27386\n","stderr":"","exit_code":0},"error":null}
+PASS ohos init creates repository {"schema_version":"1.0","ok":true,"command":"init","data":{"stdout":"Created repository ohos-vcs-1798085249 in /data/local/tmp/ohos-vcs-run/repo with ID 01a2a63b9db970aa936679923114a47b\n","stderr":"","exit_code":0},"error":null}
 
-PASS ohos stage seed file {"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 730f6bc4a80cbee7291ec9088fee0699a96174c92a0d98408bc8c16d73418984\n","stderr":"","exit_code":0},"error":null}
+PASS ohos stage seed file {"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 514e5819f4317493bee631221f9bda084043d943be6e981721b8d47e1c7b01b5\n","stderr":"","exit_code":0},"error":null}
 
-PASS ohos commit seed revision nSignature : 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 24 Dec 2026 02:45:16 +0000\n    ohos seed\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+PASS ohos commit seed revision nSignature : e14fcf3e34b953f8f560758958479770008f0b82d22caf8a4839c12d9878032f\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 24 Dec 2026 04:07:34 +0000\n    ohos seed\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
 
-PASS ohos push revision to shared loreserver "stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053 to branch main\nPushed revision 1 -> 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053 to branch main\n","stderr":"","exit_code":0},"error":null}
+PASS ohos push revision to shared loreserver "stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing e14fcf3e34b953f8f560758958479770008f0b82d22caf8a4839c12d9878032f to branch main\nPushed revision 1 -> e14fcf3e34b953f8f560758958479770008f0b82d22caf8a4839c12d9878032f to branch main\n","stderr":"","exit_code":0},"error":null}
 
-PASS ohos clone from shared loreserver o /data/local/tmp/ohos-vcs-run/clone\nPull state 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053\nCloned 1/1 files (17 bytes/17 bytes)\nBranch main revision 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053\nCloned in 0.04s\n","stderr":"","exit_code":0},"error":null}
+PASS ohos clone from shared loreserver o /data/local/tmp/ohos-vcs-run/clone\nPull state e14fcf3e34b953f8f560758958479770008f0b82d22caf8a4839c12d9878032f\nCloned 1/1 files (17 bytes/17 bytes)\nBranch main revision e14fcf3e34b953f8f560758958479770008f0b82d22caf8a4839c12d9878032f\nCloned in 0.04s\n","stderr":"","exit_code":0},"error":null}
 
 PASS ohos clone content matches ohos-client-seed
 
-PASS ohos stage cloned file {"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 143ed47448d2cbdd01a2ceac3d5d12e82f9ae4e160d66c086aa5348651125d94\n","stderr":"","exit_code":0},"error":null}
+PASS ohos stage cloned file {"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 644910c31adf611a1033bad09d8b043221fba4b1466cc59548655ce2c3cc38c3\n","stderr":"","exit_code":0},"error":null}
 
-PASS ohos commit cloned revision   : 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 24 Dec 2026 02:45:17 +0000\n    ohos cloned change\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+PASS ohos commit cloned revision   : e14fcf3e34b953f8f560758958479770008f0b82d22caf8a4839c12d9878032f\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 24 Dec 2026 04:07:35 +0000\n    ohos cloned change\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
 
-PASS ohos push cloned revision 62b27386\nPushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing e1a5073c61f90b8b1337de4a0993f189c88482b76699f9c0498559c9c4452557 to branch main\nPushed revision 2 -> e1a5073c61f90b8b1337de4a0993f189c88482b76699f9c0498559c9c4452557 to branch main\n","stderr":"","exit_code":0},"error":null}
+PASS ohos push cloned revision 3114a47b\nPushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing b0d87ec3a651f4dd19a2e745511a6e63db7de4658b1e97f4317d0c9cc95fe480 to branch main\nPushed revision 2 -> b0d87ec3a651f4dd19a2e745511a6e63db7de4658b1e97f4317d0c9cc95fe480 to branch main\n","stderr":"","exit_code":0},"error":null}
 
-PASS ohos sync pulls cloned change h main revision 1 -> 6b41a7028963609df046ee125b7c3d0cea318daa2d69fbb802cbd97698a32053\nSynchronizing to revision 2 -> e1a5073c61f90b8b1337de4a0993f189c88482b76699f9c0498559c9c4452557\nCalculating deltas 1 -> 2\nVerifying 1 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
+PASS ohos sync pulls cloned change h main revision 1 -> e14fcf3e34b953f8f560758958479770008f0b82d22caf8a4839c12d9878032f\nSynchronizing to revision 2 -> b0d87ec3a651f4dd19a2e745511a6e63db7de4658b1e97f4317d0c9cc95fe480\nCalculating deltas 1 -> 2\nVerifying 1 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
 
 PASS ohos synced content present from-cloned-ohos
 
 PASS ohos log shows synced commit {"schema_version":"1.0","ok":true,"command":"log","data":{"stdout":"2 ohos cloned change\n1 ohos seed\n","stderr":"","exit_code":0},"error":null}
+
+$ desktop lo init grpc://192.168.8.102:54536/ohos-desktop-interop-1798085255 /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/ohos-vcs-server-83anezqm/desktop-repo -> rc=0
+{"schema_version":"1.0","ok":true,"command":"init","data":{"stdout":"Created repository ohos-desktop-interop-1798085255 in /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/ohos-vcs-server-83anezqm/desktop-repo with ID 01a2a63ba19d75e9b0b2d5bf6548f05a\n","stderr":"","exit_code":0},"error":null}
+PASS desktop packaged lo init creates interop repository chema_version":"1.0","ok":true,"command":"init","data":{"stdout":"Created repository ohos-desktop-interop-1798085255 in /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/ohos-vcs-server-83anezqm/desktop-repo with ID 01a2a63ba19d75e9b0b2d5bf6548f05a\n","stderr":"","exit_code":0},"error":null}
+
+$ desktop lo stage desktop.txt -> rc=0
+{"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 1308de0df6a41e67b3dcca970ed354405067f742cc504069ed4cb1ad5ca598d4\n","stderr":"","exit_code":0},"error":null}
+PASS desktop stages interop seed {"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 1308de0df6a41e67b3dcca970ed354405067f742cc504069ed4cb1ad5ca598d4\n","stderr":"","exit_code":0},"error":null}
+
+$ desktop lo commit desktop interop seed -> rc=0
+{"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 21 bytes/21 bytes (1 modified, 0 deleted)\nRepository: 01a2a63ba19d75e9b0b2d5bf6548f05a\nRevision  : 1\nSignature : 1b3525217cca9e8386cb16d6d122e98790224e32e8de99c206bf1a4d4f46e8e4\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 24 Dec 2026 04:07:35 +0000\n    desktop interop seed\nCreator   : desktop-interop@localhost\nCommitter : desktop-interop@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+PASS desktop commits interop seed d122e98790224e32e8de99c206bf1a4d4f46e8e4\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 24 Dec 2026 04:07:35 +0000\n    desktop interop seed\nCreator   : desktop-interop@localhost\nCommitter : desktop-interop@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+$ desktop lo push -> rc=0
+{"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 1b3525217cca9e8386cb16d6d122e98790224e32e8de99c206bf1a4d4f46e8e4 to branch main\nPushed revision 1 -> 1b3525217cca9e8386cb16d6d122e98790224e32e8de99c206bf1a4d4f46e8e4 to branch main\n","stderr":"","exit_code":0},"error":null}
+PASS desktop pushes interop seed "stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 1b3525217cca9e8386cb16d6d122e98790224e32e8de99c206bf1a4d4f46e8e4 to branch main\nPushed revision 1 -> 1b3525217cca9e8386cb16d6d122e98790224e32e8de99c206bf1a4d4f46e8e4 to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos interop clone receives desktop seed /local/tmp/ohos-vcs-run/interop-repo\nPull state 1b3525217cca9e8386cb16d6d122e98790224e32e8de99c206bf1a4d4f46e8e4\nCloned 1/1 files (21 bytes/21 bytes)\nBranch main revision 1b3525217cca9e8386cb16d6d122e98790224e32e8de99c206bf1a4d4f46e8e4\nCloned in 0.03s\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos interop clone content matches desktop from-desktop-interop
+
+PASS ohos interop stage new file {"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state e9929f10b53556cee70f527677d1582332ca6315b69f21ebecef68d1b564aa01\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos interop commit new file  : 1b3525217cca9e8386cb16d6d122e98790224e32e8de99c206bf1a4d4f46e8e4\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 24 Dec 2026 04:07:36 +0000\n    ohos interop commit\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos interop push new file 6548f05a\nPushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing ff55f163697c68d88ae25df469201fdf23399fbdb5305bc9b6668c60d8bfab2b to branch main\nPushed revision 2 -> ff55f163697c68d88ae25df469201fdf23399fbdb5305bc9b6668c60d8bfab2b to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos interop stage update {"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (1 modified, 0 added, 0 deleted, 0 moved)\nStaged repository state f9ef10809724e456a2dc1b421ef5d5f73eac6e0f456599a957ff10e1b6f42d7a\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos interop commit update  : ff55f163697c68d88ae25df469201fdf23399fbdb5305bc9b6668c60d8bfab2b\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 24 Dec 2026 04:07:36 +0000\n    ohos interop update\nCreator   : lo@localhost\nCommitter : lo@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos interop push update shing all revisions\nRepository 01a2a63ba19d75e9b0b2d5bf6548f05a\nPushing 502d2f129adbfd4c244f80a9515fc567a18b44b63c3b79ddcee383b05a3cff33 to branch main\nPushed revision 3 -> 502d2f129adbfd4c244f80a9515fc567a18b44b63c3b79ddcee383b05a3cff33 to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos interop sync succeeds {"schema_version":"1.0","ok":true,"command":"sync","data":{"stdout":"Already on branch main latest revision 3 -> 502d2f129adbfd4c244f80a9515fc567a18b44b63c3b79ddcee383b05a3cff33\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS ohos interop log records commit {"schema_version":"1.0","ok":true,"command":"log","data":{"stdout":"3 ohos interop update\n2 ohos interop commit\n1 desktop interop seed\n","stderr":"","exit_code":0},"error":null}
+
+$ desktop lo sync -> rc=0
+{"schema_version":"1.0","ok":true,"command":"sync","data":{"stdout":"Sync from remote grpc://192.168.8.102:54536\nOn branch main revision 1 -> 1b3525217cca9e8386cb16d6d122e98790224e32e8de99c206bf1a4d4f46e8e4\nSynchronizing to revision 3 -> 502d2f129adbfd4c244f80a9515fc567a18b44b63c3b79ddcee383b05a3cff33\nCalculating deltas 1 -> 3\nVerifying 2 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
+PASS desktop sync receives ohos file h main revision 1 -> 1b3525217cca9e8386cb16d6d122e98790224e32e8de99c206bf1a4d4f46e8e4\nSynchronizing to revision 3 -> 502d2f129adbfd4c244f80a9515fc567a18b44b63c3b79ddcee383b05a3cff33\nCalculating deltas 1 -> 3\nVerifying 2 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS desktop sync receives ohos update
+$ desktop lo log -> rc=0
+{"schema_version":"1.0","ok":true,"command":"log","data":{"stdout":"3 ohos interop update\n2 ohos interop commit\n1 desktop interop seed\n","stderr":"","exit_code":0},"error":null}
+PASS desktop log shows ohos interop commit {"schema_version":"1.0","ok":true,"command":"log","data":{"stdout":"3 ohos interop update\n2 ohos interop commit\n1 desktop interop seed\n","stderr":"","exit_code":0},"error":null}
 
 PASS ohos ArkTS page renders NAPI capabilities capabilities: {"platform":"ohos-arm64","release_level":"Experimental","stable_gate":"NOT_RUN","capabilities":{"storage":"stable","file":"stable","uri":"partial","fd":"stable","bookmark":"unknown","opfs":"unavailable","credential":"partial","network":"stable","task":"stable","runtime":"stable","clock":"stable","executor":"stable"}}

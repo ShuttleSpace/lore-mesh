@@ -1,1 +1,38 @@
 IOS_VCS_SMOKE PASS transport=grpc via Swift LoVcs(posix_spawn) on booted arm64 iOS simulator
+$ desktop lo init grpc://127.0.0.1:54127/ios-desktop-interop-1798085221 /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-vcs-4gtomaut/desktop-repo -> rc=0
+{"schema_version":"1.0","ok":true,"command":"init","data":{"stdout":"Created repository ios-desktop-interop-1798085221 in /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-vcs-4gtomaut/desktop-repo with ID 01a2a63b1fb67101bc94852a59b27e05\n","stderr":"","exit_code":0},"error":null}
+
+PASS desktop packaged lo init creates interop repository
+$ desktop lo stage desktop.txt -> rc=0
+{"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 80466ab128cbfa4d0d8767b17a8db45c35514e8cd126e9d6d0950447fc8ec82e\n","stderr":"","exit_code":0},"error":null}
+
+PASS desktop stages interop seed
+$ desktop lo commit desktop interop seed -> rc=0
+{"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 21 bytes/21 bytes (1 modified, 0 deleted)\nRepository: 01a2a63b1fb67101bc94852a59b27e05\nRevision  : 1\nSignature : 384b2c1872cf4337c010ba5dda8cbad755e52b18c978d21254d592ac7e1d993a\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 24 Dec 2026 04:07:02 +0000\n    desktop interop seed\nCreator   : desktop-interop@localhost\nCommitter : desktop-interop@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS desktop commits interop seed
+$ desktop lo push -> rc=0
+{"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 384b2c1872cf4337c010ba5dda8cbad755e52b18c978d21254d592ac7e1d993a to branch main\nPushed revision 1 -> 384b2c1872cf4337c010ba5dda8cbad755e52b18c978d21254d592ac7e1d993a to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS desktop pushes interop seed
+PASS iOS interop clone receives desktop seed
+PASS iOS interop clone content matches desktop
+PASS iOS interop stage new file
+PASS iOS interop commit new file
+PASS iOS interop push new file
+PASS iOS interop stage update
+PASS iOS interop commit update
+PASS iOS interop push update
+PASS iOS interop sync succeeds
+PASS iOS interop log records commit
+IOS_DESKTOP_INTEROP PASS
+PASS iOS simulator clone/commit/push to shared loreserver
+$ desktop lo sync -> rc=0
+{"schema_version":"1.0","ok":true,"command":"sync","data":{"stdout":"Sync from remote grpc://127.0.0.1:54127\nOn branch main revision 1 -> 384b2c1872cf4337c010ba5dda8cbad755e52b18c978d21254d592ac7e1d993a\nSynchronizing to revision 3 -> 7c2617792ec4f531c0480eb4fc89d32aededf2d2310f3bc6fba79069b4a655f1\nCalculating deltas 1 -> 3\nVerifying 2 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS desktop sync receives ios file
+PASS desktop sync receives ios update
+$ desktop lo log -> rc=0
+{"schema_version":"1.0","ok":true,"command":"log","data":{"stdout":"3 ios interop update\n2 ios interop commit\n1 desktop interop seed\n","stderr":"","exit_code":0},"error":null}
+
+PASS desktop log shows ios interop commit
