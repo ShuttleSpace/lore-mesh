@@ -545,6 +545,14 @@ pub trait LorePort: Send + Sync {
         file: &str,
         progress: ProgressCallback<'_>,
     ) -> Result<String, AdapterError>;
+    /// Binary-safe variant of `diff` used by application surfaces that must not lossy-decode.
+    fn diff_bytes(
+        &self,
+        path: &Path,
+        progress: ProgressCallback<'_>,
+    ) -> Result<Vec<u8>, AdapterError> {
+        self.diff(path, progress).map(|out| out.stdout.into_bytes())
+    }
     /// Binary-safe variant used by application surfaces that must not lossy-decode.
     fn show_bytes(
         &self,
@@ -701,12 +709,12 @@ impl CliLoreAdapter {
         &self.binary
     }
 
-    fn run_argv(
+    fn run_argv_raw(
         &self,
         cwd: &Path,
         args: &[String],
         cancel: Option<&CancelToken>,
-    ) -> Result<CommandOutput, AdapterError> {
+    ) -> Result<(Vec<u8>, Vec<u8>, i32, Vec<String>), AdapterError> {
         if let Some(c) = cancel {
             if c.is_cancelled() {
                 return Err(AdapterError::Cancelled {
@@ -783,16 +791,33 @@ impl CliLoreAdapter {
         };
         let stdout = out_reader.join().unwrap_or_default();
         let stderr = err_reader.join().unwrap_or_default();
-        let result = CommandOutput {
+        let exit_code = status.code().unwrap_or(-1);
+        let argv = args.to_vec();
+        if exit_code != 0 {
+            let result = CommandOutput {
+                stdout: String::from_utf8_lossy(&stdout).to_string(),
+                stderr: String::from_utf8_lossy(&stderr).to_string(),
+                exit_code,
+                argv: argv.clone(),
+            };
+            return Err(map_failure(exit_code, &result));
+        }
+        Ok((stdout, stderr, exit_code, argv))
+    }
+
+    fn run_argv(
+        &self,
+        cwd: &Path,
+        args: &[String],
+        cancel: Option<&CancelToken>,
+    ) -> Result<CommandOutput, AdapterError> {
+        let (stdout, stderr, exit_code, argv) = self.run_argv_raw(cwd, args, cancel)?;
+        Ok(CommandOutput {
             stdout: String::from_utf8_lossy(&stdout).to_string(),
             stderr: String::from_utf8_lossy(&stderr).to_string(),
-            exit_code: status.code().unwrap_or(-1),
-            argv: args.to_vec(),
-        };
-        if result.exit_code != 0 {
-            return Err(map_failure(result.exit_code, &result));
-        }
-        Ok(result)
+            exit_code,
+            argv,
+        })
     }
 
     fn run(
@@ -970,8 +995,33 @@ impl LorePort for CliLoreAdapter {
         path: &Path,
         progress: ProgressCallback<'_>,
     ) -> Result<CommandOutput, AdapterError> {
+        self.diff_bytes(path, progress).map(|bytes| CommandOutput {
+            stdout: String::from_utf8_lossy(&bytes).to_string(),
+            stderr: String::new(),
+            exit_code: 0,
+            argv: vec!["lore diff".into()],
+        })
+    }
+
+    fn diff_bytes(
+        &self,
+        path: &Path,
+        progress: ProgressCallback<'_>,
+    ) -> Result<Vec<u8>, AdapterError> {
         self.capabilities().require(Capability::Diff)?;
-        self.run(path, &["diff"], progress)
+        let argv = vec!["diff".into()];
+        progress(ProgressEvent {
+            operation: "lore".into(),
+            phase: "start".into(),
+            detail: "diff".into(),
+        });
+        let (stdout, _stderr, exit_code, _argv) = self.run_argv_raw(path, &argv, None)?;
+        progress(ProgressEvent {
+            operation: "lore".into(),
+            phase: "finish".into(),
+            detail: format!("exit {exit_code}"),
+        });
+        Ok(stdout)
     }
 
     fn log(
@@ -1379,6 +1429,13 @@ impl LorePort for CapiLorePort {
         progress: ProgressCallback<'_>,
     ) -> Result<CommandOutput, AdapterError> {
         self.cli.diff(path, progress)
+    }
+    fn diff_bytes(
+        &self,
+        path: &Path,
+        progress: ProgressCallback<'_>,
+    ) -> Result<Vec<u8>, AdapterError> {
+        self.cli.diff_bytes(path, progress)
     }
     fn log(
         &self,
@@ -2026,6 +2083,160 @@ mod tests {
             "CANCELLED"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn capability_wrapper_defaults_preserve_diff_bytes() {
+        struct BytesPort;
+        impl LorePort for BytesPort {
+            fn capabilities(&self) -> AdapterCapabilities {
+                AdapterCapabilities::pinned()
+            }
+            fn init(
+                &self,
+                _url: &str,
+                _path: &Path,
+                _description: &str,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn open(
+                &self,
+                _path: &Path,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn clone_repo(
+                &self,
+                _url: &str,
+                _path: &Path,
+                _branch: Option<&str>,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn status(
+                &self,
+                _path: &Path,
+                _scan: bool,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn stage(
+                &self,
+                _path: &Path,
+                _paths: &[String],
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn commit(
+                &self,
+                _path: &Path,
+                _message: &str,
+                _cancel: Option<&CancelToken>,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn diff(
+                &self,
+                _path: &Path,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                Ok(CommandOutput {
+                    stdout: String::from_utf8_lossy(&[0xff, 0xfe]).to_string(),
+                    stderr: String::new(),
+                    exit_code: 0,
+                    argv: vec![],
+                })
+            }
+            fn log(
+                &self,
+                _path: &Path,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn show(
+                &self,
+                _path: &Path,
+                _revision: &str,
+                _file: &str,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<String, AdapterError> {
+                unreachable!()
+            }
+            fn branch_list(
+                &self,
+                _path: &Path,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn branch_create(
+                &self,
+                _path: &Path,
+                _name: &str,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn branch_switch(
+                &self,
+                _path: &Path,
+                _name: &str,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn branch_archive(
+                &self,
+                _path: &Path,
+                _name: &str,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn push(
+                &self,
+                _path: &Path,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn sync(
+                &self,
+                _path: &Path,
+                _remote: bool,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn verify(
+                &self,
+                _path: &Path,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+            fn fragment_query(
+                &self,
+                _path: &Path,
+                _address: &str,
+                _progress: ProgressCallback<'_>,
+            ) -> Result<CommandOutput, AdapterError> {
+                unreachable!()
+            }
+        }
+        let mut cb = |_: ProgressEvent| {};
+        assert_eq!(
+            BytesPort.diff_bytes(Path::new("."), &mut cb).unwrap(),
+            vec![0xef, 0xbf, 0xbd, 0xef, 0xbf, 0xbd]
+        );
     }
 
     #[test]

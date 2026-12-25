@@ -13,7 +13,7 @@ use crate::{ApiError, ErrorCategory};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VcsResult {
     pub stdout: String,
-    /// Exact stdout bytes when the operation is binary-sensitive (`show`).
+    /// Exact stdout bytes when the operation is binary-sensitive (`show`, `diff`).
     pub stdout_bytes: Option<Vec<u8>>,
     pub stderr: String,
     pub exit_code: i32,
@@ -123,7 +123,18 @@ impl LocalVcs {
         }
     }
     pub fn diff(&self, path: &Path) -> Result<VcsResult, ApiError> {
-        self.call(|cb| self.port.diff(path, cb))
+        let mut events = Vec::new();
+        let mut cb = |e: ProgressEvent| events.push(e);
+        self.port
+            .diff_bytes(path, &mut cb)
+            .map(|bytes| VcsResult {
+                stdout: String::from_utf8_lossy(&bytes).to_string(),
+                stdout_bytes: Some(bytes),
+                stderr: String::new(),
+                exit_code: 0,
+                events,
+            })
+            .map_err(map_adapter_error)
     }
     pub fn log(&self, path: &Path) -> Result<VcsResult, ApiError> {
         self.call(|cb| self.port.log(path, cb))

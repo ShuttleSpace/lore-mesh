@@ -31,7 +31,7 @@ This pass fixes concrete correctness/security defects without claiming the archi
 - **P1-05 remaining:** the domain aggregates/state machines and Command/Query vocabulary are now implemented and tested; durable persistence, server/HTTP handlers and CLI/DSL/SDK execution wiring still need to use these aggregates rather than inventing separate semantics.
 - **P1-07 remaining:** server checkpoints are signed, key rotation/keyring and local recovery are implemented, and an HTTP WORM anchor adapter exists (`--audit-worm-url`/`--audit-worm-retention-secs`/`--audit-worm-auth-env`, HTTPS outside loopback, fail-closed on outage). Remaining: production object-lock retention policy/credential provisioning and independently operated WORM storage remain operator deployment responsibilities.
 - **P1-08 remaining:** built-in device authorization (PKCE), refresh rotation/family replay revocation, organization recovery key lifecycle, and external OIDC discovery/JWKS validation (RS256, HTTPS outside loopback, pinned-JWKS option, unknown-`kid` refresh, online revocation fail-closed) are implemented. Remaining: production IdP policy/claim mapping beyond the validated boundary and third-party security review.
-- **P2:** CLI has modular command groups, but `main.rs` still owns dispatch/state glue and binary-safe diff remains lossy (`stdout` string path) — `show` is binary-safe. Capability status/release gating still needs enforcement beyond test evidence.
+- **P2:** CLI has modular command groups, but `main.rs` still owns dispatch/state glue. `show` and `diff` now preserve raw bytes (non-UTF-8 `diff` output is returned as base64 in JSON). Capability status/release gating still needs enforcement beyond test evidence.
 
 ## Implementation plan
 

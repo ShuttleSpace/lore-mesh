@@ -587,7 +587,18 @@ fn execute(p: &Parsed) -> Result<String, ApiError> {
         "diff" => {
             let path = default_repo(p);
             let out = vcs.diff(&path)?;
-            Ok(vcs_data(&out.stdout, &out.stderr, out.exit_code))
+            let bytes = out
+                .stdout_bytes
+                .unwrap_or_else(|| out.stdout.clone().into_bytes());
+            match String::from_utf8(bytes) {
+                Ok(text) => Ok(vcs_data(&text, &out.stderr, out.exit_code)),
+                Err(e) => Ok(format!(
+                    "{{\"encoding\":\"base64\",\"stdout\":\"{}\",\"stderr\":\"{}\",\"exit_code\":{}}}",
+                    base64_encode(&e.into_bytes()),
+                    escape(&out.stderr),
+                    out.exit_code
+                )),
+            }
         }
         "log" => {
             let path = default_repo(p);
