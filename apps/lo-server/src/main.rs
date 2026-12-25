@@ -54,7 +54,7 @@ fn spawn_shutdown_watcher(server: Arc<Server>) {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: lo-server serve --state-dir DIR [--bind HOST:PORT] [--grpc-bind HOST:PORT] [--allow-public] [--trusted-proxy IP|CIDR]... [--tls-cert FILE --tls-key FILE] [--audit-anchor FILE]\n       lo-server verify --state-dir DIR
+    eprintln!("usage: lo-server serve --state-dir DIR [--bind HOST:PORT] [--grpc-bind HOST:PORT] [--allow-public] [--trusted-proxy IP|CIDR]... [--tls-cert FILE --tls-key FILE] [--audit-anchor FILE] [--audit-worm-url URL] [--audit-worm-retention-secs N] [--audit-worm-auth-env VAR] [--oidc-issuer URL] [--oidc-audience AUD] [--oidc-jwks FILE] [--audit-retention N] [--event-retention N]\n       lo-server verify --state-dir DIR
        lo-server doctor --state-dir DIR
        lo-server snapshot --state-dir DIR --out DIR
        lo-server backup --state-dir DIR --out DIR
