@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-import json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request, urllib.error
+import base64, hashlib, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request, urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import yaml
 
@@ -32,6 +33,77 @@ def http(method, url, token=None, body=None, headers=None, timeout=5):
     except urllib.error.HTTPError as e:
         return e.code, dict(e.headers), e.read()
 
+
+
+RSA_N_B64 = "twFJqx1Gy7FM9VVP9du1AwMmK7_fovn-_NE4oeUnuPN3etTBp6FelSmiOdQlgQRmMSaoMTApEDB0KwgkAs_T3DJASUVFS6PV1s16h7FR4TdZp4qYQi3czY0Eiiq6240Zvr2qmIom3K9iYBc_XMxsURyazeyueOYafdI-FGRmINW9TFHz1e80ZjX_6ZyJ7oMVjutts4wVjC6Zu-67mDXoakIihWImS1cRk5wsQdA2cBxg6vc7eggFJaL4nKXMFV3I7FpdRR77L6je6i8RMsrZBFlduG4878m-ZI3IBIbsMhXuRWoBPXvdLEfSRnZbHaTKz5YppucVLOkYYLXxW1SS3w"
+RSA_D_B64 = "LS--NugVsPnoXLNh-Pz05veCF09bMuyzj01BxIfGlR5YpBWgc3me1wneqpS9ZevmJ8C5yttvaDXumSl7as5SK46k3PKjt5eOl2lJFfQsmYWHN507Fywn1wE427zNQqTGdJh0ZRHHoroTelKDLLC1FhoQB0Snl-aJKAQfm_1mUjjJjm_SP9n5-HQ64leIkvDtm0gNipN-K8tjL4nt9iEZ9sf9gzhNggxwWL-UIm5Stu6ZVB3mHu38LQG8LpOrHDwMsJoh-KKB0w7oZ01iRQci-lL6XGMF2BWClbptteKNzsbCv-4qmRgLGvAZNcvuMkA3KsS_-vp96PnDW_9cQ95ncQ"
+
+
+def b64url(raw):
+    return base64.urlsafe_b64encode(raw).decode().rstrip('=')
+
+
+def int_b64url(text):
+    return int.from_bytes(base64.urlsafe_b64decode(text + '=' * (-len(text) % 4)), 'big')
+
+
+def sign_rs256(kid, claims):
+    def enc(obj):
+        return b64url(json.dumps(obj, separators=(',', ':')).encode())
+    head = enc({'alg': 'RS256', 'kid': kid, 'typ': 'JWT'})
+    body = enc(claims)
+    signing = f'{head}.{body}'.encode()
+    der = bytes.fromhex('3031300d060960864801650304020105000420') + hashlib.sha256(signing).digest()
+    n = int_b64url(RSA_N_B64)
+    d = int_b64url(RSA_D_B64)
+    width = (n.bit_length() + 7) // 8
+    em = b'\x00\x01' + b'\xff' * (width - len(der) - 3) + b'\x00' + der
+    sig = pow(int.from_bytes(em, 'big'), d, n).to_bytes(width, 'big')
+    return f'{head}.{body}.{b64url(sig)}'
+
+
+def start_external_boundary_mock():
+    state = {'kid': 'k1', 'fail': False, 'worm_calls': [], 'discovery_calls': 0, 'jwks_calls': 0}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def send_json(self, code, obj):
+            raw = json.dumps(obj).encode()
+            self.send_response(code)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(raw)))
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            base = f'http://127.0.0.1:{self.server.server_port}'
+            if self.path == '/.well-known/openid-configuration':
+                state['discovery_calls'] += 1
+                self.send_json(200, {'issuer': base, 'jwks_uri': base + '/jwks'})
+            elif self.path == '/jwks':
+                state['jwks_calls'] += 1
+                self.send_json(200, {'keys': [{'kty': 'RSA', 'alg': 'RS256', 'use': 'sig', 'kid': state['kid'], 'n': RSA_N_B64, 'e': 'AQAB'}]})
+            else:
+                self.send_json(404, {'error': 'not found'})
+
+        def do_POST(self):
+            length = int(self.headers.get('Content-Length', '0'))
+            raw = self.rfile.read(length)
+            if self.path == '/worm':
+                state['worm_calls'].append({'headers': {k.lower(): v for k, v in self.headers.items()}, 'body': raw.decode()})
+                if state['fail']:
+                    self.send_json(500, {'error': 'worm unavailable'})
+                else:
+                    self.send_json(200, {'ok': True})
+            else:
+                self.send_json(404, {'error': 'not found'})
+
+    srv = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, state, f'http://127.0.0.1:{srv.server_port}'
 
 def wait_health(port, timeout=5):
     deadline = time.time() + timeout
@@ -185,6 +257,86 @@ def main():
                 proc_sig.kill()
                 proc_sig.wait(timeout=5)
         print('PASS SIGTERM graceful shutdown exits cleanly')
+
+        # External OIDC discovery/JWKS + HTTP WORM deployment boundary with a real server process
+        worm_srv, worm_state, boundary_base = start_external_boundary_mock()
+        proc_ext = None
+        try:
+            ext_port = free_port()
+            env = os.environ.copy()
+            admin_ext = 'lo_admin_external_boundary_test'
+            env['LO_ADMIN_TOKEN'] = admin_ext
+            proc_ext = subprocess.Popen([
+                str(SERVER), 'serve', '--state-dir', str(tmp/'external'), '--bind', f'127.0.0.1:{ext_port}',
+                '--audit-worm-url', boundary_base + '/worm', '--audit-worm-retention-secs', '86400',
+                '--oidc-issuer', boundary_base, '--oidc-audience', 'lo-api',
+            ], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            try:
+                wait_health(ext_port)
+            except Exception:
+                proc_ext.terminate()
+                _, err = proc_ext.communicate(timeout=5)
+                raise AssertionError(f'external boundary server failed: {err}')
+            ext_base = f'http://127.0.0.1:{ext_port}'
+            st, _, raw = http('POST', ext_base + '/v1/identities', token=admin_ext, body={
+                'issuer': boundary_base, 'subject': 'alice', 'scopes': ['events:read']})
+            assert st == 201, raw
+            alice_id = json.loads(raw)['identity']['identity_id']
+            st, _, raw = http('POST', ext_base + '/v1/identities', token=admin_ext, body={
+                'issuer': boundary_base, 'subject': 'bob', 'scopes': ['events:read']})
+            assert st == 201, raw
+            bob_id = json.loads(raw)['identity']['identity_id']
+            now_s = int(time.time())
+            tok_alice = sign_rs256('k1', {'iss': boundary_base, 'aud': 'lo-api', 'sub': 'alice', 'iat': now_s - 5, 'nbf': now_s - 5, 'exp': now_s + 300})
+            st, _, raw = http('GET', ext_base + '/v1/whoami', token=tok_alice)
+            assert st == 200 and json.loads(raw)['subject'] == 'alice', raw
+            bad_aud = sign_rs256('k1', {'iss': boundary_base, 'aud': 'other-api', 'sub': 'alice', 'exp': now_s + 300})
+            st, _, raw = http('GET', ext_base + '/v1/whoami', token=bad_aud)
+            assert st == 401, raw
+            assert worm_state['worm_calls'], 'startup checkpoint must reach WORM'
+            call = worm_state['worm_calls'][0]
+            assert call['headers'].get('x-worm-mode') == 'COMPLIANCE'
+            assert call['headers'].get('x-worm-retention-seconds') == '86400'
+            assert call['headers'].get('x-worm-idempotency-key')
+            checkpoint = json.loads(call['body'])
+            assert checkpoint.get('signature') and checkpoint.get('seq') == 0
+            print('PASS external OIDC discovery/JWKS and HTTP WORM deployment boundary')
+
+            # Unknown kid triggers discovery/JWKS refresh; revoked identity fails closed online.
+            worm_state['kid'] = 'k2'
+            tok_bob = sign_rs256('k2', {'iss': boundary_base, 'aud': 'lo-api', 'sub': 'bob', 'iat': now_s - 5, 'nbf': now_s - 5, 'exp': now_s + 300})
+            st, _, raw = http('GET', ext_base + '/v1/whoami', token=tok_bob)
+            assert st == 200 and json.loads(raw)['subject'] == 'bob', raw
+            assert worm_state['discovery_calls'] >= 2 and worm_state['jwks_calls'] >= 2
+            st, _, raw = http('POST', ext_base + f'/v1/identities/{bob_id}/revoke', token=admin_ext, body={})
+            assert st == 200, raw
+            st, _, raw = http('GET', ext_base + '/v1/whoami', token=tok_bob)
+            assert st == 403 and json.loads(raw)['error']['code'] == 'ACCOUNT_REVOKED', raw
+            print('PASS OIDC unknown-kid refresh and online revocation fail closed')
+
+            # WORM outage must block critical audit operations.
+            worm_state['fail'] = True
+            st, _, raw = http('POST', ext_base + '/v1/audit/rotate-key', token=admin_ext, body={})
+            assert st == 503 and json.loads(raw)['error']['code'] == 'AUDIT_ANCHOR_UNAVAILABLE', raw
+            print('PASS HTTP WORM outage blocks audit key rotation')
+
+            # Fresh startup fails closed when the WORM sink rejects the startup checkpoint.
+            p = subprocess.run([
+                str(SERVER), 'serve', '--state-dir', str(tmp/'wormfail'), '--bind', f'127.0.0.1:{free_port()}',
+                '--audit-worm-url', boundary_base + '/worm', '--audit-worm-retention-secs', '3600',
+            ], cwd=ROOT, text=True, capture_output=True, timeout=10)
+            assert p.returncode != 0 and 'audit WORM anchor unavailable' in p.stderr, (p.returncode, p.stderr)
+            print('PASS startup fails closed when HTTP WORM unavailable')
+        finally:
+            if proc_ext is not None and proc_ext.poll() is None:
+                proc_ext.terminate()
+                try:
+                    proc_ext.wait(timeout=5)
+                except Exception:
+                    proc_ext.kill()
+                    proc_ext.wait(timeout=5)
+            worm_srv.shutdown()
+            worm_srv.server_close()
         print('ALL P2-01 SERVER CONTROL TESTS PASSED')
     finally:
         if proc_fg is not None:

@@ -1958,6 +1958,50 @@ fn oidc_jwks_eddsa_token_validation() {
 }
 
 #[test]
+fn oidc_jwks_rsa_token_validation() {
+    let token = "eyJhbGciOiJSUzI1NiIsImtpZCI6InJzYS0xIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2lkcC5leGFtcGxlIiwiYXVkIjoibG8tYXBpIiwic3ViIjoicnNhLXVzZXIiLCJpYXQiOjAsIm5iZiI6MCwiZXhwIjo0MTAyNDQ0ODAwfQ.l1efo6xb4fTzlxfuo1ljJhYYsmqXy6o7NUm5B38h2GF1v-m9wu_xz5E42179qDlGgRvq_4OvEJgA9C8Y3joO0wSjbW4nR0cCorPZKZRCOOxxqnGXcCmjK3nPUwuAcMEJBZe1IVO3sRRnK7_gF5Drn4XMMpRzWQqa5EUlxd1FYxnw0CGR6sn8TP5QIKwYok9jXguHjAa00MQny9gwCo8IUKSAgtKs4FGiIvUi_N4yFoMaHhttArcNL6BRefRtp4XptZFoh_hTvAvSKsEkFTdqTzCtIEFPQynz0N35PxJtA2d8sZQG4buoKvT3QUHVtRO8uUimLx5gFtJwK7hwn8sL5g";
+    let dir = tmpdir("oidc-rsa");
+    let jwks = Json::obj(vec![(
+        "keys",
+        Json::Arr(vec![Json::obj(vec![
+            ("kty", Json::s("RSA")),
+            ("alg", Json::s("RS256")),
+            ("kid", Json::s("rsa-1")),
+            ("n", Json::s("twFJqx1Gy7FM9VVP9du1AwMmK7_fovn-_NE4oeUnuPN3etTBp6FelSmiOdQlgQRmMSaoMTApEDB0KwgkAs_T3DJASUVFS6PV1s16h7FR4TdZp4qYQi3czY0Eiiq6240Zvr2qmIom3K9iYBc_XMxsURyazeyueOYafdI-FGRmINW9TFHz1e80ZjX_6ZyJ7oMVjutts4wVjC6Zu-67mDXoakIihWImS1cRk5wsQdA2cBxg6vc7eggFJaL4nKXMFV3I7FpdRR77L6je6i8RMsrZBFlduG4878m-ZI3IBIbsMhXuRWoBPXvdLEfSRnZbHaTKz5YppucVLOkYYLXxW1SS3w")),
+            ("e", Json::s("AQAB")),
+        ])]),
+    )]);
+    let jwks_path = dir.join("jwks.json");
+    std::fs::write(&jwks_path, jwks.dump()).unwrap();
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.oidc_issuer = Some("https://idp.example".into());
+    cfg.oidc_audience = Some("lo-api".into());
+    cfg.oidc_jwks = Some(jwks_path);
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let serving = Arc::clone(&srv);
+    thread::spawn(move || serving.serve(listener));
+    let admin = srv.admin_token().to_string();
+    let (st, created) = call(
+        addr,
+        "POST",
+        "/v1/identities",
+        Some(&admin),
+        &Json::obj(vec![
+            ("issuer", Json::s("https://idp.example")),
+            ("subject", Json::s("rsa-user")),
+            ("scopes", Json::Arr(vec![Json::s("events:read")])),
+        ]),
+    );
+    assert_eq!(st, 201, "{}", created.dump());
+    let (st, who) = call(addr, "GET", "/v1/whoami", Some(token), &Json::Null);
+    assert_eq!(st, 200, "{}", who.dump());
+    assert_eq!(who.get_str("subject"), Some("rsa-user"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn oidc_discovery_fetches_jwks_at_startup() {
     use ed25519_dalek::{Signer, SigningKey};
     fn b64url(data: &[u8]) -> String {

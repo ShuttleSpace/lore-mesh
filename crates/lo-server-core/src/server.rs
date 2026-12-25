@@ -2303,7 +2303,7 @@ fn find_oidc_key(oidc: &OidcConfig, alg: &str, kid: Option<&str>) -> Option<Oidc
     None
 }
 
-fn rsa_spki_der(n: &[u8], e: &[u8]) -> Vec<u8> {
+fn rsa_pkcs1_der(n: &[u8], e: &[u8]) -> Vec<u8> {
     fn len(out: &mut Vec<u8>, n: usize) {
         if n < 128 {
             out.push(n as u8);
@@ -2333,20 +2333,9 @@ fn rsa_spki_der(n: &[u8], e: &[u8]) -> Vec<u8> {
     }
     let mut rsa_pub = der_int(n);
     rsa_pub.extend(der_int(e));
-    let mut seq = vec![0x30];
-    len(&mut seq, rsa_pub.len());
-    seq.extend(rsa_pub);
-    let mut bitstr = vec![0x03];
-    len(&mut bitstr, seq.len() + 1);
-    bitstr.push(0);
-    bitstr.extend(seq);
-    let mut alg = vec![
-        0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
-    ];
     let mut out = vec![0x30];
-    len(&mut out, alg.len() + bitstr.len());
-    out.append(&mut alg);
-    out.extend(bitstr);
+    len(&mut out, rsa_pub.len());
+    out.extend(rsa_pub);
     out
 }
 fn verify_oidc_token(st: &WebState, oidc: &OidcConfig, token: &str) -> ApiResult<Identity> {
@@ -2392,7 +2381,7 @@ fn verify_oidc_token(st: &WebState, oidc: &OidcConfig, token: &str) -> ApiResult
             if alg != "RS256" {
                 false
             } else {
-                let der = rsa_spki_der(n, e);
+                let der = rsa_pkcs1_der(n, e);
                 ring::signature::UnparsedPublicKey::new(
                     &ring::signature::RSA_PKCS1_2048_8192_SHA256,
                     der,
