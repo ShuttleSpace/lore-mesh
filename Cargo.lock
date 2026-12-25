@@ -657,7 +657,6 @@ dependencies = [
  "ed25519-dalek",
  "getrandom 0.2.17",
  "hkdf",
- "lo-domain",
  "pbkdf2",
  "sha2",
  "x25519-dalek",

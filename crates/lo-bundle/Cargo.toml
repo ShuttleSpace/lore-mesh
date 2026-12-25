@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-lo-domain = { path = "../lo-domain" }
 sha2 = "0.10.9"
 zstd = "=0.13.3"
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std"] }
