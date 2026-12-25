@@ -235,11 +235,6 @@ impl AdapterCapabilities {
                 "docs/phase-minus-1/lore-baseline/raw/lore-subcommand-help.txt",
             ),
             (
-                Capability::Merge,
-                "lore branch merge / lore branch merge resolve mine|theirs",
-                "docs/phase-5/evidence/M5-TWO-NODE-LORE/two-node-lore-e2e.log",
-            ),
-            (
                 Capability::Push,
                 "lore push (CAS enforced by Lore; conflict exit 41)",
                 "docs/phase-minus-1/fragment-cas/cas-race-test.log",
@@ -1984,11 +1979,11 @@ mod tests {
         let caps = AdapterCapabilities::pinned();
         assert_eq!(caps.support(Capability::Init), Support::Supported);
         assert_eq!(caps.support(Capability::BranchRename), Support::Unsupported);
-        assert_eq!(caps.support(Capability::Merge), Support::Supported);
-        assert!(caps.require(Capability::Merge).is_ok());
+        assert_eq!(caps.support(Capability::Merge), Support::Unsupported);
+        assert!(caps.require(Capability::Merge).is_err());
         let adapter = MockLoreAdapter::new();
         let mut cb = |_: ProgressEvent| {};
-        assert!(adapter.capabilities().require(Capability::Merge).is_ok());
+        assert!(adapter.capabilities().require(Capability::Merge).is_err());
         adapter
             .stage(Path::new("."), &["a".into()], &mut cb)
             .unwrap();
