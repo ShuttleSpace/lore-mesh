@@ -98,3 +98,7 @@ message DataPlaneEvent {
   string content_hash = 6;
   bytes payload = 7;
 }
+
+service LoDataPlane {
+  rpc Transfer(stream TransferFrame) returns (stream DataPlaneEvent);
+}

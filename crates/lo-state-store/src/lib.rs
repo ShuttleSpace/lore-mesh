@@ -103,6 +103,20 @@ pub struct AggregateRecord {
     pub updated_at: String,
 }
 
+/// One partitioned control-state write applied atomically with the control revision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AggregateWrite {
+    Upsert {
+        kind: String,
+        aggregate_id: String,
+        state_json: String,
+    },
+    Delete {
+        kind: String,
+        aggregate_id: String,
+    },
+}
+
 pub struct Store {
     conn: Connection,
 }
@@ -392,9 +406,9 @@ impl Store {
     }
 
     pub fn list_tasks(&self) -> Result<Vec<TaskRecord>, StoreError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT task_id, state, result_json, correlation_id FROM tasks ORDER BY task_id")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT task_id, state, result_json, correlation_id FROM tasks ORDER BY task_id",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok(TaskRecord {
                 task_id: row.get(0)?,
@@ -663,11 +677,99 @@ impl Store {
                 params![(actual + 1) as i64, state_json, now(), kind, aggregate_id, actual as i64],
             )?;
             if changed != 1 {
-                return Err(StoreError::RevisionConflict { expected: expected_version, actual });
+                return Err(StoreError::RevisionConflict {
+                    expected: expected_version,
+                    actual,
+                });
             }
         }
         tx.commit()?;
         Ok(actual + 1)
+    }
+
+    /// Atomically apply partitioned control-state writes and advance the control revision.
+    pub fn save_partitioned_control_state(
+        &mut self,
+        expected_revision: u64,
+        control_state_json: &str,
+        writes: &[AggregateWrite],
+    ) -> Result<u64, StoreError> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current: Option<i64> = tx
+            .query_row("SELECT revision FROM control_state WHERE id=1", [], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        let actual = current.unwrap_or(0).max(0) as u64;
+        if actual != expected_revision {
+            return Err(StoreError::RevisionConflict {
+                expected: expected_revision,
+                actual,
+            });
+        }
+        for write in writes {
+            match write {
+                AggregateWrite::Upsert {
+                    kind,
+                    aggregate_id,
+                    state_json,
+                } => {
+                    let version: Option<i64> = tx
+                        .query_row(
+                            "SELECT version FROM domain_aggregates WHERE kind=?1 AND aggregate_id=?2",
+                            params![kind, aggregate_id],
+                            |row| row.get(0),
+                        )
+                        .optional()?;
+                    match version {
+                        None => {
+                            tx.execute(
+                                "INSERT INTO domain_aggregates(kind, aggregate_id, version, state_json, updated_at) VALUES (?1, ?2, 1, ?3, ?4)",
+                                params![kind, aggregate_id, state_json, now()],
+                            )?;
+                        }
+                        Some(v) => {
+                            let next = v.max(0) + 1;
+                            tx.execute(
+                                "UPDATE domain_aggregates SET version=?1, state_json=?2, updated_at=?3 WHERE kind=?4 AND aggregate_id=?5",
+                                params![next, state_json, now(), kind, aggregate_id],
+                            )?;
+                        }
+                    }
+                }
+                AggregateWrite::Delete { kind, aggregate_id } => {
+                    tx.execute(
+                        "DELETE FROM domain_aggregates WHERE kind=?1 AND aggregate_id=?2",
+                        params![kind, aggregate_id],
+                    )?;
+                }
+            }
+        }
+        let next = actual + 1;
+        match current {
+            None => {
+                tx.execute(
+                    "INSERT INTO control_state(id, revision, state_json, updated_at) VALUES (1, 1, ?1, ?2)",
+                    params![control_state_json, now()],
+                )?;
+            }
+            Some(_) => {
+                let changed = tx.execute(
+                    "UPDATE control_state SET revision=?1, state_json=?2, updated_at=?3 WHERE id=1 AND revision=?4",
+                    params![next as i64, control_state_json, now(), actual as i64],
+                )?;
+                if changed != 1 {
+                    return Err(StoreError::RevisionConflict {
+                        expected: expected_revision,
+                        actual,
+                    });
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(next)
     }
 
     /// List aggregate snapshots of a kind ordered by aggregate id.
@@ -1297,8 +1399,20 @@ mod tests {
         assert_eq!(store.schema_version().unwrap(), 4);
         let (revision, _) = store.load_control_state().unwrap().unwrap();
         assert_eq!(revision, 7);
-        assert_eq!(store.save_aggregate("repository", "repo-v4", 0, "{}").unwrap(), 1);
-        assert_eq!(store.get_aggregate("repository", "repo-v4").unwrap().unwrap().version, 1);
+        assert_eq!(
+            store
+                .save_aggregate("repository", "repo-v4", 0, "{}")
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store
+                .get_aggregate("repository", "repo-v4")
+                .unwrap()
+                .unwrap()
+                .version,
+            1
+        );
     }
 
     #[test]
@@ -1306,24 +1420,39 @@ mod tests {
         let mut store = Store::open_in_memory().unwrap();
         store.migrate().unwrap();
         assert_eq!(store.schema_version().unwrap(), 4);
-        assert!(store.get_aggregate("repository", "repo-1").unwrap().is_none());
+        assert!(store
+            .get_aggregate("repository", "repo-1")
+            .unwrap()
+            .is_none());
         assert_eq!(
-            store.save_aggregate("repository", "repo-1", 0, "{\"name\":\"a\"}").unwrap(),
+            store
+                .save_aggregate("repository", "repo-1", 0, "{\"name\":\"a\"}")
+                .unwrap(),
             1
         );
-        let rec = store.get_aggregate("repository", "repo-1").unwrap().unwrap();
+        let rec = store
+            .get_aggregate("repository", "repo-1")
+            .unwrap()
+            .unwrap();
         assert_eq!(rec.version, 1);
         assert_eq!(rec.state_json, "{\"name\":\"a\"}");
         assert_eq!(
-            store.save_aggregate("repository", "repo-1", 1, "{\"name\":\"b\"}").unwrap(),
+            store
+                .save_aggregate("repository", "repo-1", 1, "{\"name\":\"b\"}")
+                .unwrap(),
             2
         );
         assert!(matches!(
             store.save_aggregate("repository", "repo-1", 1, "{}"),
-            Err(StoreError::RevisionConflict { expected: 1, actual: 2 })
+            Err(StoreError::RevisionConflict {
+                expected: 1,
+                actual: 2
+            })
         ));
         assert_eq!(
-            store.save_aggregate("repository", "repo-2", 0, "{}").unwrap(),
+            store
+                .save_aggregate("repository", "repo-2", 0, "{}")
+                .unwrap(),
             1
         );
         let rows = store.list_aggregates("repository").unwrap();
@@ -1332,4 +1461,122 @@ mod tests {
         assert_eq!(rows[1].aggregate_id, "repo-2");
     }
 
+    #[test]
+    fn partitioned_control_state_applies_writes_atomically_with_revision_cas() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.migrate().unwrap();
+        let writes = vec![
+            AggregateWrite::Upsert {
+                kind: "control.identity".into(),
+                aggregate_id: "id-1".into(),
+                state_json: "{\"status\":\"ACTIVE\"}".into(),
+            },
+            AggregateWrite::Upsert {
+                kind: "control.meta".into(),
+                aggregate_id: "state".into(),
+                state_json: "\"partitioned-v1\"".into(),
+            },
+        ];
+        assert_eq!(
+            store
+                .save_partitioned_control_state(0, "{\"next_id\":2}", &writes)
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store
+                .get_aggregate("control.identity", "id-1")
+                .unwrap()
+                .unwrap()
+                .version,
+            1
+        );
+        assert!(matches!(
+            store.save_partitioned_control_state(0, "{}", &[]),
+            Err(StoreError::RevisionConflict {
+                expected: 0,
+                actual: 1
+            })
+        ));
+        let update = vec![
+            AggregateWrite::Upsert {
+                kind: "control.identity".into(),
+                aggregate_id: "id-1".into(),
+                state_json: "{\"status\":\"REVOKED\"}".into(),
+            },
+            AggregateWrite::Delete {
+                kind: "control.identity".into(),
+                aggregate_id: "missing".into(),
+            },
+        ];
+        assert_eq!(
+            store
+                .save_partitioned_control_state(1, "{\"next_id\":3}", &update)
+                .unwrap(),
+            2
+        );
+        let rec = store
+            .get_aggregate("control.identity", "id-1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(rec.version, 2);
+        assert_eq!(rec.state_json, "{\"status\":\"REVOKED\"}");
+        assert_eq!(
+            store.load_control_state().unwrap(),
+            Some((2, "{\"next_id\":3}".into()))
+        );
+        assert_eq!(store.list_aggregates("control.identity").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn backup_captures_partitioned_aggregates_and_restores_valid_schema() {
+        let dir =
+            std::env::temp_dir().join(format!("lo-store-aggregate-backup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("state.db");
+        let backup = dir.join("backup").join("state.db");
+        let mut store = Store::open(&db).unwrap();
+        store.migrate().unwrap();
+        let writes = vec![
+            AggregateWrite::Upsert {
+                kind: "control.repo".into(),
+                aggregate_id: "repo-backup".into(),
+                state_json: "{\"name\":\"backup-repo\"}".into(),
+            },
+            AggregateWrite::Upsert {
+                kind: "control.identity".into(),
+                aggregate_id: "id-backup".into(),
+                state_json: "{\"subject\":\"alice\"}".into(),
+            },
+        ];
+        store
+            .save_partitioned_control_state(0, "{\"next_id\":7}", &writes)
+            .unwrap();
+        store.backup_to(&backup).unwrap();
+        let restored = Store::open(&backup).unwrap();
+        assert!(restored.integrity_check().unwrap());
+        assert_eq!(restored.schema_version().unwrap(), 4);
+        assert_eq!(
+            restored.load_control_state().unwrap(),
+            Some((1, "{\"next_id\":7}".into()))
+        );
+        let repo = restored
+            .get_aggregate("control.repo", "repo-backup")
+            .unwrap()
+            .expect("repo aggregate restored from backup");
+        assert_eq!(repo.version, 1);
+        assert!(repo.state_json.contains("backup-repo"));
+        let identity = restored
+            .get_aggregate("control.identity", "id-backup")
+            .unwrap()
+            .expect("identity aggregate restored from backup");
+        assert!(identity.state_json.contains("alice"));
+        assert_eq!(restored.list_aggregates("control.repo").unwrap().len(), 1);
+        assert_eq!(
+            restored.list_aggregates("control.identity").unwrap().len(),
+            1
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

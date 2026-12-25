@@ -272,12 +272,36 @@ impl AdapterCapabilities {
             );
         }
         let unsupported = [
-            (Capability::BranchRename, "no public Lore rename command; API gap register", "UNSUPPORTED"),
-            (Capability::BranchCopy, "no public Lore copy command; API gap register", "UNSUPPORTED"),
-            (Capability::BranchDelete, "no public Lore delete command; use archive", "UNSUPPORTED"),
-            (Capability::Rebase, "not proven by Phase -1 public API probes", "DEFERRED"),
-            (Capability::CherryPick, "not proven by Phase -1 public API probes", "DEFERRED"),
-            (Capability::Revert, "not proven by Phase -1 public API probes", "DEFERRED"),
+            (
+                Capability::BranchRename,
+                "no public Lore rename command; API gap register",
+                "UNSUPPORTED",
+            ),
+            (
+                Capability::BranchCopy,
+                "no public Lore copy command; API gap register",
+                "UNSUPPORTED",
+            ),
+            (
+                Capability::BranchDelete,
+                "no public Lore delete command; use archive",
+                "UNSUPPORTED",
+            ),
+            (
+                Capability::Rebase,
+                "not proven by Phase -1 public API probes",
+                "DEFERRED",
+            ),
+            (
+                Capability::CherryPick,
+                "not proven by Phase -1 public API probes",
+                "DEFERRED",
+            ),
+            (
+                Capability::Revert,
+                "not proven by Phase -1 public API probes",
+                "DEFERRED",
+            ),
         ];
         for (cap, why, support) in unsupported {
             out.entries.insert(
@@ -1134,25 +1158,39 @@ fn escape(s: &str) -> String {
     out
 }
 
-
 fn map_capi_error(err: CapiError) -> AdapterError {
     let text = err.0;
     let lower = text.to_lowercase();
     if lower.contains("conflict") || lower.contains("not latest") || lower.contains("cas") {
         AdapterError::Conflict(text)
-    } else if lower.contains("permission") || lower.contains("forbidden") || lower.contains("unauthorized") {
+    } else if lower.contains("permission")
+        || lower.contains("forbidden")
+        || lower.contains("unauthorized")
+    {
         AdapterError::Permission(text)
     } else if lower.contains("not found") || lower.contains("no such") {
         AdapterError::NotFound(text)
-    } else if lower.contains("offline") || lower.contains("connection") || lower.contains("unavailable") || lower.contains("timed out") {
+    } else if lower.contains("offline")
+        || lower.contains("connection")
+        || lower.contains("unavailable")
+        || lower.contains("timed out")
+    {
         AdapterError::Unavailable(text)
     } else {
-        AdapterError::Process { exit_code: -1, message: text }
+        AdapterError::Process {
+            exit_code: -1,
+            message: text,
+        }
     }
 }
 
 fn capi_output(stdout: String, argv: &str) -> CommandOutput {
-    CommandOutput { stdout, stderr: String::new(), exit_code: 0, argv: vec![argv.to_string()] }
+    CommandOutput {
+        stdout,
+        stderr: String::new(),
+        exit_code: 0,
+        argv: vec![argv.to_string()],
+    }
 }
 
 /// Product LorePort backed by the public Lore C API for local repository
@@ -1164,7 +1202,8 @@ pub struct CapiLorePort {
 
 impl CapiLorePort {
     pub fn new(cli: CliLoreAdapter) -> Self {
-        let path = std::env::var("LO_LORE_CAPI_LIB").unwrap_or_else(|_| CAPI_DEFAULT_LIB.to_string());
+        let path =
+            std::env::var("LO_LORE_CAPI_LIB").unwrap_or_else(|_| CAPI_DEFAULT_LIB.to_string());
         let capi = CapiLore::load(Path::new(&path)).ok();
         Self { cli, capi }
     }
@@ -1183,49 +1222,101 @@ impl LorePort for CapiLorePort {
         self.cli.capabilities()
     }
 
-    fn init(&self, url: &str, path: &Path, description: &str, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn init(
+        &self,
+        url: &str,
+        path: &Path,
+        description: &str,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
             self.capabilities().require(Capability::Init)?;
-            fs::create_dir_all(path).map_err(|e| AdapterError::InvalidInput(format!("cannot create path: {e}")))?;
-            progress(ProgressEvent { operation: "init".into(), phase: "start".into(), detail: "lore_repository_create".into() });
+            fs::create_dir_all(path)
+                .map_err(|e| AdapterError::InvalidInput(format!("cannot create path: {e}")))?;
+            progress(ProgressEvent {
+                operation: "init".into(),
+                phase: "start".into(),
+                detail: "lore_repository_create".into(),
+            });
             if url.trim().is_empty() {
                 capi.create_repository(path, "").map_err(map_capi_error)?;
             } else {
-                capi.create_remote_repository(path, url).map_err(map_capi_error)?;
+                capi.create_remote_repository(path, url)
+                    .map_err(map_capi_error)?;
             }
-            return Ok(capi_output("{\"created\":true}".into(), "lore_repository_create"));
+            return Ok(capi_output(
+                "{\"created\":true}".into(),
+                "lore_repository_create",
+            ));
         }
         self.cli.init(url, path, description, progress)
     }
 
-    fn open(&self, path: &Path, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn open(
+        &self,
+        path: &Path,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
             if !path.is_dir() {
-                return Err(AdapterError::NotFound(format!("worktree not found: {}", path.display())));
+                return Err(AdapterError::NotFound(format!(
+                    "worktree not found: {}",
+                    path.display()
+                )));
             }
             let report = capi.status(path).map_err(map_capi_error)?;
-            return Ok(capi_output(format!("{{\"branch\":\"{}\",\"revision\":\"{}\",\"revision_number\":{}}}", escape(&report.branch_name), report.revision, report.revision_number), "lore_repository_status"));
+            return Ok(capi_output(
+                format!(
+                    "{{\"branch\":\"{}\",\"revision\":\"{}\",\"revision_number\":{}}}",
+                    escape(&report.branch_name),
+                    report.revision,
+                    report.revision_number
+                ),
+                "lore_repository_status",
+            ));
         }
         self.cli.open(path, progress)
     }
 
-    fn clone_repo(&self, url: &str, path: &Path, branch: Option<&str>, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn clone_repo(
+        &self,
+        url: &str,
+        path: &Path,
+        branch: Option<&str>,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
             self.capabilities().require(Capability::Clone)?;
             if url.trim().is_empty() {
                 return Err(AdapterError::InvalidInput("url is required".into()));
             }
-            progress(ProgressEvent { operation: "clone".into(), phase: "start".into(), detail: "lore_repository_clone".into() });
-            let report = capi.clone_repository(url, path, branch).map_err(map_capi_error)?;
+            progress(ProgressEvent {
+                operation: "clone".into(),
+                phase: "start".into(),
+                detail: "lore_repository_clone".into(),
+            });
+            let report = capi
+                .clone_repository(url, path, branch)
+                .map_err(map_capi_error)?;
             return Ok(capi_output(
-                format!("{{\"cloned\":true,\"path\":\"{}\",\"branch\":\"{}\",\"revision\":\"{}\"}}", escape(&path.to_string_lossy()), escape(&report.branch), report.revision),
+                format!(
+                    "{{\"cloned\":true,\"path\":\"{}\",\"branch\":\"{}\",\"revision\":\"{}\"}}",
+                    escape(&path.to_string_lossy()),
+                    escape(&report.branch),
+                    report.revision
+                ),
                 "lore_repository_clone",
             ));
         }
         self.cli.clone_repo(url, path, branch, progress)
     }
 
-    fn status(&self, path: &Path, scan: bool, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn status(
+        &self,
+        path: &Path,
+        scan: bool,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
             self.capabilities().require(Capability::Status)?;
             let report = capi.status(path).map_err(map_capi_error)?;
@@ -1234,11 +1325,18 @@ impl LorePort for CapiLorePort {
         self.cli.status(path, scan, progress)
     }
 
-    fn stage(&self, path: &Path, paths: &[String], progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn stage(
+        &self,
+        path: &Path,
+        paths: &[String],
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
             self.capabilities().require(Capability::Stage)?;
             if paths.is_empty() {
-                return Err(AdapterError::InvalidInput("at least one path is required".into()));
+                return Err(AdapterError::InvalidInput(
+                    "at least one path is required".into(),
+                ));
             }
             let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
             capi.stage_files(path, &refs).map_err(map_capi_error)?;
@@ -1247,25 +1345,46 @@ impl LorePort for CapiLorePort {
         self.cli.stage(path, paths, progress)
     }
 
-    fn commit(&self, path: &Path, message: &str, cancel: Option<&CancelToken>, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn commit(
+        &self,
+        path: &Path,
+        message: &str,
+        cancel: Option<&CancelToken>,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
             self.capabilities().require(Capability::Commit)?;
             if message.trim().is_empty() {
-                return Err(AdapterError::InvalidInput("commit message is required".into()));
+                return Err(AdapterError::InvalidInput(
+                    "commit message is required".into(),
+                ));
             }
             if cancel.is_some_and(CancelToken::is_cancelled) {
-                return Err(AdapterError::Cancelled { outcome_unknown: false });
+                return Err(AdapterError::Cancelled {
+                    outcome_unknown: false,
+                });
             }
             capi.commit(path, message).map_err(map_capi_error)?;
-            return Ok(capi_output("{\"committed\":true}".into(), "lore_revision_commit"));
+            return Ok(capi_output(
+                "{\"committed\":true}".into(),
+                "lore_revision_commit",
+            ));
         }
         self.cli.commit(path, message, cancel, progress)
     }
 
-    fn diff(&self, path: &Path, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn diff(
+        &self,
+        path: &Path,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         self.cli.diff(path, progress)
     }
-    fn log(&self, path: &Path, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn log(
+        &self,
+        path: &Path,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
             self.capabilities().require(Capability::Log)?;
             let entries = capi.history(path, "", "", 0).map_err(map_capi_error)?;
@@ -1277,13 +1396,29 @@ impl LorePort for CapiLorePort {
         }
         self.cli.log(path, progress)
     }
-    fn show(&self, path: &Path, revision: &str, file: &str, progress: ProgressCallback<'_>) -> Result<String, AdapterError> {
+    fn show(
+        &self,
+        path: &Path,
+        revision: &str,
+        file: &str,
+        progress: ProgressCallback<'_>,
+    ) -> Result<String, AdapterError> {
         self.cli.show(path, revision, file, progress)
     }
-    fn show_bytes(&self, path: &Path, revision: &str, file: &str, progress: ProgressCallback<'_>) -> Result<Vec<u8>, AdapterError> {
+    fn show_bytes(
+        &self,
+        path: &Path,
+        revision: &str,
+        file: &str,
+        progress: ProgressCallback<'_>,
+    ) -> Result<Vec<u8>, AdapterError> {
         self.cli.show_bytes(path, revision, file, progress)
     }
-    fn branch_list(&self, path: &Path, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn branch_list(
+        &self,
+        path: &Path,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
             self.capabilities().require(Capability::BranchList)?;
             let branches = capi.branch_list(path, false).map_err(map_capi_error)?;
@@ -1300,27 +1435,60 @@ impl LorePort for CapiLorePort {
         }
         self.cli.branch_list(path, progress)
     }
-    fn branch_create(&self, path: &Path, name: &str, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn branch_create(
+        &self,
+        path: &Path,
+        name: &str,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
             self.capabilities().require(Capability::BranchCreate)?;
             capi.branch_create(path, name).map_err(map_capi_error)?;
-            return Ok(capi_output("{\"branch_created\":true}".into(), "lore_branch_create"));
+            return Ok(capi_output(
+                "{\"branch_created\":true}".into(),
+                "lore_branch_create",
+            ));
         }
         self.cli.branch_create(path, name, progress)
     }
-    fn branch_switch(&self, path: &Path, name: &str, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn branch_switch(
+        &self,
+        path: &Path,
+        name: &str,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         self.cli.branch_switch(path, name, progress)
     }
-    fn branch_archive(&self, path: &Path, name: &str, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn branch_archive(
+        &self,
+        path: &Path,
+        name: &str,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         self.cli.branch_archive(path, name, progress)
     }
-    fn merge_branch(&self, path: &Path, branch: &str, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn merge_branch(
+        &self,
+        path: &Path,
+        branch: &str,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         self.cli.merge_branch(path, branch, progress)
     }
-    fn resolve_conflict(&self, path: &Path, strategy: &str, paths: &[String], progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn resolve_conflict(
+        &self,
+        path: &Path,
+        strategy: &str,
+        paths: &[String],
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         self.cli.resolve_conflict(path, strategy, paths, progress)
     }
-    fn push(&self, path: &Path, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn push(
+        &self,
+        path: &Path,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
             self.capabilities().require(Capability::Push)?;
             capi.push_branch(path, "", false).map_err(map_capi_error)?;
@@ -1328,17 +1496,30 @@ impl LorePort for CapiLorePort {
         }
         self.cli.push(path, progress)
     }
-    fn sync(&self, path: &Path, remote: bool, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn sync(
+        &self,
+        path: &Path,
+        remote: bool,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
             if !remote {
                 self.capabilities().require(Capability::Sync)?;
-                capi.sync_revision(path, "", false).map_err(map_capi_error)?;
-                return Ok(capi_output("{\"synced\":true}".into(), "lore_revision_sync"));
+                capi.sync_revision(path, "", false)
+                    .map_err(map_capi_error)?;
+                return Ok(capi_output(
+                    "{\"synced\":true}".into(),
+                    "lore_revision_sync",
+                ));
             }
         }
         self.cli.sync(path, remote, progress)
     }
-    fn verify(&self, path: &Path, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn verify(
+        &self,
+        path: &Path,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         if let Some(capi) = self.capi_or_cli() {
             self.capabilities().require(Capability::Verify)?;
             let report = capi.verify_repository(path).map_err(map_capi_error)?;
@@ -1354,13 +1535,21 @@ impl LorePort for CapiLorePort {
                 .map(|h| format!("\"{}\"", escape(h)))
                 .unwrap_or_else(|| "null".into());
             return Ok(capi_output(
-                format!("{{\"ok\":true,\"healed_staged_state\":{},\"fragments_checked\":{}}}", healed, report.fragments_checked),
+                format!(
+                    "{{\"ok\":true,\"healed_staged_state\":{},\"fragments_checked\":{}}}",
+                    healed, report.fragments_checked
+                ),
                 "lore_repository_verify_state",
             ));
         }
         self.cli.verify(path, progress)
     }
-    fn fragment_query(&self, path: &Path, address: &str, progress: ProgressCallback<'_>) -> Result<CommandOutput, AdapterError> {
+    fn fragment_query(
+        &self,
+        path: &Path,
+        address: &str,
+        progress: ProgressCallback<'_>,
+    ) -> Result<CommandOutput, AdapterError> {
         self.cli.fragment_query(path, address, progress)
     }
 }
@@ -1796,7 +1985,6 @@ mod tests {
         let _ = call_status;
     }
 
-
     #[test]
     fn capi_lore_port_wires_local_operations_when_library_available() {
         if !Path::new(CAPI_DEFAULT_LIB).exists() {
@@ -1812,11 +2000,18 @@ mod tests {
         port.stage(&dir, &["a.txt".into()], &mut cb).unwrap();
         port.commit(&dir, "first", None, &mut cb).unwrap();
         let status = port.status(&dir, true, &mut cb).unwrap();
-        assert!(status.stdout.contains("\"branch_name\":\"main\"") || status.stdout.contains("\"branch\":\"main\""));
+        assert!(
+            status.stdout.contains("\"branch_name\":\"main\"")
+                || status.stdout.contains("\"branch\":\"main\"")
+        );
         assert!(status.stdout.contains("\"revision_number\":1"));
         port.branch_create(&dir, "feature-port", &mut cb).unwrap();
         let branches = port.branch_list(&dir, &mut cb).unwrap();
-        assert!(branches.stdout.contains("main"), "branch list output: {:?}", branches.stdout);
+        assert!(
+            branches.stdout.contains("main"),
+            "branch list output: {:?}",
+            branches.stdout
+        );
         assert!(branches.stdout.contains("feature-port"));
         let history = port.log(&dir, &mut cb).unwrap();
         assert!(history.stdout.contains("#1"));
@@ -1824,7 +2019,12 @@ mod tests {
         assert!(verify.stdout.contains("\"ok\":true"));
         let token = CancelToken::new();
         token.cancel();
-        assert_eq!(port.commit(&dir, "cancelled", Some(&token), &mut cb).unwrap_err().code(), "CANCELLED");
+        assert_eq!(
+            port.commit(&dir, "cancelled", Some(&token), &mut cb)
+                .unwrap_err()
+                .code(),
+            "CANCELLED"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

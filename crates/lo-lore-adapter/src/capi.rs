@@ -18,7 +18,10 @@ struct LoreString {
 
 impl LoreString {
     fn from_bytes(bytes: &str) -> Self {
-        Self { ptr: bytes.as_ptr(), len: bytes.len() }
+        Self {
+            ptr: bytes.as_ptr(),
+            len: bytes.len(),
+        }
     }
 }
 
@@ -327,7 +330,11 @@ extern "C" fn on_event(event: *const LoreEvent, user_context: u64) {
                 is_current: data.is_current != 0,
                 archived: data.archived != 0,
             };
-            state.branches.lock().unwrap_or_else(|e| e.into_inner()).push(entry);
+            state
+                .branches
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(entry);
         }
         167 => {
             let data = unsafe { &*(payload as *const LoreHistoryEntryData) };
@@ -354,19 +361,21 @@ extern "C" fn on_event(event: *const LoreEvent, user_context: u64) {
             } else {
                 None
             };
-            state.verify.lock().unwrap_or_else(|e| e.into_inner()).healed_staged_state = healed;
+            state
+                .verify
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .healed_staged_state = healed;
         }
-        148 => {
-            unsafe {
-                let error = *(payload.add(88) as *const LoreString);
-                let error = read_lore_string(error);
-                let mut verify = state.verify.lock().unwrap_or_else(|e| e.into_inner());
-                verify.fragments_checked += 1;
-                if !error.is_empty() {
-                    verify.errors.push(error);
-                }
+        148 => unsafe {
+            let error = *(payload.add(88) as *const LoreString);
+            let error = read_lore_string(error);
+            let mut verify = state.verify.lock().unwrap_or_else(|e| e.into_inner());
+            verify.fragments_checked += 1;
+            if !error.is_empty() {
+                verify.errors.push(error);
             }
-        }
+        },
         _ => {}
     }
 }
@@ -478,13 +487,17 @@ impl std::error::Error for CapiError {}
 
 impl CapiLore {
     pub fn load_default() -> Result<Self, CapiError> {
-        let path = std::env::var("LO_LORE_CAPI_LIB").unwrap_or_else(|_| CAPI_DEFAULT_LIB.to_string());
+        let path =
+            std::env::var("LO_LORE_CAPI_LIB").unwrap_or_else(|_| CAPI_DEFAULT_LIB.to_string());
         Self::load(Path::new(&path))
     }
 
     pub fn load(path: &Path) -> Result<Self, CapiError> {
         if !path.exists() {
-            return Err(CapiError(format!("Lore CAPI library not found: {}", path.display())));
+            return Err(CapiError(format!(
+                "Lore CAPI library not found: {}",
+                path.display()
+            )));
         }
         // SAFETY: loading a caller-selected dynamic library is inherently
         // unsafe; the path comes from deployment configuration.
@@ -538,7 +551,21 @@ impl CapiLore {
             *lib.get::<ShutdownFn>(b"lore_shutdown\0")
                 .map_err(|e| CapiError(format!("symbol lore_shutdown: {e}")))?
         };
-        Ok(Self { lib, create_repository, file_stage, revision_commit, branch_push, revision_sync, repository_status, branch_create, branch_list, revision_history, repository_clone, repository_verify, shutdown })
+        Ok(Self {
+            lib,
+            create_repository,
+            file_stage,
+            revision_commit,
+            branch_push,
+            revision_sync,
+            repository_status,
+            branch_create,
+            branch_list,
+            revision_history,
+            repository_clone,
+            repository_verify,
+            shutdown,
+        })
     }
 
     /// Create an offline repository at `repository_path` using the public API.
@@ -559,18 +586,31 @@ impl CapiLore {
         let state = CallbackState::new();
         let args = LoreRepositoryCreateArgs {
             repository_url: name,
-            description: LoreString { ptr: ptr::null(), len: 0 },
-            id: LoreString { ptr: ptr::null(), len: 0 },
+            description: LoreString {
+                ptr: ptr::null(),
+                len: 0,
+            },
+            id: LoreString {
+                ptr: ptr::null(),
+                len: 0,
+            },
             vfs: 0,
             use_shared_store: 0,
-            shared_store_path: LoreString { ptr: ptr::null(), len: 0 },
+            shared_store_path: LoreString {
+                ptr: ptr::null(),
+                len: 0,
+            },
         };
         let rc = unsafe { (self.create_repository)(&globals, &args, callback_config(&state)) };
         check_call("lore_repository_create", rc, &state)
     }
 
     /// Create a repository connected to a remote URL.
-    pub fn create_remote_repository(&self, repository_path: &Path, url: &str) -> Result<(), CapiError> {
+    pub fn create_remote_repository(
+        &self,
+        repository_path: &Path,
+        url: &str,
+    ) -> Result<(), CapiError> {
         let path = repository_path
             .to_str()
             .ok_or_else(|| CapiError("repository path is not UTF-8".into()))?;
@@ -582,11 +622,20 @@ impl CapiLore {
         };
         let args = LoreRepositoryCreateArgs {
             repository_url: LoreString::from_bytes(url),
-            description: LoreString { ptr: ptr::null(), len: 0 },
-            id: LoreString { ptr: ptr::null(), len: 0 },
+            description: LoreString {
+                ptr: ptr::null(),
+                len: 0,
+            },
+            id: LoreString {
+                ptr: ptr::null(),
+                len: 0,
+            },
             vfs: 0,
             use_shared_store: 0,
-            shared_store_path: LoreString { ptr: ptr::null(), len: 0 },
+            shared_store_path: LoreString {
+                ptr: ptr::null(),
+                len: 0,
+            },
         };
         let state = CallbackState::new();
         let rc = unsafe { (self.create_repository)(&globals, &args, callback_config(&state)) };
@@ -594,7 +643,12 @@ impl CapiLore {
     }
 
     /// Push the current (or named) branch to the remote through the public C API.
-    pub fn push_branch(&self, repository_path: &Path, branch: &str, fast_forward_merge: bool) -> Result<(), CapiError> {
+    pub fn push_branch(
+        &self,
+        repository_path: &Path,
+        branch: &str,
+        fast_forward_merge: bool,
+    ) -> Result<(), CapiError> {
         let path = repository_path
             .to_str()
             .ok_or_else(|| CapiError("repository path is not UTF-8".into()))?;
@@ -614,7 +668,12 @@ impl CapiLore {
     }
 
     /// Sync the working tree to a revision (empty = branch tip) through the public C API.
-    pub fn sync_revision(&self, repository_path: &Path, revision: &str, reset: bool) -> Result<(), CapiError> {
+    pub fn sync_revision(
+        &self,
+        repository_path: &Path,
+        revision: &str,
+        reset: bool,
+    ) -> Result<(), CapiError> {
         let path = repository_path
             .to_str()
             .ok_or_else(|| CapiError("repository path is not UTF-8".into()))?;
@@ -624,7 +683,10 @@ impl CapiLore {
             g.working_directory = LoreString::from_bytes(path);
             g
         };
-        let empty_array = LoreStringArray { ptr: ptr::null(), count: 0 };
+        let empty_array = LoreStringArray {
+            ptr: ptr::null(),
+            count: 0,
+        };
         let args = LoreRevisionSyncArgs {
             revision: LoreString::from_bytes(revision),
             forward_changes: 0,
@@ -633,7 +695,10 @@ impl CapiLore {
             dependency_tags: empty_array,
             dependency_recursive: 0,
             dependency_depth_limit: 0,
-            view: LoreString { ptr: ptr::null(), len: 0 },
+            view: LoreString {
+                ptr: ptr::null(),
+                len: 0,
+            },
         };
         let state = CallbackState::new();
         let rc = unsafe { (self.revision_sync)(&globals, &args, callback_config(&state)) };
@@ -655,7 +720,10 @@ impl CapiLore {
         };
         let strings: Vec<LoreString> = paths.iter().map(|p| LoreString::from_bytes(p)).collect();
         let args = LoreFileStageArgs {
-            paths: LoreStringArray { ptr: strings.as_ptr(), count: strings.len() },
+            paths: LoreStringArray {
+                ptr: strings.as_ptr(),
+                count: strings.len(),
+            },
             case_change: 0,
             scan: 0,
         };
@@ -685,12 +753,19 @@ impl CapiLore {
             sync_point: 0,
             revision_only: 1,
             count: 0,
-            paths: LoreStringArray { ptr: ptr::null(), count: 0 },
+            paths: LoreStringArray {
+                ptr: ptr::null(),
+                count: 0,
+            },
         };
         let state = CallbackState::new();
         let rc = unsafe { (self.repository_status)(&globals, &args, callback_config(&state)) };
         check_call("lore_repository_status", rc, &state)?;
-        state.revision.into_inner().unwrap_or_else(|e| e.into_inner()).ok_or_else(|| CapiError("lore_repository_status returned no revision event".into()))
+        state
+            .revision
+            .into_inner()
+            .unwrap_or_else(|e| e.into_inner())
+            .ok_or_else(|| CapiError("lore_repository_status returned no revision event".into()))
     }
 
     /// Commit staged changes through the public C API.
@@ -706,8 +781,14 @@ impl CapiLore {
             g.local = 1;
             g
         };
-        let empty = LoreString { ptr: ptr::null(), len: 0 };
-        let empty_array = LoreStringArray { ptr: ptr::null(), count: 0 };
+        let empty = LoreString {
+            ptr: ptr::null(),
+            len: 0,
+        };
+        let empty_array = LoreStringArray {
+            ptr: ptr::null(),
+            count: 0,
+        };
         let args = LoreRevisionCommitArgs {
             message: LoreString::from_bytes(message),
             link: empty,
@@ -718,7 +799,10 @@ impl CapiLore {
             layer_messages: empty_array,
             metadata_keys: empty_array,
             metadata_values: empty_array,
-            metadata_formats: LoreMetadataTypeArray { ptr: ptr::null(), count: 0 },
+            metadata_formats: LoreMetadataTypeArray {
+                ptr: ptr::null(),
+                count: 0,
+            },
         };
         let state = CallbackState::new();
         let rc = unsafe { (self.revision_commit)(&globals, &args, callback_config(&state)) };
@@ -741,9 +825,18 @@ impl CapiLore {
         let state = CallbackState::new();
         let args = LoreBranchCreateArgs {
             branch: LoreString::from_bytes(branch),
-            category: LoreString { ptr: ptr::null(), len: 0 },
-            id: LoreString { ptr: ptr::null(), len: 0 },
-            scope: LoreString { ptr: ptr::null(), len: 0 },
+            category: LoreString {
+                ptr: ptr::null(),
+                len: 0,
+            },
+            id: LoreString {
+                ptr: ptr::null(),
+                len: 0,
+            },
+            scope: LoreString {
+                ptr: ptr::null(),
+                len: 0,
+            },
         };
         let rc = unsafe { (self.branch_create)(&globals, &args, callback_config(&state)) };
         check_call("lore_branch_create", rc, &state)
@@ -764,16 +857,31 @@ impl CapiLore {
         })
     }
 
-    pub fn branch_list(&self, repository_path: &Path, archived: bool) -> Result<Vec<BranchEntry>, CapiError> {
+    pub fn branch_list(
+        &self,
+        repository_path: &Path,
+        archived: bool,
+    ) -> Result<Vec<BranchEntry>, CapiError> {
         let globals = self.offline_globals(repository_path)?;
-        let args = LoreBranchListArgs { archived: u8::from(archived) };
+        let args = LoreBranchListArgs {
+            archived: u8::from(archived),
+        };
         let state = CallbackState::new();
         let rc = unsafe { (self.branch_list)(&globals, &args, callback_config(&state)) };
         check_call("lore_branch_list", rc, &state)?;
-        Ok(state.branches.into_inner().unwrap_or_else(|e| e.into_inner()))
+        Ok(state
+            .branches
+            .into_inner()
+            .unwrap_or_else(|e| e.into_inner()))
     }
 
-    pub fn history(&self, repository_path: &Path, revision: &str, branch: &str, length: u32) -> Result<Vec<HistoryEntry>, CapiError> {
+    pub fn history(
+        &self,
+        repository_path: &Path,
+        revision: &str,
+        branch: &str,
+        length: u32,
+    ) -> Result<Vec<HistoryEntry>, CapiError> {
         let globals = self.offline_globals(repository_path)?;
         let args = LoreRevisionHistoryArgs {
             revision: LoreString::from_bytes(revision),
@@ -785,13 +893,19 @@ impl CapiLore {
         let state = CallbackState::new();
         let rc = unsafe { (self.revision_history)(&globals, &args, callback_config(&state)) };
         check_call("lore_revision_history", rc, &state)?;
-        Ok(state.history.into_inner().unwrap_or_else(|e| e.into_inner()))
+        Ok(state
+            .history
+            .into_inner()
+            .unwrap_or_else(|e| e.into_inner()))
     }
 
     pub fn verify_repository(&self, repository_path: &Path) -> Result<VerifyReport, CapiError> {
         let globals = self.offline_globals(repository_path)?;
         let args = LoreRepositoryVerifyStateArgs {
-            path: LoreString { ptr: ptr::null(), len: 0 },
+            path: LoreString {
+                ptr: ptr::null(),
+                len: 0,
+            },
             heal: 0,
         };
         let state = CallbackState::new();
@@ -800,13 +914,19 @@ impl CapiLore {
         Ok(state.verify.into_inner().unwrap_or_else(|e| e.into_inner()))
     }
 
-    pub fn clone_repository(&self, repository_url: &str, repository_path: &Path, branch: Option<&str>) -> Result<CloneReport, CapiError> {
+    pub fn clone_repository(
+        &self,
+        repository_url: &str,
+        repository_path: &Path,
+        branch: Option<&str>,
+    ) -> Result<CloneReport, CapiError> {
         let path = repository_path
             .to_str()
             .ok_or_else(|| CapiError("repository path is not UTF-8".into()))?;
         if let Some(parent) = repository_path.parent() {
             if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent).map_err(|e| CapiError(format!("create clone parent: {e}")))?;
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| CapiError(format!("create clone parent: {e}")))?;
             }
         }
         let globals = unsafe {
@@ -814,8 +934,14 @@ impl CapiLore {
             g.repository_path = LoreString::from_bytes(path);
             g
         };
-        let empty = LoreString { ptr: ptr::null(), len: 0 };
-        let empty_array = LoreStringArray { ptr: ptr::null(), count: 0 };
+        let empty = LoreString {
+            ptr: ptr::null(),
+            len: 0,
+        };
+        let empty_array = LoreStringArray {
+            ptr: ptr::null(),
+            count: 0,
+        };
         let args = LoreRepositoryCloneArgs {
             repository_url: LoreString::from_bytes(repository_url),
             revision: LoreString::from_bytes(branch.unwrap_or("")),
@@ -840,14 +966,20 @@ impl CapiLore {
         let rc = unsafe { (self.repository_clone)(&globals, &args, callback_config(&state)) };
         check_call("lore_repository_clone", rc, &state)?;
         let report = self.status(repository_path)?;
-        Ok(CloneReport { branch: report.branch_name, revision: report.revision })
+        Ok(CloneReport {
+            branch: report.branch_name,
+            revision: report.revision,
+        })
     }
 }
 
 fn callback_config(state: &CallbackState) -> LoreEventCallbackConfig {
     // CallbackState lives on the caller's stack; synchronous calls deliver all
     // events before returning.
-    LoreEventCallbackConfig { user_context: state as *const CallbackState as u64, func: Some(on_event) }
+    LoreEventCallbackConfig {
+        user_context: state as *const CallbackState as u64,
+        func: Some(on_event),
+    }
 }
 
 fn check_call(name: &str, rc: i32, state: &CallbackState) -> Result<(), CapiError> {
@@ -877,12 +1009,14 @@ impl CapiLore {
 mod tests {
     use super::*;
 
-
     #[test]
     fn pushes_commit_to_real_loreserver_and_clone_sees_it() {
         const LORE: &str = "/tmp/lore-target/release/lore";
         const SERVER: &str = "/tmp/lore-target/release/loreserver";
-        if !Path::new(CAPI_DEFAULT_LIB).exists() || !Path::new(LORE).exists() || !Path::new(SERVER).exists() {
+        if !Path::new(CAPI_DEFAULT_LIB).exists()
+            || !Path::new(LORE).exists()
+            || !Path::new(SERVER).exists()
+        {
             return;
         }
         let root = std::env::temp_dir().join(format!("lo-capi-push-{}", std::process::id()));
@@ -915,7 +1049,10 @@ mod tests {
             .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while std::net::TcpStream::connect(("127.0.0.1", http_port)).is_err() {
-            assert!(std::time::Instant::now() < deadline, "loreserver did not listen");
+            assert!(
+                std::time::Instant::now() < deadline,
+                "loreserver did not listen"
+            );
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         let url = format!("lore://127.0.0.1:{port}/capi-push");
@@ -928,7 +1065,10 @@ mod tests {
         let c_repo = root.join("capi-clone");
         let report = lore.clone_repository(&url, &c_repo, None).unwrap();
         assert_eq!(report.branch, "main");
-        assert_eq!(std::fs::read_to_string(c_repo.join("remote.txt")).unwrap(), "from capi\n");
+        assert_eq!(
+            std::fs::read_to_string(c_repo.join("remote.txt")).unwrap(),
+            "from capi\n"
+        );
         let out = std::process::Command::new(LORE)
             .args(["clone", &url])
             .arg(&clone)
@@ -938,8 +1078,15 @@ mod tests {
             .unwrap();
         let _ = server.kill();
         let _ = server.wait();
-        assert!(out.status.success(), "clone stderr: {}", String::from_utf8_lossy(&out.stderr));
-        assert_eq!(std::fs::read_to_string(clone.join("remote.txt")).unwrap(), "from capi\n");
+        assert!(
+            out.status.success(),
+            "clone stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            std::fs::read_to_string(clone.join("remote.txt")).unwrap(),
+            "from capi\n"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -960,9 +1107,16 @@ mod tests {
             .current_dir(&dir)
             .output()
             .unwrap();
-        assert!(out.status.success(), "status stderr: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "status stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let text = String::from_utf8_lossy(&out.stdout);
-        assert!(text.contains("branch") || text.contains("revision"), "status output: {text}");
+        assert!(
+            text.contains("branch") || text.contains("revision"),
+            "status output: {text}"
+        );
         std::fs::write(dir.join("seed.txt"), "hello\n").unwrap();
         lore.stage_files(&dir, &["seed.txt"]).unwrap();
         lore.commit(&dir, "initial commit").unwrap();
@@ -976,9 +1130,16 @@ mod tests {
             .current_dir(&dir)
             .output()
             .unwrap();
-        assert!(branches.status.success(), "branch list stderr: {}", String::from_utf8_lossy(&branches.stderr));
+        assert!(
+            branches.status.success(),
+            "branch list stderr: {}",
+            String::from_utf8_lossy(&branches.stderr)
+        );
         let listed = String::from_utf8_lossy(&branches.stdout);
-        assert!(listed.contains("feature-capi"), "branch list output: {listed}");
+        assert!(
+            listed.contains("feature-capi"),
+            "branch list output: {listed}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

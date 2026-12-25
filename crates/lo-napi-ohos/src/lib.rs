@@ -120,26 +120,42 @@ mod napi {
             match quote {
                 Some(q) if ch == q => quote = None,
                 Some(_) if ch == '\\' => {
-                    if let Some(next) = chars.next() { cur.push(next); } else { cur.push('\\'); }
+                    if let Some(next) = chars.next() {
+                        cur.push(next);
+                    } else {
+                        cur.push('\\');
+                    }
                 }
                 Some(_) => cur.push(ch),
                 None if ch == '"' || ch == '\'' => quote = Some(ch),
                 None if ch.is_whitespace() => {
-                    if !cur.is_empty() { out.push(std::mem::take(&mut cur)); }
+                    if !cur.is_empty() {
+                        out.push(std::mem::take(&mut cur));
+                    }
                 }
                 None if ch == '\\' => {
-                    if let Some(next) = chars.next() { cur.push(next); } else { cur.push('\\'); }
+                    if let Some(next) = chars.next() {
+                        cur.push(next);
+                    } else {
+                        cur.push('\\');
+                    }
                 }
                 None => cur.push(ch),
             }
         }
-        if quote.is_some() { return Err("unterminated quote in VCS command".to_string()); }
-        if !cur.is_empty() { out.push(cur); }
+        if quote.is_some() {
+            return Err("unterminated quote in VCS command".to_string());
+        }
+        if !cur.is_empty() {
+            out.push(cur);
+        }
         Ok(out)
     }
 
     fn staged_bin(src: &Path, bin_dir: &Path) -> Result<PathBuf, String> {
-        let name = src.file_name().ok_or_else(|| format!("bad binary name {}", src.display()))?;
+        let name = src
+            .file_name()
+            .ok_or_else(|| format!("bad binary name {}", src.display()))?;
         let dst = bin_dir.join(name);
         let needs_copy = match (fs::metadata(src), fs::metadata(&dst)) {
             (Ok(sm), Ok(dm)) => sm.len() != dm.len(),
@@ -147,7 +163,8 @@ mod napi {
             (Err(e), _) => return Err(format!("metadata {}: {e}", src.display())),
         };
         if needs_copy {
-            fs::copy(src, &dst).map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))?;
+            fs::copy(src, &dst)
+                .map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))?;
         }
         let mut perms = fs::metadata(&dst)
             .map_err(|e| format!("metadata {}: {e}", dst.display()))?
@@ -164,10 +181,15 @@ mod napi {
             PathBuf::from("/data/local/tmp/ld-musl-aarch64.so.1"),
             bin_dir.join("ld-musl-aarch64.so.1"),
         ] {
-            if cand.exists() { return Some(cand); }
+            if cand.exists() {
+                return Some(cand);
+            }
         }
         let dst = bin_dir.join("ld-musl-aarch64.so.1");
-        for src in ["/lib/ld-musl-aarch64.so.1", "/system/lib/ld-musl-aarch64.so.1"] {
+        for src in [
+            "/lib/ld-musl-aarch64.so.1",
+            "/system/lib/ld-musl-aarch64.so.1",
+        ] {
             if let Ok(bytes) = fs::read(src) {
                 if fs::write(&dst, bytes).is_ok() {
                     let _ = fs::set_permissions(&dst, fs::Permissions::from_mode(0o755));
@@ -192,11 +214,16 @@ mod napi {
         // HAP-exec permissions, use bundled binaries directly.
         let tmp_cli = PathBuf::from("/data/local/tmp/lo_ohos_cli");
         let tmp_lore = PathBuf::from("/data/local/tmp/lo_ohos_lore");
-        let preload_ok = dir == PathBuf::from("/data/local/tmp")
-            && tmp_cli.exists()
-            && tmp_lore.exists();
+        let preload_ok =
+            dir == PathBuf::from("/data/local/tmp") && tmp_cli.exists() && tmp_lore.exists();
         if !preload_ok {
-            return Err(format!("debug preload dir={} dir_eq={} cli={} lore={}", dir.display(), dir == PathBuf::from("/data/local/tmp"), tmp_cli.exists(), tmp_lore.exists()));
+            return Err(format!(
+                "debug preload dir={} dir_eq={} cli={} lore={}",
+                dir.display(),
+                dir == PathBuf::from("/data/local/tmp"),
+                tmp_cli.exists(),
+                tmp_lore.exists()
+            ));
         }
         let (cli_exec, lore_exec) = if preload_ok {
             (PathBuf::from("lo_ohos_cli"), PathBuf::from("lo_ohos_lore"))
@@ -222,17 +249,27 @@ mod napi {
                 line = tail.trim().to_string();
             }
             let mut args = split_args(&line)?;
-            let is_init = matches!(args.first().map(String::as_str), Some("init") | Some("clone"));
-            let cli_full = if cli_exec.is_absolute() { cli_exec.clone() } else { dir.join(&cli_exec) };
-            let mut full = vec![cli_full.to_string_lossy().into_owned(), "--json".to_string()];
+            let is_init = matches!(
+                args.first().map(String::as_str),
+                Some("init") | Some("clone")
+            );
+            let cli_full = if cli_exec.is_absolute() {
+                cli_exec.clone()
+            } else {
+                dir.join(&cli_exec)
+            };
+            let mut full = vec![
+                cli_full.to_string_lossy().into_owned(),
+                "--json".to_string(),
+            ];
             if !is_init {
                 full.push("--repo".to_string());
                 full.push(current_repo.to_string_lossy().into_owned());
             }
             full.append(&mut args);
             let log_path = home.join("lo-vcs-command.log");
-            let sink = File::create(&log_path)
-                .map_err(|e| format!("open command log failed: {e}"))?;
+            let sink =
+                File::create(&log_path).map_err(|e| format!("open command log failed: {e}"))?;
             let mut full_exec = full.clone();
             full_exec[0] = cli_full.to_string_lossy().into_owned();
             // Spawn through /system/bin/sh so the exec target is always an
@@ -253,12 +290,28 @@ mod napi {
             let mut child = cmd
                 .env("HOME", &home)
                 .env("TMPDIR", &home)
-                .env("LO_LORE_BIN", if lore_exec.is_absolute() { lore_exec.clone() } else { dir.join(&lore_exec) })
+                .env(
+                    "LO_LORE_BIN",
+                    if lore_exec.is_absolute() {
+                        lore_exec.clone()
+                    } else {
+                        dir.join(&lore_exec)
+                    },
+                )
                 .env("LO_IDENTITY", "ohos-client@localhost")
                 .stdout(Stdio::from(sink.try_clone().map_err(|e| e.to_string())?))
                 .stderr(Stdio::from(sink))
                 .spawn()
-                .map_err(|e| format!("spawn lo failed (bin={}, loader={}): {e}", full_exec[0], loader.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "<none>".into())))?;
+                .map_err(|e| {
+                    format!(
+                        "spawn lo failed (bin={}, loader={}): {e}",
+                        full_exec[0],
+                        loader
+                            .as_ref()
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "<none>".into())
+                    )
+                })?;
             let deadline = Instant::now() + Duration::from_secs(180);
             let status = loop {
                 if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
@@ -272,7 +325,10 @@ mod napi {
                 thread::sleep(Duration::from_millis(50));
             };
             let text = fs::read_to_string(&log_path).unwrap_or_default();
-            output.push_str(&format!("$ lo {line} -> {}\n{text}\n", status.code().unwrap_or(-1)));
+            output.push_str(&format!(
+                "$ lo {line} -> {}\n{text}\n",
+                status.code().unwrap_or(-1)
+            ));
             let _ = fs::remove_file(&log_path);
             if !status.success() {
                 return Err(format!("lo {line} failed ({}): {text}", status));
@@ -343,12 +399,22 @@ mod napi {
         out
     }
 
-    unsafe fn callback_args(env: NapiEnv, info: NapiCallbackInfo) -> Result<Vec<NapiValue>, String> {
+    unsafe fn callback_args(
+        env: NapiEnv,
+        info: NapiCallbackInfo,
+    ) -> Result<Vec<NapiValue>, String> {
         let mut argc = 2usize;
         let mut argv = [ptr::null_mut(); 2];
         check(
             env,
-            napi_get_cb_info(env, info, &mut argc, argv.as_mut_ptr(), ptr::null_mut(), ptr::null_mut()),
+            napi_get_cb_info(
+                env,
+                info,
+                &mut argc,
+                argv.as_mut_ptr(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            ),
             "napi_get_cb_info",
         )?;
         Ok(argv[..argc.min(2)].to_vec())
@@ -376,7 +442,12 @@ mod napi {
             let handle = host.open_file(&path, false, true)?;
             let file = match handle {
                 ResourceHandle::File(f) => f,
-                _ => return Err(lo_host::HostError::new("INVALID_HANDLE", "expected file handle")),
+                _ => {
+                    return Err(lo_host::HostError::new(
+                        "INVALID_HANDLE",
+                        "expected file handle",
+                    ))
+                }
             };
             let written = host.write_file(&file, 0, content.as_bytes())?;
             host.fsync_file(&file)?;
@@ -407,7 +478,12 @@ mod napi {
             let handle = host.open_file(&path, true, false)?;
             let file = match handle {
                 ResourceHandle::File(f) => f,
-                _ => return Err(lo_host::HostError::new("INVALID_HANDLE", "expected file handle")),
+                _ => {
+                    return Err(lo_host::HostError::new(
+                        "INVALID_HANDLE",
+                        "expected file handle",
+                    ))
+                }
             };
             let size = host.file_size(&file)?;
             let bytes = host.read_file(&file, 0, size as usize)?;
@@ -440,7 +516,10 @@ mod napi {
         }
     }
 
-    fn prop(name: &'static CStr, method: unsafe extern "C" fn(NapiEnv, NapiCallbackInfo) -> NapiValue) -> NapiPropertyDescriptor {
+    fn prop(
+        name: &'static CStr,
+        method: unsafe extern "C" fn(NapiEnv, NapiCallbackInfo) -> NapiValue,
+    ) -> NapiPropertyDescriptor {
         NapiPropertyDescriptor {
             utf8name: name.as_ptr(),
             name: ptr::null_mut(),
@@ -491,7 +570,10 @@ mod napi {
     }
 
     #[no_mangle]
-    pub unsafe extern "C" fn napi_register_module_v1(env: NapiEnv, exports: NapiValue) -> NapiValue {
+    pub unsafe extern "C" fn napi_register_module_v1(
+        env: NapiEnv,
+        exports: NapiValue,
+    ) -> NapiValue {
         init(env, exports)
     }
 }

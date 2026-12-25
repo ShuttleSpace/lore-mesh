@@ -120,6 +120,22 @@ def main():
     restored = tmp / 'restored-state'
     rr = run([str(SERVER), 'restore', '--snapshot', str(snap1), '--target', str(restored)])
     assert json.loads(rr.stdout)['verified'] is True
+    # Partitioned control entities live in SQLite domain_aggregates inside state.db;
+    # verify the snapshot/restore path copied and validated them with the main DB.
+    import sqlite3
+    con = sqlite3.connect(restored / 'state.db')
+    try:
+        assert con.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+        repo_aggs = con.execute(
+            "SELECT state_json FROM domain_aggregates WHERE kind='control.repo' AND aggregate_id=?", (rid,)
+        ).fetchall()
+        assert repo_aggs and 'dr-repo' in repo_aggs[0][0], repo_aggs
+        id_aggs = con.execute(
+            "SELECT state_json FROM domain_aggregates WHERE kind='control.identity' AND aggregate_id=?", (iid,)
+        ).fetchall()
+        assert id_aggs and 'alice' in id_aggs[0][0], id_aggs
+    finally:
+        con.close()
     p2 = start_server(restored, free_port())
     port2 = int([a for a in p2.args if a.startswith('127.0.0.1:')][0].split(':')[1])
     base2 = f'http://127.0.0.1:{port2}'

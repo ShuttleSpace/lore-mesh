@@ -1,10 +1,8 @@
 use crate::json::{self, Json};
 use crate::model::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use lo_domain::{Branch, BranchId, BranchState, RepoId, Repository, RevisionId, TaskState};
 use rustls::{ServerConfig as TlsServerConfig, ServerConnection, StreamOwned};
-use lo_domain::{
-    Branch, BranchId, BranchState, RepoId, Repository, RevisionId, TaskState,
-};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -34,11 +32,13 @@ pub fn backup_control_db(state_dir: &Path, dest: &Path) -> Result<(), String> {
         .map_err(|e| format!("backup control db: {e}"))
 }
 pub const MAX_FRAME_PAYLOAD: usize = 1024 * 1024;
+pub const MAX_GRPC_FRAME_PAYLOAD: usize = 64 * 1024;
 const SSE_MAX_SECONDS: u64 = 30;
 
 #[derive(Clone, Debug)]
 pub struct ServerConfig {
     pub bind: String,
+    pub grpc_bind: Option<String>,
     pub state_dir: PathBuf,
     pub allow_public: bool,
     pub trusted_proxies: Vec<String>,
@@ -60,6 +60,7 @@ impl ServerConfig {
     pub fn loopback(bind: &str, state_dir: PathBuf) -> Self {
         Self {
             bind: bind.to_string(),
+            grpc_bind: None,
             state_dir,
             allow_public: false,
             trusted_proxies: vec![],
@@ -99,6 +100,23 @@ impl ServerConfig {
         }
         if self.max_connections == 0 {
             return Err("max_connections must be greater than zero".into());
+        }
+        if let Some(grpc) = &self.grpc_bind {
+            let addr: SocketAddr = grpc
+                .parse()
+                .map_err(|_| format!("invalid grpc_bind address {grpc}"))?;
+            if !addr.ip().is_loopback() {
+                if !self.allow_public {
+                    return Err("non-loopback grpc_bind requires explicit --allow-public".into());
+                }
+                let tls_configured = self.tls_cert.is_some() && self.tls_key.is_some();
+                if !tls_configured && self.trusted_proxies.is_empty() {
+                    return Err(
+                        "public grpc_bind requires TLS certificate/key or explicit trusted reverse proxies"
+                            .into(),
+                    );
+                }
+            }
         }
         if let Some(url) = &self.audit_worm_url {
             let rest = url
@@ -551,6 +569,242 @@ impl WebState {
     }
 }
 
+const CONTROL_STATE_FORMAT: &str = "partitioned-v1";
+const CONTROL_META_KIND: &str = "control.meta";
+const CONTROL_META_ID: &str = "state";
+
+fn control_entries(st: &WebState) -> BTreeMap<(String, String), String> {
+    let mut out = BTreeMap::new();
+    out.insert(
+        (CONTROL_META_KIND.to_string(), CONTROL_META_ID.to_string()),
+        Json::s(CONTROL_STATE_FORMAT).dump(),
+    );
+    for (id, x) in &st.identities {
+        out.insert(
+            ("control.identity".to_string(), id.clone()),
+            x.to_json().dump(),
+        );
+    }
+    for (k, v) in &st.tokens {
+        out.insert(("control.token".to_string(), k.clone()), Json::s(v).dump());
+    }
+    for (id, x) in &st.devices {
+        out.insert(
+            ("control.device".to_string(), id.clone()),
+            x.to_json().dump(),
+        );
+    }
+    for (id, x) in &st.orgs {
+        out.insert(("control.org".to_string(), id.clone()), x.to_json().dump());
+    }
+    for (id, x) in &st.teams {
+        out.insert(("control.team".to_string(), id.clone()), x.to_json().dump());
+    }
+    for (id, x) in &st.repos {
+        out.insert(("control.repo".to_string(), id.clone()), x.to_json().dump());
+    }
+    for (k, x) in &st.policies {
+        out.insert(
+            ("control.policy".to_string(), k.clone()),
+            x.to_json().dump(),
+        );
+    }
+    for (id, x) in &st.approvals {
+        out.insert(
+            ("control.approval".to_string(), id.clone()),
+            x.to_json().dump(),
+        );
+    }
+    for (k, v) in &st.refs {
+        out.insert(("control.ref".to_string(), k.clone()), Json::s(v).dump());
+    }
+    for (id, x) in &st.capabilities {
+        out.insert(
+            ("control.capability".to_string(), id.clone()),
+            x.to_json().dump(),
+        );
+    }
+    for (k, v) in &st.cap_tokens {
+        out.insert(
+            ("control.cap_token".to_string(), k.clone()),
+            Json::s(v).dump(),
+        );
+    }
+    for (id, x) in &st.refresh_tokens {
+        out.insert(
+            ("control.refresh_token".to_string(), id.clone()),
+            x.to_json().dump(),
+        );
+    }
+    for (id, x) in &st.device_auths {
+        out.insert(
+            ("control.device_auth".to_string(), id.clone()),
+            x.to_json().dump(),
+        );
+    }
+    for (id, x) in &st.auth_codes {
+        out.insert(
+            ("control.auth_code".to_string(), id.clone()),
+            x.to_json().dump(),
+        );
+    }
+    out
+}
+
+fn control_meta_json(st: &WebState) -> String {
+    Json::obj(vec![
+        ("format", Json::s(CONTROL_STATE_FORMAT)),
+        ("next_id", Json::Num(st.next_id as i64)),
+        ("next_event_seq", Json::Num(st.next_event_seq as i64)),
+        ("next_audit_seq", Json::Num(st.next_audit_seq as i64)),
+    ])
+    .dump()
+}
+
+fn load_partitioned_web_state(
+    store: &lo_state_store::Store,
+    meta_raw: &str,
+) -> Result<Option<WebState>, String> {
+    match store
+        .get_aggregate(CONTROL_META_KIND, CONTROL_META_ID)
+        .map_err(|e| format!("load control meta: {e}"))?
+    {
+        None => return Ok(None),
+        Some(rec) => {
+            let marker: Json =
+                json::parse(&rec.state_json).map_err(|e| format!("parse control meta: {e}"))?;
+            if marker.as_str() != Some(CONTROL_STATE_FORMAT) {
+                return Err("unsupported control state format".into());
+            }
+        }
+    }
+    let meta = json::parse(meta_raw).map_err(|e| format!("parse control state json: {e}"))?;
+    let mut st = WebState::new();
+    st.next_id = meta.get_i64("next_id").unwrap_or(1).max(1) as u64;
+    st.next_event_seq = meta.get_i64("next_event_seq").unwrap_or(1).max(1) as u64;
+    st.next_audit_seq = meta.get_i64("next_audit_seq").unwrap_or(1).max(1) as u64;
+    for rec in store
+        .list_aggregates("control.identity")
+        .map_err(|e| format!("load identities: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse identity: {e}"))?;
+        let x = Identity::from_json(&v);
+        st.identities.insert(x.identity_id.clone(), x);
+    }
+    for rec in store
+        .list_aggregates("control.token")
+        .map_err(|e| format!("load tokens: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse token: {e}"))?;
+        let id = v
+            .as_str()
+            .ok_or_else(|| "token entry is not a string".to_string())?;
+        st.tokens.insert(rec.aggregate_id.clone(), id.to_string());
+    }
+    for rec in store
+        .list_aggregates("control.device")
+        .map_err(|e| format!("load devices: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse device: {e}"))?;
+        let x = Device::from_json(&v);
+        st.devices.insert(x.device_id.clone(), x);
+    }
+    for rec in store
+        .list_aggregates("control.org")
+        .map_err(|e| format!("load orgs: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse org: {e}"))?;
+        let x = Org::from_json(&v);
+        st.orgs.insert(x.org_id.clone(), x);
+    }
+    for rec in store
+        .list_aggregates("control.team")
+        .map_err(|e| format!("load teams: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse team: {e}"))?;
+        let x = Team::from_json(&v);
+        st.teams.insert(x.team_id.clone(), x);
+    }
+    for rec in store
+        .list_aggregates("control.repo")
+        .map_err(|e| format!("load repos: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse repo: {e}"))?;
+        let x = Repo::from_json(&v);
+        st.repos.insert(x.repo_id.clone(), x);
+    }
+    for rec in store
+        .list_aggregates("control.policy")
+        .map_err(|e| format!("load policies: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse policy: {e}"))?;
+        let x = BranchPolicy::from_json(&v);
+        st.policies.insert(rec.aggregate_id.clone(), x);
+    }
+    for rec in store
+        .list_aggregates("control.approval")
+        .map_err(|e| format!("load approvals: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse approval: {e}"))?;
+        let x = Approval::from_json(&v);
+        st.approvals.insert(x.approval_id.clone(), x);
+    }
+    for rec in store
+        .list_aggregates("control.ref")
+        .map_err(|e| format!("load refs: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse ref: {e}"))?;
+        let id = v
+            .as_str()
+            .ok_or_else(|| "ref entry is not a string".to_string())?;
+        st.refs.insert(rec.aggregate_id.clone(), id.to_string());
+    }
+    for rec in store
+        .list_aggregates("control.capability")
+        .map_err(|e| format!("load capabilities: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse capability: {e}"))?;
+        let x = Capability::from_json(&v);
+        st.capabilities.insert(x.cap_id.clone(), x);
+    }
+    for rec in store
+        .list_aggregates("control.cap_token")
+        .map_err(|e| format!("load capability tokens: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse capability token: {e}"))?;
+        let id = v
+            .as_str()
+            .ok_or_else(|| "capability token entry is not a string".to_string())?;
+        st.cap_tokens
+            .insert(rec.aggregate_id.clone(), id.to_string());
+    }
+    for rec in store
+        .list_aggregates("control.refresh_token")
+        .map_err(|e| format!("load refresh tokens: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse refresh token: {e}"))?;
+        let x = RefreshToken::from_json(&v);
+        st.refresh_tokens.insert(x.token_id.clone(), x);
+    }
+    for rec in store
+        .list_aggregates("control.device_auth")
+        .map_err(|e| format!("load device auths: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse device auth: {e}"))?;
+        let x = DeviceAuthorization::from_json(&v);
+        st.device_auths.insert(x.device_code_hash.clone(), x);
+    }
+    for rec in store
+        .list_aggregates("control.auth_code")
+        .map_err(|e| format!("load auth codes: {e}"))?
+    {
+        let v = json::parse(&rec.state_json).map_err(|e| format!("parse auth code: {e}"))?;
+        let x = AuthorizationCode::from_json(&v);
+        st.auth_codes.insert(x.code_hash.clone(), x);
+    }
+    Ok(Some(st))
+}
+
 fn hex(bytes: &[u8]) -> String {
     let mut out = String::new();
     for b in bytes {
@@ -624,7 +878,10 @@ fn generate_audit_key() -> Result<SigningKey, String> {
 
 fn write_audit_signing_key(state_dir: &Path, key: &SigningKey) -> Result<(), String> {
     let path = state_dir.join(AUDIT_SIGNING_KEY_FILE);
-    let tmp = state_dir.join(format!("{AUDIT_SIGNING_KEY_FILE}.tmp-{}", std::process::id()));
+    let tmp = state_dir.join(format!(
+        "{AUDIT_SIGNING_KEY_FILE}.tmp-{}",
+        std::process::id()
+    ));
     let mut opts = OpenOptions::new();
     opts.create(true).truncate(true).write(true);
     #[cfg(unix)]
@@ -732,7 +989,10 @@ fn make_audit_checkpoint(key: &SigningKey, seq: u64, hash: &str) -> Json {
     ])
 }
 
-fn parse_audit_checkpoint(v: &Json, verifying_keys: &[VerifyingKey]) -> Result<(u64, String), String> {
+fn parse_audit_checkpoint(
+    v: &Json,
+    verifying_keys: &[VerifyingKey],
+) -> Result<(u64, String), String> {
     if v.get_i64("version") != Some(1) || v.get_str("algorithm") != Some("ed25519") {
         return Err("unsupported audit checkpoint format".into());
     }
@@ -843,7 +1103,11 @@ fn load_full_audit(state_dir: &Path) -> Result<Vec<AuditRecord>, String> {
 fn load_audit_archive(state_dir: &Path) -> Result<Vec<AuditRecord>, String> {
     read_audit_records(&state_dir.join(AUDIT_ARCHIVE_FILE), "audit archive")
 }
-fn write_audit_file_atomic(path: &Path, label: &str, records: &[AuditRecord]) -> Result<(), String> {
+fn write_audit_file_atomic(
+    path: &Path,
+    label: &str,
+    records: &[AuditRecord],
+) -> Result<(), String> {
     let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
     let mut opts = OpenOptions::new();
     opts.create(true).truncate(true).write(true);
@@ -852,16 +1116,13 @@ fn write_audit_file_atomic(path: &Path, label: &str, records: &[AuditRecord]) ->
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    let mut f = opts
-        .open(&tmp)
-        .map_err(|e| format!("write {label}: {e}"))?;
+    let mut f = opts.open(&tmp).map_err(|e| format!("write {label}: {e}"))?;
     private_file(&tmp)?;
     for rec in records {
         f.write_all((rec.to_json().dump() + "\n").as_bytes())
             .map_err(|e| format!("write {label}: {e}"))?;
     }
-    f.sync_all()
-        .map_err(|e| format!("sync {label}: {e}"))?;
+    f.sync_all().map_err(|e| format!("sync {label}: {e}"))?;
     drop(f);
     fs::rename(&tmp, path).map_err(|e| format!("commit {label}: {e}"))?;
     if let Some(parent) = path.parent() {
@@ -1005,7 +1266,6 @@ fn verify_audit_anchor(
     Ok(last)
 }
 
-
 fn append_anchor_for_config(config: &ServerConfig, cp: &Json) -> Result<(), String> {
     if let Some(anchor) = &config.audit_anchor {
         append_audit_anchor(anchor, cp)?;
@@ -1028,6 +1288,7 @@ pub struct Server {
     audit_log_records: Arc<AtomicUsize>,
     event_log_records: Arc<AtomicUsize>,
     dirty_sessions: Mutex<BTreeSet<String>>,
+    persisted_entries: Mutex<BTreeMap<(String, String), String>>,
 }
 
 struct ConnectionGuard {
@@ -1083,10 +1344,16 @@ impl Server {
         };
         let state_exists = stored_state.is_some() || legacy_state.is_some();
         let initial_revision = stored_state.as_ref().map(|(r, _)| *r).unwrap_or(0);
+        let mut loaded_partitioned = false;
         let mut st = if let Some((_, raw)) = &stored_state {
-            WebState::from_json(
-                &json::parse(raw).map_err(|e| format!("parse state db json: {e}"))?,
-            )?
+            if let Some(ws) = load_partitioned_web_state(&store, raw)? {
+                loaded_partitioned = true;
+                ws
+            } else {
+                WebState::from_json(
+                    &json::parse(raw).map_err(|e| format!("parse state db json: {e}"))?,
+                )?
+            }
         } else if let Some(raw) = &legacy_state {
             WebState::from_json(&json::parse(raw).map_err(|e| format!("parse legacy state: {e}"))?)?
         } else {
@@ -1196,7 +1463,10 @@ impl Server {
             let _ = verify_audit_anchor(anchor, &audit_keys, &full_audit)?;
         }
         let head_seq = full_audit.len() as u64;
-        let head_hash = full_audit.last().map(|r| r.hash.clone()).unwrap_or_default();
+        let head_hash = full_audit
+            .last()
+            .map(|r| r.hash.clone())
+            .unwrap_or_default();
         if existing_checkpoint.as_ref().map(|(s, h)| (*s, h.as_str()))
             != Some((head_seq, head_hash.as_str()))
         {
@@ -1224,19 +1494,37 @@ impl Server {
         write_audit_log_tail(&config.state_dir, &st.audit)?;
         let audit_log_records = st.audit.len();
         st.next_audit_seq = head_seq + 1;
-        let state_revision = if stored_state.is_none() {
+        let current_entries = control_entries(&st);
+        let meta_json = control_meta_json(&st);
+        let needs_partition_write = stored_state.is_none() || !loaded_partitioned;
+        let (state_revision, persisted_entries) = if needs_partition_write {
+            let expected = if stored_state.is_some() {
+                initial_revision
+            } else {
+                0
+            };
+            let writes: Vec<lo_state_store::AggregateWrite> = current_entries
+                .iter()
+                .map(
+                    |((kind, id), state_json)| lo_state_store::AggregateWrite::Upsert {
+                        kind: kind.clone(),
+                        aggregate_id: id.clone(),
+                        state_json: state_json.clone(),
+                    },
+                )
+                .collect();
             let rev = store
-                .save_control_state(0, &st.to_json().dump())
+                .save_partitioned_control_state(expected, &meta_json, &writes)
                 .map_err(|e| format!("persist initial control state: {e}"))?;
-            if legacy_state.is_some() {
+            if stored_state.is_none() && legacy_state.is_some() {
                 fs::remove_file(&state_path)
                     .map_err(|e| format!("remove migrated legacy state.json: {e}"))?;
                 let _ = fs::remove_file(config.state_dir.join("state.json.tmp"));
                 sync_dir(&config.state_dir).map_err(|e| format!("sync state dir: {e}"))?;
             }
-            rev
+            (rev, current_entries)
         } else {
-            initial_revision
+            (initial_revision, current_entries)
         };
         if let Some(issuer) = &config.oidc_issuer {
             let source = match &config.oidc_jwks {
@@ -1252,7 +1540,10 @@ impl Server {
                 issuer: issuer.clone(),
                 audience: config.oidc_audience.clone(),
                 source,
-                keys: Arc::new(Mutex::new(OidcKeysCache { keys, last_refresh: None })),
+                keys: Arc::new(Mutex::new(OidcKeysCache {
+                    keys,
+                    last_refresh: None,
+                })),
             });
         }
         let tls_config = match (&config.tls_cert, &config.tls_key) {
@@ -1273,6 +1564,7 @@ impl Server {
             audit_log_records: Arc::new(AtomicUsize::new(audit_log_records)),
             dirty_sessions: Mutex::new(BTreeSet::new()),
             event_log_records: Arc::new(AtomicUsize::new(event_log_records)),
+            persisted_entries: Mutex::new(persisted_entries),
         })
     }
     pub fn admin_token(&self) -> &str {
@@ -1329,12 +1621,17 @@ impl Server {
         let mut expected = 0u64;
         let safe_branch: String = format!("{repo_id}-{branch_name}")
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '@') { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '@') {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .take(120)
             .collect();
         let mut dom = Branch::new(
-            BranchId::parse(safe_branch)
-                .map_err(|e| format!("invalid branch id: {e}"))?,
+            BranchId::parse(safe_branch).map_err(|e| format!("invalid branch id: {e}"))?,
             RepoId::parse(repo_id.to_string())
                 .map_err(|e| format!("invalid repository id: {e}"))?,
             branch_name.to_string(),
@@ -1375,7 +1672,12 @@ impl Server {
             ("name", Json::s(branch_name)),
             ("state", Json::s("ACTIVE")),
             ("generation", Json::Num(dom.generation as i64)),
-            ("head", dom.head.map(|h| Json::s(h.as_str().to_string())).unwrap_or(Json::Null)),
+            (
+                "head",
+                dom.head
+                    .map(|h| Json::s(h.as_str().to_string()))
+                    .unwrap_or(Json::Null),
+            ),
         ])
         .dump();
         store
@@ -1385,17 +1687,49 @@ impl Server {
     }
 
     fn persist(&self, st: &WebState) -> Result<(), String> {
-        let json = st.to_json().dump();
+        let current = control_entries(st);
+        let meta_json = control_meta_json(st);
+        let mut writes: Vec<lo_state_store::AggregateWrite> = Vec::new();
+        {
+            let persisted = self
+                .persisted_entries
+                .lock()
+                .map_err(|_| "persisted state lock poisoned".to_string())?;
+            for ((kind, id), json) in &current {
+                if persisted.get(&(kind.clone(), id.clone())) != Some(json) {
+                    writes.push(lo_state_store::AggregateWrite::Upsert {
+                        kind: kind.clone(),
+                        aggregate_id: id.clone(),
+                        state_json: json.clone(),
+                    });
+                }
+            }
+            for (kind, id) in persisted.keys() {
+                if !current.contains_key(&(kind.clone(), id.clone())) {
+                    writes.push(lo_state_store::AggregateWrite::Delete {
+                        kind: kind.clone(),
+                        aggregate_id: id.clone(),
+                    });
+                }
+            }
+        }
         let expected = self.state_revision.load(Ordering::SeqCst);
         let mut store = self
             .store
             .lock()
             .map_err(|_| "control db lock poisoned".to_string())?;
         let next = store
-            .save_control_state(expected, &json)
+            .save_partitioned_control_state(expected, &meta_json, &writes)
             .map_err(|e| format!("persist control state: {e}"))?;
         self.state_revision.store(next, Ordering::SeqCst);
         drop(store);
+        {
+            let mut persisted = self
+                .persisted_entries
+                .lock()
+                .map_err(|_| "persisted state lock poisoned".to_string())?;
+            *persisted = current;
+        }
         let dirty: Vec<String> = self
             .dirty_sessions
             .lock()
@@ -1475,7 +1809,8 @@ impl Server {
             let slack = (self.config.audit_retention / 2).max(1);
             if log_records >= self.config.audit_retention + slack {
                 write_audit_log_tail(&self.config.state_dir, &st.audit)?;
-                self.audit_log_records.store(st.audit.len(), Ordering::SeqCst);
+                self.audit_log_records
+                    .store(st.audit.len(), Ordering::SeqCst);
             }
         }
         if rec.seq % self.config.audit_checkpoint_interval == 0 {
@@ -1524,7 +1859,8 @@ impl Server {
             let slack = (self.config.event_retention / 2).max(1);
             if log_records >= self.config.event_retention + slack {
                 write_events_file_atomic(&active_path, "event log", &st.events)?;
-                self.event_log_records.store(st.events.len(), Ordering::SeqCst);
+                self.event_log_records
+                    .store(st.events.len(), Ordering::SeqCst);
             }
         }
         self.persist(st)?;
@@ -1562,12 +1898,15 @@ fn write_sessions_file(
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    let mut f = opts.open(&tmp).map_err(|e| format!("write {SESSIONS_FILE}: {e}"))?;
+    let mut f = opts
+        .open(&tmp)
+        .map_err(|e| format!("write {SESSIONS_FILE}: {e}"))?;
     private_file(&tmp)?;
     let arr = Json::Arr(sessions.values().map(|x| x.to_json()).collect());
     f.write_all(arr.dump().as_bytes())
         .map_err(|e| format!("write {SESSIONS_FILE}: {e}"))?;
-    f.sync_all().map_err(|e| format!("sync {SESSIONS_FILE}: {e}"))?;
+    f.sync_all()
+        .map_err(|e| format!("sync {SESSIONS_FILE}: {e}"))?;
     drop(f);
     fs::rename(&tmp, &path).map_err(|e| format!("commit {SESSIONS_FILE}: {e}"))?;
     sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
@@ -1591,11 +1930,7 @@ fn parse_events_file(path: &Path, label: &str) -> Result<Vec<EventRec>, String> 
     }
     Ok(out)
 }
-fn write_events_file_atomic(
-    path: &Path,
-    label: &str,
-    records: &[EventRec],
-) -> Result<(), String> {
+fn write_events_file_atomic(path: &Path, label: &str, records: &[EventRec]) -> Result<(), String> {
     let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
     let mut opts = OpenOptions::new();
     opts.create(true).truncate(true).write(true);
@@ -1604,9 +1939,7 @@ fn write_events_file_atomic(
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    let mut f = opts
-        .open(&tmp)
-        .map_err(|e| format!("write {label}: {e}"))?;
+    let mut f = opts.open(&tmp).map_err(|e| format!("write {label}: {e}"))?;
     private_file(&tmp)?;
     for rec in records {
         f.write_all((rec.to_json().dump() + "\n").as_bytes())
@@ -1628,9 +1961,7 @@ fn append_event_file(path: &Path, label: &str, rec: &EventRec) -> Result<(), Str
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    let mut f = opts
-        .open(path)
-        .map_err(|e| format!("write {label}: {e}"))?;
+    let mut f = opts.open(path).map_err(|e| format!("write {label}: {e}"))?;
     f.write_all((rec.to_json().dump() + "\n").as_bytes())
         .map_err(|e| format!("write {label}: {e}"))?;
     f.sync_data().map_err(|e| format!("sync {label}: {e}"))?;
@@ -1685,8 +2016,16 @@ fn b64url_encode(bytes: &[u8]) -> String {
     let mut i = 0;
     while i < bytes.len() {
         let b0 = bytes[i] as u32;
-        let b1 = if i + 1 < bytes.len() { bytes[i + 1] as u32 } else { 0 };
-        let b2 = if i + 2 < bytes.len() { bytes[i + 2] as u32 } else { 0 };
+        let b1 = if i + 1 < bytes.len() {
+            bytes[i + 1] as u32
+        } else {
+            0
+        };
+        let b2 = if i + 2 < bytes.len() {
+            bytes[i + 2] as u32
+        } else {
+            0
+        };
         let n = (b0 << 16) | (b1 << 8) | b2;
         out.push(ALPHABET[((n >> 18) & 63) as usize] as char);
         out.push(ALPHABET[((n >> 12) & 63) as usize] as char);
@@ -1706,18 +2045,25 @@ fn parse_jwks(v: &Json) -> Result<Vec<OidcKey>, String> {
     for jwk in arr {
         let kty = jwk.get_str("kty").unwrap_or("");
         let kid = jwk.get_str("kid").map(str::to_string);
-        let alg = jwk.get_str("alg").unwrap_or(match kty {
-            "OKP" => "EdDSA",
-            "RSA" => "RS256",
-            _ => "",
-        }).to_string();
+        let alg = jwk
+            .get_str("alg")
+            .unwrap_or(match kty {
+                "OKP" => "EdDSA",
+                "RSA" => "RS256",
+                _ => "",
+            })
+            .to_string();
         if kty == "OKP" && jwk.get_str("crv") == Some("Ed25519") {
             if let Some(x) = jwk.get_str("x") {
                 let bytes = b64url_decode(x)?;
                 if bytes.len() == 32 {
                     let mut k = [0u8; 32];
                     k.copy_from_slice(&bytes);
-                    keys.push(OidcKey { kid, alg, public_key: OidcPublicKey::Ed25519(k) });
+                    keys.push(OidcKey {
+                        kid,
+                        alg,
+                        public_key: OidcPublicKey::Ed25519(k),
+                    });
                 }
             }
         } else if kty == "RSA" && alg == "RS256" {
@@ -1725,7 +2071,11 @@ fn parse_jwks(v: &Json) -> Result<Vec<OidcKey>, String> {
                 let n = b64url_decode(n)?;
                 let e = b64url_decode(e)?;
                 if !n.is_empty() && !e.is_empty() {
-                    keys.push(OidcKey { kid, alg, public_key: OidcPublicKey::Rsa { n, e } });
+                    keys.push(OidcKey {
+                        kid,
+                        alg,
+                        public_key: OidcPublicKey::Rsa { n, e },
+                    });
                 }
             }
         }
@@ -1747,9 +2097,11 @@ fn http_json_request(
         None => (rest, "/".to_string()),
     };
     let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => {
-            (h, p.parse::<u16>().map_err(|_| format!("invalid port in {url}"))?)
-        }
+        Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => (
+            h,
+            p.parse::<u16>()
+                .map_err(|_| format!("invalid port in {url}"))?,
+        ),
         _ => (authority, if scheme == "https" { 443 } else { 80 }),
     };
     let mut tcp = std::net::TcpStream::connect((host, port))
@@ -1763,7 +2115,10 @@ fn http_json_request(
         req.push_str(&format!("{k}: {v}\r\n"));
     }
     if let Some(b) = body {
-        req.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", b.len()));
+        req.push_str(&format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            b.len()
+        ));
     }
     req.push_str("\r\n");
     if let Some(b) = body {
@@ -1808,16 +2163,23 @@ fn http_json_request(
         .unwrap_or("")
         .to_string();
     let mut decoded = raw[split + 4..].to_vec();
-    if resp_headers.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+    if resp_headers
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
         let mut out = Vec::new();
         let mut rest = &decoded[..];
         loop {
-            let Some(pos) = rest.windows(2).position(|w| w == b"\r\n") else { break };
+            let Some(pos) = rest.windows(2).position(|w| w == b"\r\n") else {
+                break;
+            };
             let size_line = String::from_utf8_lossy(&rest[..pos]);
             let size = usize::from_str_radix(size_line.split(';').next().unwrap_or("").trim(), 16)
                 .map_err(|_| format!("bad chunk header from {url}"))?;
             rest = &rest[pos + 2..];
-            if size == 0 { break; }
+            if size == 0 {
+                break;
+            }
             if rest.len() < size + 2 {
                 return Err(format!("truncated chunk from {url}"));
             }
@@ -1829,8 +2191,8 @@ fn http_json_request(
     if decoded.len() > 2 * 1024 * 1024 {
         return Err(format!("HTTP response from {url} exceeds 2 MiB"));
     }
-    let text = String::from_utf8(decoded)
-        .map_err(|_| format!("HTTP response from {url} is not UTF-8"))?;
+    let text =
+        String::from_utf8(decoded).map_err(|_| format!("HTTP response from {url} is not UTF-8"))?;
     Ok((status, text))
 }
 
@@ -1858,7 +2220,7 @@ fn append_audit_anchor_http(
         headers.push(("X-WORM-Retention-Seconds", r));
     }
     let (status, _) = http_json_request("POST", url, &headers, Some(&body))
-    .map_err(|e| format!("audit WORM anchor unavailable: {e}"))?;
+        .map_err(|e| format!("audit WORM anchor unavailable: {e}"))?;
     if !(200..300).contains(&status.parse::<u16>().unwrap_or(0)) {
         return Err(format!("audit WORM anchor unavailable: HTTP {status}"));
     }
@@ -1903,8 +2265,12 @@ fn refresh_oidc_keys(oidc: &OidcConfig) -> bool {
             }
         }
     }
-    let Ok(parsed) = fetch_oidc_jwks(&oidc.source) else { return false; };
-    let Ok(keys) = parse_jwks(&parsed) else { return false; };
+    let Ok(parsed) = fetch_oidc_jwks(&oidc.source) else {
+        return false;
+    };
+    let Ok(keys) = parse_jwks(&parsed) else {
+        return false;
+    };
     if keys.is_empty() {
         return false;
     }
@@ -1937,26 +2303,44 @@ fn find_oidc_key(oidc: &OidcConfig, alg: &str, kid: Option<&str>) -> Option<Oidc
 
 fn rsa_spki_der(n: &[u8], e: &[u8]) -> Vec<u8> {
     fn len(out: &mut Vec<u8>, n: usize) {
-        if n < 128 { out.push(n as u8); }
-        else if n < 256 { out.push(0x81); out.push(n as u8); }
-        else { out.push(0x82); out.push((n >> 8) as u8); out.push(n as u8); }
+        if n < 128 {
+            out.push(n as u8);
+        } else if n < 256 {
+            out.push(0x81);
+            out.push(n as u8);
+        } else {
+            out.push(0x82);
+            out.push((n >> 8) as u8);
+            out.push(n as u8);
+        }
     }
     fn der_int(v: &[u8]) -> Vec<u8> {
         let mut i = 0;
-        while i + 1 < v.len() && v[i] == 0 { i += 1; }
+        while i + 1 < v.len() && v[i] == 0 {
+            i += 1;
+        }
         let v = &v[i..];
         let pad = if v[0] & 0x80 != 0 { 1 } else { 0 };
         let mut out = vec![0x02];
         len(&mut out, v.len() + pad);
-        if pad == 1 { out.push(0); }
+        if pad == 1 {
+            out.push(0);
+        }
         out.extend_from_slice(v);
         out
     }
     let mut rsa_pub = der_int(n);
     rsa_pub.extend(der_int(e));
-    let mut seq = vec![0x30]; len(&mut seq, rsa_pub.len()); seq.extend(rsa_pub);
-    let mut bitstr = vec![0x03]; len(&mut bitstr, seq.len() + 1); bitstr.push(0); bitstr.extend(seq);
-    let mut alg = vec![0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00];
+    let mut seq = vec![0x30];
+    len(&mut seq, rsa_pub.len());
+    seq.extend(rsa_pub);
+    let mut bitstr = vec![0x03];
+    len(&mut bitstr, seq.len() + 1);
+    bitstr.push(0);
+    bitstr.extend(seq);
+    let mut alg = vec![
+        0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
+    ];
     let mut out = vec![0x30];
     len(&mut out, alg.len() + bitstr.len());
     out.append(&mut alg);
@@ -1974,10 +2358,14 @@ fn verify_oidc_token(st: &WebState, oidc: &OidcConfig, token: &str) -> ApiResult
         .map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT claims"))?;
     let sig = b64url_decode(parts[2])
         .map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT signature"))?;
-    let header_raw = std::str::from_utf8(&header_raw).map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT header"))?;
-    let claims_raw = std::str::from_utf8(&claims_raw).map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT claims"))?;
-    let header = json::parse(header_raw).map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT header"))?;
-    let claims = json::parse(claims_raw).map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT claims"))?;
+    let header_raw = std::str::from_utf8(&header_raw)
+        .map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT header"))?;
+    let claims_raw = std::str::from_utf8(&claims_raw)
+        .map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT claims"))?;
+    let header = json::parse(header_raw)
+        .map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT header"))?;
+    let claims = json::parse(claims_raw)
+        .map_err(|_| ApiError::new(401, "UNAUTHENTICATED", "invalid JWT claims"))?;
     let alg = header.get_str("alg").unwrap_or("");
     let kid = header.get_str("kid");
     let signing_input = format!("{}.{}", parts[0], parts[1]);
@@ -1985,39 +2373,79 @@ fn verify_oidc_token(st: &WebState, oidc: &OidcConfig, token: &str) -> ApiResult
         .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "unknown OIDC signing key"))?;
     let verified = match &key.public_key {
         OidcPublicKey::Ed25519(pk) => {
-            if alg != "EdDSA" { false } else {
+            if alg != "EdDSA" {
+                false
+            } else {
                 VerifyingKey::from_bytes(pk)
                     .ok()
-                    .and_then(|vk| Signature::from_slice(&sig).ok().map(|s| vk.verify(signing_input.as_bytes(), &s).is_ok()))
+                    .and_then(|vk| {
+                        Signature::from_slice(&sig)
+                            .ok()
+                            .map(|s| vk.verify(signing_input.as_bytes(), &s).is_ok())
+                    })
                     .unwrap_or(false)
             }
         }
         OidcPublicKey::Rsa { n, e } => {
-            if alg != "RS256" { false } else {
+            if alg != "RS256" {
+                false
+            } else {
                 let der = rsa_spki_der(n, e);
-                ring::signature::UnparsedPublicKey::new(&ring::signature::RSA_PKCS1_2048_8192_SHA256, der)
-                    .verify(signing_input.as_bytes(), &sig)
-                    .is_ok()
+                ring::signature::UnparsedPublicKey::new(
+                    &ring::signature::RSA_PKCS1_2048_8192_SHA256,
+                    der,
+                )
+                .verify(signing_input.as_bytes(), &sig)
+                .is_ok()
             }
         }
     };
     if !verified {
-        return Err(ApiError::new(401, "UNAUTHENTICATED", "invalid OIDC signature"));
+        return Err(ApiError::new(
+            401,
+            "UNAUTHENTICATED",
+            "invalid OIDC signature",
+        ));
     }
     if claims.get_str("iss") != Some(oidc.issuer.as_str()) {
-        return Err(ApiError::new(401, "UNAUTHENTICATED", "OIDC issuer mismatch"));
+        return Err(ApiError::new(
+            401,
+            "UNAUTHENTICATED",
+            "OIDC issuer mismatch",
+        ));
     }
     if let Some(aud) = &oidc.audience {
         let ok = claims.get_str("aud") == Some(aud.as_str())
-            || claims.get("aud").map(|v| v.str_list().iter().any(|x| x == aud)).unwrap_or(false);
-        if !ok { return Err(ApiError::new(401, "UNAUTHENTICATED", "OIDC audience mismatch")); }
+            || claims
+                .get("aud")
+                .map(|v| v.str_list().iter().any(|x| x == aud))
+                .unwrap_or(false);
+        if !ok {
+            return Err(ApiError::new(
+                401,
+                "UNAUTHENTICATED",
+                "OIDC audience mismatch",
+            ));
+        }
     }
-    let exp = claims.get_i64("exp").ok_or_else(|| ApiError::new(401, "TOKEN_EXPIRED", "OIDC token missing exp"))?;
-    if exp <= now_secs() { return Err(ApiError::new(401, "TOKEN_EXPIRED", "OIDC token expired")); }
+    let exp = claims
+        .get_i64("exp")
+        .ok_or_else(|| ApiError::new(401, "TOKEN_EXPIRED", "OIDC token missing exp"))?;
+    if exp <= now_secs() {
+        return Err(ApiError::new(401, "TOKEN_EXPIRED", "OIDC token expired"));
+    }
     if let Some(nbf) = claims.get_i64("nbf") {
-        if nbf > now_secs() { return Err(ApiError::new(401, "UNAUTHENTICATED", "OIDC token not yet valid")); }
+        if nbf > now_secs() {
+            return Err(ApiError::new(
+                401,
+                "UNAUTHENTICATED",
+                "OIDC token not yet valid",
+            ));
+        }
     }
-    let sub = claims.get_str("sub").ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "OIDC token missing sub"))?;
+    let sub = claims
+        .get_str("sub")
+        .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "OIDC token missing sub"))?;
     st.identities
         .values()
         .find(|i| i.issuer == oidc.issuer && i.subject == sub)
@@ -2347,7 +2775,9 @@ impl Server {
             ("GET", ["v1", "audit", "events"]) => self.list_audit(req),
             ("GET", ["v1", "audit", "verify"]) => self.verify_audit(req),
             ("POST", ["v1", "audit", "rotate-key"]) => self.rotate_audit_key_endpoint(req),
-            ("POST", ["v1", "oauth", "device_authorization"]) => self.oauth_device_authorization(req),
+            ("POST", ["v1", "oauth", "device_authorization"]) => {
+                self.oauth_device_authorization(req)
+            }
             ("POST", ["v1", "oauth", "device", "approve"]) => self.oauth_device_approve(req),
             ("POST", ["v1", "oauth", "authorize"]) => self.oauth_authorize(req),
             ("POST", ["v1", "oauth", "token"]) => self.oauth_token(req),
@@ -2993,20 +3423,25 @@ impl Server {
                     .begin_operation(op_id, &req_hash)
                     .map_err(|e| ApiError::new(500, "STORE_FAILED", e.to_string()))?;
                 match outcome {
-                    lo_state_store::BeginOutcome::Existing { status, result_json } => {
+                    lo_state_store::BeginOutcome::Existing {
+                        status,
+                        result_json,
+                    } => {
                         if status == "COMPLETED" {
                             let saved = result_json
                                 .and_then(|raw| json::parse(&raw).ok())
                                 .unwrap_or(Json::Null);
                             return Ok(HttpResponse::json(200, saved));
                         }
-                        if status == "OUTCOME_UNKNOWN"
-                            && current == new_head
-                        {
+                        if status == "OUTCOME_UNKNOWN" && current == new_head {
                         } else {
                             return Err(ApiError::new(
                                 409,
-                                if status == "RUNNING" { "OPERATION_IN_PROGRESS" } else { "OUTCOME_UNKNOWN" },
+                                if status == "RUNNING" {
+                                    "OPERATION_IN_PROGRESS"
+                                } else {
+                                    "OUTCOME_UNKNOWN"
+                                },
                                 format!("operation {op_id} is {status}"),
                             ));
                         }
@@ -3161,7 +3596,10 @@ impl Server {
                 .begin_operation(op_id, &req_hash)
                 .map_err(|e| ApiError::new(500, "STORE_FAILED", e.to_string()))?;
             match outcome {
-                lo_state_store::BeginOutcome::Existing { status, result_json } => {
+                lo_state_store::BeginOutcome::Existing {
+                    status,
+                    result_json,
+                } => {
                     if status == "COMPLETED" {
                         let saved = result_json
                             .and_then(|raw| json::parse(&raw).ok())
@@ -3175,7 +3613,11 @@ impl Server {
                     } else {
                         return Err(ApiError::new(
                             409,
-                            if status == "RUNNING" { "OPERATION_IN_PROGRESS" } else { "OUTCOME_UNKNOWN" },
+                            if status == "RUNNING" {
+                                "OPERATION_IN_PROGRESS"
+                            } else {
+                                "OUTCOME_UNKNOWN"
+                            },
                             format!("operation {op_id} is {status}"),
                         ));
                     }
@@ -3190,9 +3632,7 @@ impl Server {
                 lo_state_store::BeginOutcome::Started => {}
             }
         }
-        let trace = explicit_op
-            .clone()
-            .unwrap_or_else(|| new_head.clone());
+        let trace = explicit_op.clone().unwrap_or_else(|| new_head.clone());
         self.append_audit(
             &mut st,
             &who.subject,
@@ -3411,7 +3851,9 @@ impl Server {
         )
         .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
         st.sessions.insert(sid.clone(), session.clone());
-        if let Ok(mut d) = self.dirty_sessions.lock() { d.insert(sid.clone()); }
+        if let Ok(mut d) = self.dirty_sessions.lock() {
+            d.insert(sid.clone());
+        }
         self.add_event(
             &mut st,
             "transfer.session.created",
@@ -3424,7 +3866,11 @@ impl Server {
         Ok(HttpResponse::json(201, session.to_json()))
     }
 
-    fn get_transfer_session(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+    pub(crate) fn get_transfer_session(
+        &self,
+        req: &HttpRequest,
+        id: &str,
+    ) -> ApiResult<HttpResponse> {
         let st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let s = st
@@ -3441,7 +3887,7 @@ impl Server {
         Ok(HttpResponse::json(200, s.to_json()))
     }
 
-    fn post_frame(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+    pub(crate) fn post_frame(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
         let mut st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let session = st
@@ -3617,7 +4063,9 @@ impl Server {
         sess.objects_verified
             .insert(object_id.clone(), actual_hash.clone());
         sess.state = "HASH_VERIFIED".into();
-        if let Ok(mut d) = self.dirty_sessions.lock() { d.insert(id.to_string()); }
+        if let Ok(mut d) = self.dirty_sessions.lock() {
+            d.insert(id.to_string());
+        }
         let out = Json::obj(vec![
             ("accepted", Json::Bool(true)),
             ("duplicate", Json::Bool(false)),
@@ -3635,7 +4083,42 @@ impl Server {
         Ok(HttpResponse::json(200, out))
     }
 
-    fn complete_transfer(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+    pub(crate) fn grpc_check_operation(
+        &self,
+        token: &str,
+        session_id: &str,
+        operation_id: &str,
+    ) -> ApiResult<()> {
+        let st = self.state.lock().unwrap();
+        let auth = format!("Bearer {token}");
+        let req = HttpRequest::new("GET", "/").with_header("authorization", &auth);
+        let who = authenticate(&st, &req)?;
+        let session = st
+            .sessions
+            .get(session_id)
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "session not found"))?;
+        if session.subject != who.subject && !is_admin(&who) {
+            return Err(ApiError::new(
+                403,
+                "CAPABILITY_DENIED",
+                "session belongs to another subject",
+            ));
+        }
+        let cap = st
+            .capabilities
+            .get(&session.cap_id)
+            .ok_or_else(|| ApiError::new(403, "CAPABILITY_DENIED", "capability missing"))?;
+        if cap.operation_id != operation_id {
+            return Err(ApiError::new(
+                409,
+                "OPERATION_MISMATCH",
+                "frame operation_id does not match capability operation",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn complete_transfer(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
         let mut st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let session = st
@@ -3682,7 +4165,9 @@ impl Server {
         if let Some(s) = st.sessions.get_mut(id) {
             s.state = "REGISTERED".into();
         }
-        if let Ok(mut d) = self.dirty_sessions.lock() { d.insert(id.to_string()); }
+        if let Ok(mut d) = self.dirty_sessions.lock() {
+            d.insert(id.to_string());
+        }
         let updated = st.sessions.get(id).unwrap().clone();
         self.add_event(
             &mut st,
@@ -3850,7 +4335,8 @@ impl Server {
             Ok(v) => v,
             Err(_) => Vec::new(),
         };
-        let mut valid = !full_audit.is_empty() || !self.config.state_dir.join("audit.jsonl").exists();
+        let mut valid =
+            !full_audit.is_empty() || !self.config.state_dir.join("audit.jsonl").exists();
         let mut prev = String::new();
         for (i, rec) in full_audit.iter().enumerate() {
             if rec.seq != (i as u64 + 1) || rec.prev_hash != prev || rec.hash != hash_audit(rec) {
@@ -3908,7 +4394,10 @@ impl Server {
         let full_audit = load_full_audit(&self.config.state_dir)
             .map_err(|e| ApiError::new(500, "AUDIT_ROTATION_FAILED", e))?;
         let head_seq = full_audit.len() as u64;
-        let head_hash = full_audit.last().map(|r| r.hash.clone()).unwrap_or_default();
+        let head_hash = full_audit
+            .last()
+            .map(|r| r.hash.clone())
+            .unwrap_or_default();
         let cp = {
             let key = self.audit_key.lock().unwrap();
             make_audit_checkpoint(&key, head_seq, &head_hash)
@@ -3965,7 +4454,11 @@ impl Server {
         let code_challenge = need_str(&body, "code_challenge")?.to_string();
         let method = body.get_str("code_challenge_method").unwrap_or("S256");
         if method != "S256" {
-            return Err(ApiError::new(400, "VALIDATION", "code_challenge_method must be S256"));
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "code_challenge_method must be S256",
+            ));
         }
         if code_challenge.len() < 43
             || code_challenge.len() > 128
@@ -4031,7 +4524,11 @@ impl Server {
             .map(str::to_string)
             .collect();
         if scopes.is_empty() {
-            return Err(ApiError::new(400, "VALIDATION", "scope has no supported values"));
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "scope has no supported values",
+            ));
         }
         let mut st = self.state.lock().unwrap();
         let device_code = random_token("dc");
@@ -4045,8 +4542,7 @@ impl Server {
             expires_at: now() + 600,
             identity_id: String::new(),
         };
-        st.device_auths
-            .insert(auth.device_code_hash.clone(), auth);
+        st.device_auths.insert(auth.device_code_hash.clone(), auth);
         self.persist(&st)
             .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
         Ok(HttpResponse::json(
@@ -4074,13 +4570,25 @@ impl Server {
             .find(|(_, a)| a.user_code == user_code)
             .map(|(k, a)| (k.clone(), a.clone()))
         else {
-            return Err(ApiError::new(404, "NOT_FOUND", "device authorization not found"));
+            return Err(ApiError::new(
+                404,
+                "NOT_FOUND",
+                "device authorization not found",
+            ));
         };
         if auth.expires_at <= now_ts {
-            return Err(ApiError::new(400, "EXPIRED", "device authorization expired"));
+            return Err(ApiError::new(
+                400,
+                "EXPIRED",
+                "device authorization expired",
+            ));
         }
         if auth.status != "PENDING" {
-            return Err(ApiError::new(409, "INVALID_STATE", "device authorization already handled"));
+            return Err(ApiError::new(
+                409,
+                "INVALID_STATE",
+                "device authorization already handled",
+            ));
         }
         auth.status = "APPROVED".into();
         auth.identity_id = who.identity_id.clone();
@@ -4124,10 +4632,20 @@ impl Server {
                 }
                 match auth.status.as_str() {
                     "PENDING" => {
-                        return Err(ApiError::new(400, "AUTHORIZATION_PENDING", "approval pending"))
+                        return Err(ApiError::new(
+                            400,
+                            "AUTHORIZATION_PENDING",
+                            "approval pending",
+                        ))
                     }
                     "APPROVED" => {}
-                    _ => return Err(ApiError::new(400, "INVALID_GRANT", "device_code already used")),
+                    _ => {
+                        return Err(ApiError::new(
+                            400,
+                            "INVALID_GRANT",
+                            "device_code already used",
+                        ))
+                    }
                 }
                 let device_id = st.id("dev");
                 let identity_id = st.id("id");
@@ -4155,10 +4673,8 @@ impl Server {
                     a.identity_id = identity_id.clone();
                 }
                 let access_token = new_token(&mut st, "at");
-                st.tokens.insert(
-                    sha256_hex(access_token.as_bytes()),
-                    identity_id.clone(),
-                );
+                st.tokens
+                    .insert(sha256_hex(access_token.as_bytes()), identity_id.clone());
                 let (refresh_token, family_id) = self
                     .issue_refresh_token(&mut st, &identity_id, &device_id, None, 1)
                     .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
@@ -4203,20 +4719,37 @@ impl Server {
                 }
                 let hash = sha256_hex(code.as_bytes());
                 let Some(mut auth) = st.auth_codes.get(&hash).cloned() else {
-                    return Err(ApiError::new(400, "INVALID_GRANT", "unknown authorization code"));
+                    return Err(ApiError::new(
+                        400,
+                        "INVALID_GRANT",
+                        "unknown authorization code",
+                    ));
                 };
                 if auth.status != "ACTIVE" {
-                    return Err(ApiError::new(400, "INVALID_GRANT", "authorization code already used"));
+                    return Err(ApiError::new(
+                        400,
+                        "INVALID_GRANT",
+                        "authorization code already used",
+                    ));
                 }
                 if auth.expires_at <= now() {
-                    return Err(ApiError::new(400, "EXPIRED_TOKEN", "authorization code expired"));
+                    return Err(ApiError::new(
+                        400,
+                        "EXPIRED_TOKEN",
+                        "authorization code expired",
+                    ));
                 }
                 if auth.client_id != client_id {
                     return Err(ApiError::new(400, "INVALID_GRANT", "client_id mismatch"));
                 }
-                let computed = b64url_encode(&unhex(&sha256_hex(verifier.as_bytes())).unwrap_or_default());
+                let computed =
+                    b64url_encode(&unhex(&sha256_hex(verifier.as_bytes())).unwrap_or_default());
                 if computed != auth.code_challenge {
-                    return Err(ApiError::new(400, "INVALID_GRANT", "PKCE verification failed"));
+                    return Err(ApiError::new(
+                        400,
+                        "INVALID_GRANT",
+                        "PKCE verification failed",
+                    ));
                 }
                 let Some(identity) = st.identities.get(&auth.identity_id).cloned() else {
                     return Err(ApiError::new(400, "INVALID_GRANT", "identity missing"));
@@ -4286,7 +4819,11 @@ impl Server {
                 let raw = need_str(&body, "refresh_token")?.to_string();
                 let hash = sha256_hex(raw.as_bytes());
                 let Some(rec) = st.refresh_tokens.get(&hash).cloned() else {
-                    return Err(ApiError::new(401, "INVALID_REFRESH_TOKEN", "unknown refresh token"));
+                    return Err(ApiError::new(
+                        401,
+                        "INVALID_REFRESH_TOKEN",
+                        "unknown refresh token",
+                    ));
                 };
                 if rec.status != "ACTIVE" {
                     // Reuse of a rotated token compromises the whole family.
@@ -4319,7 +4856,11 @@ impl Server {
                     .map(|i| i.status == "ACTIVE")
                     .unwrap_or(false);
                 if !active_device || !active_identity {
-                    return Err(ApiError::new(403, "DEVICE_REVOKED", "identity or device revoked"));
+                    return Err(ApiError::new(
+                        403,
+                        "DEVICE_REVOKED",
+                        "identity or device revoked",
+                    ));
                 }
                 let next_gen = rec.generation + 1;
                 if let Some(t) = st.refresh_tokens.get_mut(&hash) {
@@ -4365,7 +4906,11 @@ impl Server {
                     ]),
                 ))
             }
-            _ => Err(ApiError::new(400, "UNSUPPORTED_GRANT_TYPE", "unsupported grant_type")),
+            _ => Err(ApiError::new(
+                400,
+                "UNSUPPORTED_GRANT_TYPE",
+                "unsupported grant_type",
+            )),
         }
     }
 
@@ -4446,7 +4991,11 @@ impl Server {
         if org.recovery_key_hash.is_empty()
             || org.recovery_key_hash != sha256_hex(recovery_key.as_bytes())
         {
-            return Err(ApiError::new(403, "INVALID_RECOVERY_KEY", "invalid recovery key"));
+            return Err(ApiError::new(
+                403,
+                "INVALID_RECOVERY_KEY",
+                "invalid recovery key",
+            ));
         }
         let identity_id = st.id("id");
         let token = new_token(&mut st, "id");
@@ -4456,11 +5005,7 @@ impl Server {
             subject,
             kind: "user".into(),
             display_name: "organization recovery admin".into(),
-            scopes: vec![
-                "admin".into(),
-                "audit:read".into(),
-                "org:admin".into(),
-            ],
+            scopes: vec!["admin".into(), "audit:read".into(), "org:admin".into()],
             status: "ACTIVE".into(),
             expires_at: None,
         };
@@ -4571,7 +5116,12 @@ impl Server {
             Json::obj(vec![
                 ("operation_id", s(id)),
                 ("status", s(&status)),
-                ("result", result_json.and_then(|raw| json::parse(&raw).ok()).unwrap_or(Json::Null)),
+                (
+                    "result",
+                    result_json
+                        .and_then(|raw| json::parse(&raw).ok())
+                        .unwrap_or(Json::Null),
+                ),
             ]),
         ))
     }
@@ -4580,6 +5130,52 @@ impl Server {
 impl Server {
     pub fn bind(&self) -> Result<TcpListener, String> {
         TcpListener::bind(&self.config.bind).map_err(|e| format!("bind {}: {e}", self.config.bind))
+    }
+    pub fn bind_grpc(&self) -> Result<TcpListener, String> {
+        let addr = self
+            .config
+            .grpc_bind
+            .as_deref()
+            .ok_or_else(|| "grpc_bind not configured".to_string())?;
+        TcpListener::bind(addr).map_err(|e| format!("bind gRPC {addr}: {e}"))
+    }
+    pub fn serve_grpc(self: Arc<Self>, listener: TcpListener) {
+        if let Err(e) = self.serve_grpc_inner(listener) {
+            eprintln!("lo-server gRPC server stopped: {e}");
+        }
+    }
+    fn serve_grpc_inner(self: Arc<Self>, listener: TcpListener) -> Result<(), String> {
+        listener
+            .set_nonblocking(true)
+            .map_err(|e| format!("set gRPC listener nonblocking: {e}"))?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .map_err(|e| format!("build gRPC runtime: {e}"))?;
+        runtime.block_on(async move {
+            let listener = tokio::net::TcpListener::from_std(listener)
+                .map_err(|e| format!("adopt gRPC listener: {e}"))?;
+            let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+            let mut builder = tonic::transport::Server::builder()
+                .initial_stream_window_size(Some(256 * 1024))
+                .initial_connection_window_size(Some(512 * 1024))
+                .max_concurrent_streams(Some(64));
+            if let (Some(cert), Some(key)) = (&self.config.tls_cert, &self.config.tls_key) {
+                let cert_pem = fs::read(cert).map_err(|e| format!("read TLS cert: {e}"))?;
+                let key_pem = fs::read(key).map_err(|e| format!("read TLS key: {e}"))?;
+                let identity = tonic::transport::Identity::from_pem(cert_pem, key_pem);
+                builder = builder
+                    .tls_config(tonic::transport::ServerTlsConfig::new().identity(identity))
+                    .map_err(|e| format!("configure gRPC TLS: {e}"))?;
+            }
+            let service = crate::grpc::GrpcDataPlane::new(Arc::clone(&self));
+            builder
+                .add_service(crate::grpc::LoDataPlaneServer::new(service))
+                .serve_with_incoming(incoming)
+                .await
+                .map_err(|e| format!("serve gRPC: {e}"))
+        })
     }
     pub fn serve(self: Arc<Self>, listener: TcpListener) {
         for stream in listener.incoming() {
@@ -4633,6 +5229,11 @@ impl Server {
     }
     pub fn serve_blocking(self: Arc<Self>) -> Result<(), String> {
         let l = self.bind()?;
+        if self.config.grpc_bind.is_some() {
+            let gl = self.bind_grpc()?;
+            let s = Arc::clone(&self);
+            thread::spawn(move || s.serve_grpc(gl));
+        }
         self.serve(l);
         Ok(())
     }

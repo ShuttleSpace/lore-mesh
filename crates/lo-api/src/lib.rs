@@ -569,7 +569,10 @@ pub fn batch_result_json(result: &BatchResult) -> String {
 }
 
 /// Parse the CLI/batch JSON request document into a BatchRequest.
-pub fn parse_batch_request(input: &str, default_operation_id: &str) -> Result<BatchRequest, String> {
+pub fn parse_batch_request(
+    input: &str,
+    default_operation_id: &str,
+) -> Result<BatchRequest, String> {
     let root = parse_json(input)?;
     let operation_id = root
         .get("operation_id")

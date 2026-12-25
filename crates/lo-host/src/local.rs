@@ -1,6 +1,6 @@
 use crate::{
-    base_capabilities, Capability, FileHandle, HostCapabilities,
-    HostError, ResourceHandle, SeekWhence, UriHandle,
+    base_capabilities, Capability, FileHandle, HostCapabilities, HostError, ResourceHandle,
+    SeekWhence, UriHandle,
 };
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
@@ -72,7 +72,12 @@ impl LocalHost {
         Ok(PathBuf::from(path))
     }
 
-    pub fn open_file(&self, uri: &str, read: bool, write: bool) -> Result<ResourceHandle, HostError> {
+    pub fn open_file(
+        &self,
+        uri: &str,
+        read: bool,
+        write: bool,
+    ) -> Result<ResourceHandle, HostError> {
         self.caps.require(Capability::File)?;
         let path = Self::path_from_uri(uri)?;
         let mut opts = OpenOptions::new();
@@ -80,9 +85,9 @@ impl LocalHost {
         if write {
             opts.create(true);
         }
-        let file = opts.open(&path).map_err(|e| {
-            HostError::new("IO_ERROR", format!("open {}: {e}", path.display()))
-        })?;
+        let file = opts
+            .open(&path)
+            .map_err(|e| HostError::new("IO_ERROR", format!("open {}: {e}", path.display())))?;
         let token = self.token("file");
         self.files
             .lock()
@@ -178,7 +183,11 @@ impl LocalHost {
         let f = f
             .lock()
             .map_err(|_| HostError::new("LOCK_POISONED", "file handle poisoned"))?;
-        let res = if exclusive { f.try_lock() } else { f.try_lock_shared() };
+        let res = if exclusive {
+            f.try_lock()
+        } else {
+            f.try_lock_shared()
+        };
         res.map_err(|_| HostError::new("LOCK_BUSY", "file lock is already held"))
     }
 
@@ -195,8 +204,7 @@ impl LocalHost {
         self.caps.require(Capability::File)?;
         let path = Self::path_from_uri(uri)?;
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(parent)
-            .map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
+        std::fs::create_dir_all(parent).map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
         let tmp = parent.join(format!(
             ".{}.tmp-{}",
             path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
@@ -229,7 +237,10 @@ impl LocalHost {
         if removed.is_some() {
             Ok(())
         } else {
-            Err(HostError::new("INVALID_HANDLE", "file handle is closed or unknown"))
+            Err(HostError::new(
+                "INVALID_HANDLE",
+                "file handle is closed or unknown",
+            ))
         }
     }
 
@@ -314,21 +325,17 @@ impl LocalHost {
         false
     }
 
-    pub fn network_connect(
-        &self,
-        host: &str,
-        port: u16,
-        timeout_ms: u64,
-    ) -> Result<(), HostError> {
+    pub fn network_connect(&self, host: &str, port: u16, timeout_ms: u64) -> Result<(), HostError> {
         self.caps.require(Capability::Network)?;
         let addr_text = format!("{host}:{port}");
-        let addr: std::net::SocketAddr = addr_text
-            .parse()
-            .map_err(|e: std::net::AddrParseError| HostError::new("INVALID_ADDRESS", e.to_string()))?;
+        let addr: std::net::SocketAddr =
+            addr_text.parse().map_err(|e: std::net::AddrParseError| {
+                HostError::new("INVALID_ADDRESS", e.to_string())
+            })?;
         let timeout = Duration::from_millis(timeout_ms.max(1));
         TcpStream::connect_timeout(&addr, timeout)
-        .map(|_| ())
-        .map_err(|e| HostError::new("NETWORK_ERROR", e.to_string()))
+            .map(|_| ())
+            .map_err(|e| HostError::new("NETWORK_ERROR", e.to_string()))
     }
 }
 
@@ -354,11 +361,21 @@ impl crate::Host for LocalHost {
         LocalHost::open_file(self, uri, read, write)
     }
 
-    fn read_file(&self, handle: &FileHandle, offset: u64, len: usize) -> Result<Vec<u8>, HostError> {
+    fn read_file(
+        &self,
+        handle: &FileHandle,
+        offset: u64,
+        len: usize,
+    ) -> Result<Vec<u8>, HostError> {
         LocalHost::read_file(self, handle, offset, len)
     }
 
-    fn write_file(&self, handle: &FileHandle, offset: u64, data: &[u8]) -> Result<usize, HostError> {
+    fn write_file(
+        &self,
+        handle: &FileHandle,
+        offset: u64,
+        data: &[u8],
+    ) -> Result<usize, HostError> {
         LocalHost::write_file(self, handle, offset, data)
     }
 
@@ -440,8 +457,8 @@ fn other_capability(handle: &ResourceHandle) -> Capability {
 
 #[cfg(test)]
 mod tests {
-    use crate::BookmarkHandle;
     use super::*;
+    use crate::BookmarkHandle;
     use crate::Host;
 
     fn tmp(tag: &str) -> PathBuf {
@@ -457,7 +474,10 @@ mod tests {
         let uri = format!("file://{}", path.display());
         let host = LocalHost::new();
         let handle = host.open_file(&uri, true, true).unwrap();
-        let fh = match handle { ResourceHandle::File(fh) => fh, _ => panic!() };
+        let fh = match handle {
+            ResourceHandle::File(fh) => fh,
+            _ => panic!(),
+        };
         assert_eq!(host.write_file(&fh, 0, b"abcdef").unwrap(), 6);
         assert_eq!(host.file_size(&fh).unwrap(), 6);
         assert_eq!(host.read_file(&fh, 2, 3).unwrap(), b"cde");
@@ -465,7 +485,10 @@ mod tests {
         host.fsync_file(&fh).unwrap();
         host.lock_file(&fh, true).unwrap();
         let other = host.open_file(&uri, true, true).unwrap();
-        let oh = match other { ResourceHandle::File(fh) => fh, _ => panic!() };
+        let oh = match other {
+            ResourceHandle::File(fh) => fh,
+            _ => panic!(),
+        };
         assert_eq!(host.lock_file(&oh, true).unwrap_err().code, "LOCK_BUSY");
         host.unlock_file(&fh).unwrap();
         host.lock_file(&oh, true).unwrap();
@@ -473,10 +496,16 @@ mod tests {
         host.close(ResourceHandle::File(oh)).unwrap();
         let closed_fh = fh.clone();
         host.close(ResourceHandle::File(fh)).unwrap();
-        assert_eq!(host.read_file(&closed_fh, 0, 1).unwrap_err().code, "INVALID_HANDLE");
+        assert_eq!(
+            host.read_file(&closed_fh, 0, 1).unwrap_err().code,
+            "INVALID_HANDLE"
+        );
         host.atomic_replace_file(&uri, b"replaced").unwrap();
         let r = host.open_file(&uri, true, false).unwrap();
-        let rh = match r { ResourceHandle::File(fh) => fh, _ => panic!() };
+        let rh = match r {
+            ResourceHandle::File(fh) => fh,
+            _ => panic!(),
+        };
         assert_eq!(host.read_file(&rh, 0, 8).unwrap(), b"replaced");
         host.close(ResourceHandle::File(rh)).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
@@ -487,10 +516,19 @@ mod tests {
         let host = LocalHost::new();
         assert!(host.now_unix_ms().unwrap() > 0);
         host.credential_set("token", b"secret").unwrap();
-        assert_eq!(host.credential_get("token").unwrap(), Some(b"secret".to_vec()));
+        assert_eq!(
+            host.credential_get("token").unwrap(),
+            Some(b"secret".to_vec())
+        );
         assert!(host.credential_delete("token").unwrap());
         let (tx, rx) = std::sync::mpsc::channel();
-        host.spawn_task("t1", Box::new(move || { let _ = tx.send(1); })).unwrap();
+        host.spawn_task(
+            "t1",
+            Box::new(move || {
+                let _ = tx.send(1);
+            }),
+        )
+        .unwrap();
         assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), 1);
         assert!(host.cancel_task("t1"));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -498,15 +536,19 @@ mod tests {
         let handle = std::thread::spawn(move || {
             let _ = listener.accept();
         });
-        host.network_connect("127.0.0.1", addr.port(), 1000).unwrap();
+        host.network_connect("127.0.0.1", addr.port(), 1000)
+            .unwrap();
         handle.join().unwrap();
     }
 
     #[test]
     fn missing_capability_does_not_return_fake_handle() {
-        let caps = base_capabilities().with(Capability::Bookmark, crate::CapabilityLevel::Unavailable);
+        let caps =
+            base_capabilities().with(Capability::Bookmark, crate::CapabilityLevel::Unavailable);
         let host = LocalHost::with_caps(caps);
-        let err = host.resolve_bookmark(&BookmarkHandle { token: vec![1, 2] }).unwrap_err();
+        let err = host
+            .resolve_bookmark(&BookmarkHandle { token: vec![1, 2] })
+            .unwrap_err();
         assert_eq!(err.code, "CAPABILITY_UNAVAILABLE");
     }
 }

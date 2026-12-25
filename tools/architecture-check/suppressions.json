@@ -1,1 +1,9 @@
-[]
+[
+  {
+    "crate": "lo-server-core",
+    "dependency": "tokio",
+    "owner": "Platform Lead",
+    "reason": "gRPC/HTTP2 streaming data plane is implemented with tonic's Tokio runtime (ADR-014); no Tokio runtime is exposed outside this crate",
+    "expires": "2027-12-31"
+  }
+]

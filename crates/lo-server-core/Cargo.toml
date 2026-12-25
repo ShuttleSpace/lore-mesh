@@ -6,7 +6,13 @@ edition.workspace = true
 [dependencies]
 lo-domain = { path = "../lo-domain" }
 lo-state-store = { path = "../lo-state-store" }
+lo-contracts-generated = { path = "../../bindings/generated/rust" }
 sha2 = "0.10.9"
+prost = "0.14.4"
+tonic = { version = "0.14.6", default-features = false, features = ["transport", "codegen", "router", "tls-ring"] }
+tonic-prost = "0.14.6"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "sync", "net"] }
+tokio-stream = { version = "0.1.19", features = ["sync", "net"] }
 getrandom = "0.2"
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

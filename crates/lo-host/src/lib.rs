@@ -232,19 +232,39 @@ pub trait Host: Send + Sync {
         ))
     }
 
-    fn open_file(&self, _uri: &str, _read: bool, _write: bool) -> Result<ResourceHandle, HostError> {
+    fn open_file(
+        &self,
+        _uri: &str,
+        _read: bool,
+        _write: bool,
+    ) -> Result<ResourceHandle, HostError> {
         Err(unsupported("file"))
     }
 
-    fn read_file(&self, _handle: &FileHandle, _offset: u64, _len: usize) -> Result<Vec<u8>, HostError> {
+    fn read_file(
+        &self,
+        _handle: &FileHandle,
+        _offset: u64,
+        _len: usize,
+    ) -> Result<Vec<u8>, HostError> {
         Err(unsupported("file"))
     }
 
-    fn write_file(&self, _handle: &FileHandle, _offset: u64, _data: &[u8]) -> Result<usize, HostError> {
+    fn write_file(
+        &self,
+        _handle: &FileHandle,
+        _offset: u64,
+        _data: &[u8],
+    ) -> Result<usize, HostError> {
         Err(unsupported("file"))
     }
 
-    fn seek_file(&self, _handle: &FileHandle, _offset: i64, _whence: SeekWhence) -> Result<u64, HostError> {
+    fn seek_file(
+        &self,
+        _handle: &FileHandle,
+        _offset: i64,
+        _whence: SeekWhence,
+    ) -> Result<u64, HostError> {
         Err(unsupported("file"))
     }
 
@@ -295,7 +315,11 @@ pub trait Host: Send + Sync {
         Err(unsupported("credential"))
     }
 
-    fn spawn_task(&self, _task_id: &str, _job: Box<dyn FnOnce() + Send + 'static>) -> Result<(), HostError> {
+    fn spawn_task(
+        &self,
+        _task_id: &str,
+        _job: Box<dyn FnOnce() + Send + 'static>,
+    ) -> Result<(), HostError> {
         Err(unsupported("executor"))
     }
 
@@ -309,7 +333,10 @@ pub trait Host: Send + Sync {
 }
 
 fn unsupported(cap: &str) -> HostError {
-    HostError::new("CAPABILITY_UNAVAILABLE", format!("{cap} operation is unavailable"))
+    HostError::new(
+        "CAPABILITY_UNAVAILABLE",
+        format!("{cap} operation is unavailable"),
+    )
 }
 
 pub trait HostExecutor: Send + Sync {

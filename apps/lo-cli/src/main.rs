@@ -16,7 +16,9 @@ use lo_bundle::{
     BundleWriter, ManifestObject, RefUpdate,
 };
 use lo_domain::TaskState;
-use lo_lore_adapter::{default_lore_binary, CapiLorePort, CancelToken, CliLoreAdapter, LorePort, ProgressEvent};
+use lo_lore_adapter::{
+    default_lore_binary, CancelToken, CapiLorePort, CliLoreAdapter, LorePort, ProgressEvent,
+};
 use lo_state_store::{hash_request, ProbeOutcome, Store};
 
 const SCHEMA_VERSION: &str = "1.0";

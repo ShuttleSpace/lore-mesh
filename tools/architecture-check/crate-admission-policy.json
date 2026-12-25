@@ -194,13 +194,19 @@
     "lo-server-core": [
       "lo-domain",
       "lo-state-store",
+      "lo-contracts-generated",
       "sha2",
       "getrandom",
       "ed25519-dalek",
       "rustls",
       "rustls-pemfile",
       "ring",
-      "webpki-roots"
+      "webpki-roots",
+      "tonic",
+      "tonic-prost",
+      "prost",
+      "tokio",
+      "tokio-stream"
     ],
     "lo-server": [
       "lo-server-core",

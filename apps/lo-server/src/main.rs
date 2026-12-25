@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn usage() -> ! {
-    eprintln!("usage: lo-server serve --state-dir DIR [--bind HOST:PORT] [--allow-public] [--trusted-proxy IP|CIDR]... [--tls-cert FILE --tls-key FILE] [--audit-anchor FILE]\n       lo-server verify --state-dir DIR
+    eprintln!("usage: lo-server serve --state-dir DIR [--bind HOST:PORT] [--grpc-bind HOST:PORT] [--allow-public] [--trusted-proxy IP|CIDR]... [--tls-cert FILE --tls-key FILE] [--audit-anchor FILE]\n       lo-server verify --state-dir DIR
        lo-server doctor --state-dir DIR
        lo-server snapshot --state-dir DIR --out DIR
        lo-server backup --state-dir DIR --out DIR
@@ -437,6 +437,7 @@ fn main() {
 
 fn serve(args: &[String]) {
     let mut bind = "127.0.0.1:8787".to_string();
+    let mut grpc_bind: Option<String> = None;
     let mut state_dir: Option<PathBuf> = None;
     let mut allow_public = false;
     let mut trusted_proxies = Vec::new();
@@ -456,6 +457,10 @@ fn serve(args: &[String]) {
             "--bind" => {
                 i += 1;
                 bind = args.get(i).cloned().unwrap_or_else(|| usage());
+            }
+            "--grpc-bind" => {
+                i += 1;
+                grpc_bind = Some(args.get(i).cloned().unwrap_or_else(|| usage()));
             }
             "--state-dir" => {
                 i += 1;
@@ -535,6 +540,7 @@ fn serve(args: &[String]) {
     }
     let state_dir = state_dir.unwrap_or_else(|| usage());
     let mut cfg = ServerConfig::loopback(&bind, state_dir);
+    cfg.grpc_bind = grpc_bind;
     cfg.allow_public = allow_public;
     cfg.trusted_proxies = trusted_proxies;
     cfg.tls_cert = tls_cert;
@@ -561,6 +567,19 @@ fn serve(args: &[String]) {
             std::process::exit(1);
         }
     };
+    if let Some(grpc) = &server.config.grpc_bind {
+        match server.bind_grpc() {
+            Ok(gl) => {
+                let g = Arc::clone(&server);
+                std::thread::spawn(move || g.serve_grpc(gl));
+                eprintln!("lo-server gRPC listening on {grpc}");
+            }
+            Err(e) => {
+                eprintln!("lo-server: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     eprintln!(
         "lo-server listening on http://{} (admin token: {})",
         bind,

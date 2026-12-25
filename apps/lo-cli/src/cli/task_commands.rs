@@ -253,4 +253,3 @@ pub(crate) fn batch_cmd(p: &Parsed) -> Result<String, ApiError> {
         )),
     }
 }
-

@@ -302,7 +302,10 @@ mod tests {
         ] {
             assert_eq!(r.unwrap_err().category, ErrorCategory::Unsupported);
         }
-        assert_eq!(vcs.merge(&dir, "").unwrap_err().code.as_str(), "USAGE_ERROR");
+        assert_eq!(
+            vcs.merge(&dir, "").unwrap_err().code.as_str(),
+            "USAGE_ERROR"
+        );
         assert_eq!(
             vcs.resolve_conflict(&dir, "invalid", &[])
                 .unwrap_err()
@@ -311,7 +314,9 @@ mod tests {
             "USAGE_ERROR"
         );
         assert!(vcs.merge(&dir, "main").is_ok());
-        assert!(vcs.resolve_conflict(&dir, "mine", &["a.txt".into()]).is_ok());
+        assert!(vcs
+            .resolve_conflict(&dir, "mine", &["a.txt".into()])
+            .is_ok());
     }
 
     #[test]

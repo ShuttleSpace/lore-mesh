@@ -26,10 +26,59 @@ fn sha_hex(data: &[u8]) -> String {
     // use server-side same algorithm via public helper
     lo_server_core::sha256_hex(data)
 }
+fn legacy_state_json_from_partitioned_store(store: &lo_state_store::Store) -> String {
+    let parse = lo_server_core::json::parse;
+    let list = |kind: &str| -> Vec<Json> {
+        store
+            .list_aggregates(kind)
+            .unwrap()
+            .into_iter()
+            .map(|r| parse(&r.state_json).unwrap())
+            .collect()
+    };
+    let obj = |kind: &str| -> Json {
+        let pairs = store
+            .list_aggregates(kind)
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.aggregate_id, parse(&r.state_json).unwrap()))
+            .collect();
+        Json::Obj(pairs)
+    };
+    let (_, meta_raw) = store.load_control_state().unwrap().unwrap();
+    let meta = parse(&meta_raw).unwrap();
+    Json::obj(vec![
+        ("identities", Json::Arr(list("control.identity"))),
+        ("tokens", obj("control.token")),
+        ("devices", Json::Arr(list("control.device"))),
+        ("orgs", Json::Arr(list("control.org"))),
+        ("teams", Json::Arr(list("control.team"))),
+        ("repos", Json::Arr(list("control.repo"))),
+        ("policies", Json::Arr(list("control.policy"))),
+        ("approvals", Json::Arr(list("control.approval"))),
+        ("refs", obj("control.ref")),
+        ("capabilities", Json::Arr(list("control.capability"))),
+        ("cap_tokens", obj("control.cap_token")),
+        ("refresh_tokens", Json::Arr(list("control.refresh_token"))),
+        ("device_auths", Json::Arr(list("control.device_auth"))),
+        ("auth_codes", Json::Arr(list("control.auth_code"))),
+        ("next_id", Json::Num(meta.get_i64("next_id").unwrap_or(1))),
+        (
+            "next_event_seq",
+            Json::Num(meta.get_i64("next_event_seq").unwrap_or(1)),
+        ),
+        (
+            "next_audit_seq",
+            Json::Num(meta.get_i64("next_audit_seq").unwrap_or(1)),
+        ),
+    ])
+    .dump()
+}
 
 struct TestServer {
     srv: Arc<Server>,
     addr: SocketAddr,
+    grpc_addr: Option<SocketAddr>,
     dir: PathBuf,
     admin: String,
 }
@@ -51,6 +100,30 @@ fn start(tag: &str) -> TestServer {
     TestServer {
         srv,
         addr,
+        grpc_addr: None,
+        dir,
+        admin,
+    }
+}
+
+fn start_grpc(tag: &str) -> TestServer {
+    let dir = tmpdir(tag);
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.grpc_bind = Some("127.0.0.1:0".into());
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let grpc_listener = srv.bind_grpc().unwrap();
+    let grpc_addr = grpc_listener.local_addr().unwrap();
+    let s = Arc::clone(&srv);
+    thread::spawn(move || s.serve(listener));
+    let g = Arc::clone(&srv);
+    thread::spawn(move || g.serve_grpc(grpc_listener));
+    let admin = srv.admin_token().to_string();
+    TestServer {
+        srv,
+        addr,
+        grpc_addr: Some(grpc_addr),
         dir,
         admin,
     }
@@ -650,7 +723,9 @@ fn transfer_capability_window_dedupe_hash_limits_and_confirmation() {
     let sid = sess.get_str("session_id").unwrap().to_string();
     assert_eq!(sess.get_str("state"), Some("QUEUED"));
     let sessions_file = t.dir.join("sessions.json");
-    assert!(std::fs::read_to_string(&sessions_file).unwrap().contains(&sid));
+    assert!(std::fs::read_to_string(&sessions_file)
+        .unwrap()
+        .contains(&sid));
     let store = lo_state_store::Store::open(&t.dir.join("state.db")).unwrap();
     let (_, raw_state) = store.load_control_state().unwrap().unwrap();
     assert!(!raw_state.contains("\"sessions\""));
@@ -872,6 +947,7 @@ fn legacy_state_json_migrates_to_sqlite_single_authority() {
     let t = TestServer {
         srv: Arc::clone(&srv1),
         addr,
+        grpc_addr: None,
         dir: dir.clone(),
         admin: admin.clone(),
     };
@@ -879,7 +955,7 @@ fn legacy_state_json_migrates_to_sqlite_single_authority() {
     let repo = create_repo(&t, &tok, "legacy-repo");
     let raw = {
         let store = lo_state_store::Store::open(dir.join("state.db")).unwrap();
-        store.load_control_state().unwrap().unwrap().1
+        legacy_state_json_from_partitioned_store(&store)
     };
     // Build a clean legacy deployment directory with only state.json + audit files.
     let legacy_dir = tmpdir("legacy-only");
@@ -933,6 +1009,7 @@ fn persistence_restart_revocation_and_audit_tamper_detection() {
     let t1 = TestServer {
         srv: Arc::clone(&srv1),
         addr,
+        grpc_addr: None,
         dir: dir.clone(),
         admin: admin.clone(),
     };
@@ -1014,6 +1091,7 @@ fn audit_checkpoint_signing_and_anchor_fail_closed() {
     let t = TestServer {
         srv: Arc::clone(&srv),
         addr,
+        grpc_addr: None,
         dir: dir.clone(),
         admin: srv.admin_token().to_string(),
     };
@@ -1121,6 +1199,7 @@ fn tasks_create_read_and_survive_restart() {
     let t = TestServer {
         srv: Arc::clone(&srv1),
         addr,
+        grpc_addr: None,
         dir: dir.clone(),
         admin: admin.clone(),
     };
@@ -1193,15 +1272,30 @@ fn durable_domain_aggregates_track_repository_and_branch() {
     let addr = listener.local_addr().unwrap();
     let s = Arc::clone(&srv);
     thread::spawn(move || s.serve(listener));
-    let t = TestServer { srv, addr, dir: dir.clone(), admin: admin.clone() };
+    let t = TestServer {
+        srv,
+        addr,
+        grpc_addr: None,
+        dir: dir.clone(),
+        admin: admin.clone(),
+    };
     let repo = create_repo(&t, &admin, "agg-repo");
     let (st, pol) = call(
-        t.addr, "PUT", &format!("/v1/repositories/{repo}/policies/main"), Some(&admin),
-        &Json::obj(vec![("required_approvals", Json::Num(0)), ("require_cas", Json::Bool(true))]),
+        t.addr,
+        "PUT",
+        &format!("/v1/repositories/{repo}/policies/main"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("required_approvals", Json::Num(0)),
+            ("require_cas", Json::Bool(true)),
+        ]),
     );
     assert_eq!(st, 200, "{}", pol.dump());
     let (st, out) = call(
-        t.addr, "POST", &format!("/v1/repositories/{repo}/publish"), Some(&admin),
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/publish"),
+        Some(&admin),
         &Json::obj(vec![
             ("branch", Json::s("main")),
             ("expected_head", Json::s("")),
@@ -1211,10 +1305,19 @@ fn durable_domain_aggregates_track_repository_and_branch() {
         ]),
     );
     assert_eq!(st, 200, "{}", out.dump());
-    let (st, _) = call(t.addr, "GET", &format!("/v1/repositories/{repo}/branches"), Some(&admin), &Json::Null);
+    let (st, _) = call(
+        t.addr,
+        "GET",
+        &format!("/v1/repositories/{repo}/branches"),
+        Some(&admin),
+        &Json::Null,
+    );
     assert_eq!(st, 200);
     let store = lo_state_store::Store::open(dir.join("state.db")).unwrap();
-    let repo_agg = store.get_aggregate("repository", &repo).unwrap().expect("repository aggregate");
+    let repo_agg = store
+        .get_aggregate("repository", &repo)
+        .unwrap()
+        .expect("repository aggregate");
     assert_eq!(repo_agg.version, 1);
     assert!(repo_agg.state_json.contains("agg-repo"));
     let branch_agg = store
@@ -1224,6 +1327,82 @@ fn durable_domain_aggregates_track_repository_and_branch() {
     assert!(branch_agg.version >= 1);
     assert!(branch_agg.state_json.contains("rev-agg"));
     drop(t);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn partitioned_control_state_uses_versioned_aggregates_and_reloads() {
+    let dir = tmpdir("partitioned");
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let srv = Arc::new(Server::new(cfg.clone()).unwrap());
+    let admin = srv.admin_token().to_string();
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv);
+    thread::spawn(move || s.serve(listener));
+    let t = TestServer {
+        srv: Arc::clone(&srv),
+        addr,
+        grpc_addr: None,
+        dir: dir.clone(),
+        admin: admin.clone(),
+    };
+    let (id, tok) = create_identity(&t, "idp", "partitioned-user", vec!["repo:create"]);
+    let repo = create_repo(&t, &tok, "partitioned-repo");
+    let (st, _) = call(
+        t.addr,
+        "PUT",
+        &format!("/v1/repositories/{repo}/policies/main"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("required_approvals", Json::Num(0)),
+            ("require_cas", Json::Bool(true)),
+        ]),
+    );
+    assert_eq!(st, 200);
+    let store = lo_state_store::Store::open(dir.join("state.db")).unwrap();
+    let (_, raw) = store.load_control_state().unwrap().unwrap();
+    assert!(raw.contains("partitioned-v1"));
+    assert!(!raw.contains("identities"));
+    assert!(!raw.contains("partitioned-repo"));
+    let meta = store
+        .get_aggregate("control.meta", "state")
+        .unwrap()
+        .expect("partition marker");
+    assert_eq!(meta.state_json, "\"partitioned-v1\"");
+    let identity = store
+        .get_aggregate("control.identity", &id)
+        .unwrap()
+        .expect("identity aggregate");
+    assert!(identity.state_json.contains("partitioned-user"));
+    let repo_agg = store
+        .get_aggregate("control.repo", &repo)
+        .unwrap()
+        .expect("repo aggregate");
+    assert!(repo_agg.state_json.contains("partitioned-repo"));
+    let policy_agg = store
+        .get_aggregate("control.policy", &format!("{repo}\nmain"))
+        .unwrap()
+        .expect("policy aggregate");
+    assert!(policy_agg.state_json.contains("main"));
+    assert!(!store.list_aggregates("control.token").unwrap().is_empty());
+    drop(store);
+    let srv2 = Server::new(cfg).unwrap();
+    assert_eq!(srv2.admin_token(), admin);
+    let listener2 = srv2.bind().unwrap();
+    let addr2 = listener2.local_addr().unwrap();
+    let s2 = Arc::new(srv2);
+    let s2_thread = Arc::clone(&s2);
+    thread::spawn(move || s2_thread.serve(listener2));
+    let (st, out) = call(
+        addr2,
+        "GET",
+        &format!("/v1/repositories/{repo}"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", out.dump());
+    assert_eq!(out.get_str("name"), Some("partitioned-repo"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1243,13 +1422,20 @@ fn audit_key_rotation_preserves_old_checkpoints_and_anchor() {
     let t = TestServer {
         srv: Arc::clone(&srv),
         addr,
+        grpc_addr: None,
         dir: dir.clone(),
         admin: srv.admin_token().to_string(),
     };
     let _ = create_identity(&t, "idp", "rotate-user", vec!["repo:create"]);
     let _ = create_repo(&t, &t.admin, "rotate-repo");
     let before = std::fs::read_to_string(dir.join("audit-signing.key")).unwrap();
-    let (st, out) = call(addr, "POST", "/v1/audit/rotate-key", Some(&t.admin), &Json::Null);
+    let (st, out) = call(
+        addr,
+        "POST",
+        "/v1/audit/rotate-key",
+        Some(&t.admin),
+        &Json::Null,
+    );
     assert_eq!(st, 200, "{}", out.dump());
     assert_eq!(out.get_bool("rotated"), Some(true));
     let after = std::fs::read_to_string(dir.join("audit-signing.key")).unwrap();
@@ -1278,6 +1464,7 @@ fn oauth_device_flow_and_refresh_replay_revokes_family() {
     let t = TestServer {
         srv: Arc::clone(&srv),
         addr,
+        grpc_addr: None,
         dir: dir.clone(),
         admin: srv.admin_token().to_string(),
     };
@@ -1290,7 +1477,10 @@ fn oauth_device_flow_and_refresh_replay_revokes_family() {
     let device_code = auth.get_str("device_code").unwrap().to_string();
     let user_code = auth.get_str("user_code").unwrap().to_string();
     let pending = Json::obj(vec![
-        ("grant_type", Json::s("urn:ietf:params:oauth:grant-type:device_code")),
+        (
+            "grant_type",
+            Json::s("urn:ietf:params:oauth:grant-type:device_code"),
+        ),
         ("device_code", Json::s(device_code.clone())),
     ]);
     let (st, err) = call(addr, "POST", "/v1/oauth/token", None, &pending);
@@ -1302,7 +1492,13 @@ fn oauth_device_flow_and_refresh_replay_revokes_family() {
         err.dump()
     );
     let approve = Json::obj(vec![("user_code", Json::s(user_code))]);
-    let (st, out) = call(addr, "POST", "/v1/oauth/device/approve", Some(&t.admin), &approve);
+    let (st, out) = call(
+        addr,
+        "POST",
+        "/v1/oauth/device/approve",
+        Some(&t.admin),
+        &approve,
+    );
     assert_eq!(st, 200, "{}", out.dump());
     let (st, tok) = call(addr, "POST", "/v1/oauth/token", None, &pending);
     assert_eq!(st, 200, "{}", tok.dump());
@@ -1367,6 +1563,7 @@ fn organization_recovery_key_rotates_and_is_one_time() {
     let t = TestServer {
         srv: Arc::clone(&srv),
         addr,
+        grpc_addr: None,
         dir: dir.clone(),
         admin: srv.admin_token().to_string(),
     };
@@ -1418,8 +1615,10 @@ fn direct_tls_serves_health_and_rejects_plaintext() {
     use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
     let dir = tmpdir("tls");
     let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
-    cfg.tls_cert = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tls_cert.pem"));
-    cfg.tls_key = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tls_key.pem"));
+    cfg.tls_cert =
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tls_cert.pem"));
+    cfg.tls_key =
+        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tls_key.pem"));
     let srv = Arc::new(Server::new(cfg).unwrap());
     let listener = srv.bind().unwrap();
     let addr = listener.local_addr().unwrap();
@@ -1428,7 +1627,9 @@ fn direct_tls_serves_health_and_rejects_plaintext() {
 
     let cert_pem = include_bytes!("fixtures/tls_cert.pem");
     let mut cursor = &cert_pem[..];
-    let certs: Vec<_> = rustls_pemfile::certs(&mut cursor).collect::<Result<Vec<_>, _>>().unwrap();
+    let certs: Vec<_> = rustls_pemfile::certs(&mut cursor)
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
     let mut roots = RootCertStore::empty();
     for cert in certs {
         roots.add(cert).unwrap();
@@ -1454,8 +1655,11 @@ fn direct_tls_serves_health_and_rejects_plaintext() {
     assert!(text.contains("\"status\":\"ok\""), "{text}");
 
     let mut plain = TcpStream::connect(addr).unwrap();
-    plain.set_read_timeout(Some(Duration::from_millis(800))).unwrap();
-    let _ = plain.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    plain
+        .set_read_timeout(Some(Duration::from_millis(800)))
+        .unwrap();
+    let _ =
+        plain.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     let mut plain_out = Vec::new();
     let _ = plain.read_to_end(&mut plain_out);
     assert!(!String::from_utf8_lossy(&plain_out).contains("200 OK"));
@@ -1470,7 +1674,13 @@ fn events_and_audit_pagination_are_stable_and_bounded() {
     for i in 0..4 {
         create_repo(&t, &admin, &format!("page-extra-{i}"));
     }
-    let (st, p1) = call(t.addr, "GET", "/v1/events?limit=2", Some(&admin), &Json::Null);
+    let (st, p1) = call(
+        t.addr,
+        "GET",
+        "/v1/events?limit=2",
+        Some(&admin),
+        &Json::Null,
+    );
     assert_eq!(st, 200);
     let (st, p2) = call(
         t.addr,
@@ -1485,7 +1695,13 @@ fn events_and_audit_pagination_are_stable_and_bounded() {
     assert_eq!(st, 200);
     assert!(p1.get("items").unwrap().as_arr().unwrap().len() <= 2);
     assert!(p2.get("items").unwrap().as_arr().unwrap().len() <= 2);
-    let (st, a1) = call(t.addr, "GET", "/v1/audit/events?limit=1", Some(&admin), &Json::Null);
+    let (st, a1) = call(
+        t.addr,
+        "GET",
+        "/v1/audit/events?limit=1",
+        Some(&admin),
+        &Json::Null,
+    );
     assert_eq!(st, 200);
     assert_eq!(a1.get("items").unwrap().as_arr().unwrap().len(), 1);
     assert_eq!(a1.get_bool("has_more"), Some(true));
@@ -1500,8 +1716,12 @@ fn events_and_audit_pagination_are_stable_and_bounded() {
         &Json::Null,
     );
     assert_eq!(st, 200);
-    let seq1 = a1.get("items").unwrap().as_arr().unwrap()[0].get_i64("seq").unwrap();
-    let seq2 = a2.get("items").unwrap().as_arr().unwrap()[0].get_i64("seq").unwrap();
+    let seq1 = a1.get("items").unwrap().as_arr().unwrap()[0]
+        .get_i64("seq")
+        .unwrap();
+    let seq2 = a2.get("items").unwrap().as_arr().unwrap()[0]
+        .get_i64("seq")
+        .unwrap();
     assert_eq!(seq2, seq1 + 1);
 }
 
@@ -1543,7 +1763,10 @@ fn publish_idempotency_and_operation_journal_reconcile() {
     );
     assert_eq!(st, 200, "{}", op.dump());
     assert_eq!(op.get_str("status"), Some("COMPLETED"));
-    assert_eq!(op.get_obj("result").unwrap().get_str("head"), Some("rev-idem-1"));
+    assert_eq!(
+        op.get_obj("result").unwrap().get_str("head"),
+        Some("rev-idem-1")
+    );
 
     // A RUNNING operation left by a crash is reconciled to OUTCOME_UNKNOWN on restart.
     let dir = tmpdir("opreconcile");
@@ -1606,14 +1829,19 @@ fn concurrent_clients_and_connection_limit_are_bounded() {
     let _idle = TcpStream::connect(caddr).unwrap();
     thread::sleep(Duration::from_millis(150));
     let mut second = TcpStream::connect(caddr).unwrap();
-    second.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    second
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
     second
         .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
         .unwrap();
     let mut output = Vec::new();
     let _ = second.read_to_end(&mut output);
     let text = String::from_utf8_lossy(&output);
-    assert!(text.contains("503") || text.contains("MAX_CONNECTIONS"), "{text}");
+    assert!(
+        text.contains("503") || text.contains("MAX_CONNECTIONS"),
+        "{text}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1624,12 +1852,20 @@ fn oidc_jwks_eddsa_token_validation() {
         const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
         let mut out = String::new();
         for chunk in data.chunks(3) {
-            let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+            let b = [
+                chunk[0],
+                *chunk.get(1).unwrap_or(&0),
+                *chunk.get(2).unwrap_or(&0),
+            ];
             let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
             out.push(T[((n >> 18) & 63) as usize] as char);
             out.push(T[((n >> 12) & 63) as usize] as char);
-            if chunk.len() > 1 { out.push(T[((n >> 6) & 63) as usize] as char); }
-            if chunk.len() > 2 { out.push(T[(n & 63) as usize] as char); }
+            if chunk.len() > 1 {
+                out.push(T[((n >> 6) & 63) as usize] as char);
+            }
+            if chunk.len() > 2 {
+                out.push(T[(n & 63) as usize] as char);
+            }
         }
         out
     }
@@ -1669,7 +1905,12 @@ fn oidc_jwks_eddsa_token_validation() {
         ]),
     );
     assert_eq!(st, 201, "{}", created.dump());
-    let id = created.get_obj("identity").unwrap().get_str("identity_id").unwrap().to_string();
+    let id = created
+        .get_obj("identity")
+        .unwrap()
+        .get_str("identity_id")
+        .unwrap()
+        .to_string();
     let header = b64url(br#"{"alg":"EdDSA","kid":"k1","typ":"JWT"}"#);
     let claims = b64url(
         format!(
@@ -1693,7 +1934,10 @@ fn oidc_jwks_eddsa_token_validation() {
         .as_bytes(),
     );
     let bad_input = format!("{header}.{bad_claims}");
-    let bad_token = format!("{bad_input}.{}", b64url(&sk.sign(bad_input.as_bytes()).to_bytes()));
+    let bad_token = format!(
+        "{bad_input}.{}",
+        b64url(&sk.sign(bad_input.as_bytes()).to_bytes())
+    );
     let (st, _) = call(addr, "GET", "/v1/whoami", Some(&bad_token), &Json::Null);
     assert_eq!(st, 401);
     let expired_claims = b64url(
@@ -1704,7 +1948,10 @@ fn oidc_jwks_eddsa_token_validation() {
         .as_bytes(),
     );
     let exp_input = format!("{header}.{expired_claims}");
-    let exp_token = format!("{exp_input}.{}", b64url(&sk.sign(exp_input.as_bytes()).to_bytes()));
+    let exp_token = format!(
+        "{exp_input}.{}",
+        b64url(&sk.sign(exp_input.as_bytes()).to_bytes())
+    );
     let (st, _) = call(addr, "GET", "/v1/whoami", Some(&exp_token), &Json::Null);
     assert_eq!(st, 401);
     let _ = std::fs::remove_dir_all(&dir);
@@ -1717,12 +1964,20 @@ fn oidc_discovery_fetches_jwks_at_startup() {
         const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
         let mut out = String::new();
         for chunk in data.chunks(3) {
-            let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+            let b = [
+                chunk[0],
+                *chunk.get(1).unwrap_or(&0),
+                *chunk.get(2).unwrap_or(&0),
+            ];
             let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
             out.push(T[((n >> 18) & 63) as usize] as char);
             out.push(T[((n >> 12) & 63) as usize] as char);
-            if chunk.len() > 1 { out.push(T[((n >> 6) & 63) as usize] as char); }
-            if chunk.len() > 2 { out.push(T[(n & 63) as usize] as char); }
+            if chunk.len() > 1 {
+                out.push(T[((n >> 6) & 63) as usize] as char);
+            }
+            if chunk.len() > 2 {
+                out.push(T[(n & 63) as usize] as char);
+            }
         }
         out
     }
@@ -1752,7 +2007,11 @@ fn oidc_discovery_fetches_jwks_at_startup() {
             let mut buf = [0u8; 2048];
             let n = s.read(&mut buf).unwrap_or(0);
             let req = String::from_utf8_lossy(&buf[..n]);
-            let body = if req.contains("/jwks") { &jwks_json } else { &discovery_json };
+            let body = if req.contains("/jwks") {
+                &jwks_json
+            } else {
+                &discovery_json
+            };
             let resp = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 body.len(), body
@@ -1783,7 +2042,12 @@ fn oidc_discovery_fetches_jwks_at_startup() {
         ]),
     );
     assert_eq!(st, 201, "{}", created.dump());
-    let id = created.get_obj("identity").unwrap().get_str("identity_id").unwrap().to_string();
+    let id = created
+        .get_obj("identity")
+        .unwrap()
+        .get_str("identity_id")
+        .unwrap()
+        .to_string();
     let header = b64url(br#"{"alg":"EdDSA","kid":"k1","typ":"JWT"}"#);
     let claims = b64url(
         format!(
@@ -1808,12 +2072,20 @@ fn oidc_unknown_kid_refreshes_jwks() {
         const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
         let mut out = String::new();
         for chunk in data.chunks(3) {
-            let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+            let b = [
+                chunk[0],
+                *chunk.get(1).unwrap_or(&0),
+                *chunk.get(2).unwrap_or(&0),
+            ];
             let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
             out.push(T[((n >> 18) & 63) as usize] as char);
             out.push(T[((n >> 12) & 63) as usize] as char);
-            if chunk.len() > 1 { out.push(T[((n >> 6) & 63) as usize] as char); }
-            if chunk.len() > 2 { out.push(T[(n & 63) as usize] as char); }
+            if chunk.len() > 1 {
+                out.push(T[((n >> 6) & 63) as usize] as char);
+            }
+            if chunk.len() > 2 {
+                out.push(T[(n & 63) as usize] as char);
+            }
         }
         out
     }
@@ -1851,7 +2123,11 @@ fn oidc_unknown_kid_refreshes_jwks() {
             let req = String::from_utf8_lossy(&buf[..n]);
             let body = if req.contains("/jwks") {
                 jwks_calls += 1;
-                if jwks_calls == 1 { &jwks1 } else { &jwks2 }
+                if jwks_calls == 1 {
+                    &jwks1
+                } else {
+                    &jwks2
+                }
             } else {
                 &discovery_json
             };
@@ -1918,7 +2194,10 @@ fn audit_http_worm_anchor_failure_blocks_critical_write() {
             let (mut s, _) = listener.accept().unwrap();
             let mut buf = [0u8; 8192];
             let n = s.read(&mut buf).unwrap_or(0);
-            seen2.lock().unwrap().push(String::from_utf8_lossy(&buf[..n]).to_string());
+            seen2
+                .lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(&buf[..n]).to_string());
             let resp = if idx == 0 {
                 "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
             } else {
@@ -2039,10 +2318,7 @@ fn event_retention_archives_old_events_and_paginates_across_archive() {
     assert_eq!(st, 200, "{}", page.dump());
     assert_eq!(page.get_bool("has_more"), Some(true));
     assert_eq!(page.get_str("next_cursor"), Some("2"));
-    assert_eq!(
-        page.get_arr("items").unwrap()[0].get_i64("seq"),
-        Some(2)
-    );
+    assert_eq!(page.get_arr("items").unwrap()[0].get_i64("seq"), Some(2));
     let (st, page2) = call(
         addr,
         "GET",
@@ -2052,10 +2328,7 @@ fn event_retention_archives_old_events_and_paginates_across_archive() {
     );
     assert_eq!(st, 200, "{}", page2.dump());
     assert_eq!(page2.get_bool("has_more"), Some(false));
-    assert_eq!(
-        page2.get_arr("items").unwrap()[0].get_i64("seq"),
-        Some(3)
-    );
+    assert_eq!(page2.get_arr("items").unwrap()[0].get_i64("seq"), Some(3));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2106,7 +2379,10 @@ fn oauth_pkce_authorization_code_flow_is_one_time_and_verified() {
             ("grant_type", Json::s("authorization_code")),
             ("code", Json::s(&code)),
             ("client_id", Json::s("cli")),
-            ("code_verifier", Json::s("wrong-verifier-wrong-verifier-wrong-verifier-xx")),
+            (
+                "code_verifier",
+                Json::s("wrong-verifier-wrong-verifier-wrong-verifier-xx"),
+            ),
         ]),
     );
     assert_eq!(st, 400, "{}", wrong.dump());
@@ -2218,13 +2494,7 @@ fn audit_retention_archives_old_records_and_restart_verifies_full_chain() {
         .map(|a| a.get_i64("seq").unwrap() as u64)
         .collect();
     assert_eq!(seqs, vec![1, 2, 3]);
-    let (st, verify) = call(
-        addr2,
-        "GET",
-        "/v1/audit/verify",
-        Some(&admin2),
-        &Json::Null,
-    );
+    let (st, verify) = call(addr2, "GET", "/v1/audit/verify", Some(&admin2), &Json::Null);
     assert_eq!(st, 200, "{}", verify.dump());
     assert_eq!(verify.get_bool("valid"), Some(true));
     assert_eq!(verify.get_i64("count"), Some(3));
@@ -2253,4 +2523,294 @@ fn audit_retention_archives_old_records_and_restart_verifies_full_chain() {
         2
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+use lo_contracts_generated::data_plane::{
+    DataPlaneEvent, DataPlaneEventEventType, TransferFrame as ProtoTransferFrame,
+    TransferFrameFrameType,
+};
+use tokio_stream::wrappers::ReceiverStream;
+
+async fn grpc_stream(
+    addr: SocketAddr,
+    token: &str,
+    frames: Vec<ProtoTransferFrame>,
+) -> (Vec<DataPlaneEvent>, Option<tonic::Status>) {
+    let channel = tonic::transport::Endpoint::from_shared(format!("http://{addr}"))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap();
+    let mut client = tonic::client::Grpc::new(channel);
+    client.ready().await.unwrap();
+    let (tx, rx) = tokio::sync::mpsc::channel(8);
+    for frame in frames {
+        tx.send(frame).await.unwrap();
+    }
+    drop(tx);
+    let mut req = tonic::Request::new(ReceiverStream::new(rx));
+    req.metadata_mut()
+        .insert("authorization", format!("Bearer {token}").parse().unwrap());
+    let path =
+        tonic::codegen::http::uri::PathAndQuery::from_static("/lo.data.v1.LoDataPlane/Transfer");
+    let codec = tonic_prost::ProstCodec::<ProtoTransferFrame, DataPlaneEvent>::default();
+    let mut inbound = match client.streaming(req, path, codec).await {
+        Ok(resp) => resp.into_inner(),
+        Err(status) => return (vec![], Some(status)),
+    };
+    let mut events = vec![];
+    let mut status = None;
+    loop {
+        match inbound.message().await {
+            Ok(Some(event)) => events.push(event),
+            Ok(None) => break,
+            Err(s) => {
+                status = Some(s);
+                break;
+            }
+        }
+    }
+    (events, status)
+}
+
+async fn grpc_cancel_after_first(
+    addr: SocketAddr,
+    token: &str,
+    frame: ProtoTransferFrame,
+) -> DataPlaneEvent {
+    let channel = tonic::transport::Endpoint::from_shared(format!("http://{addr}"))
+        .unwrap()
+        .connect()
+        .await
+        .unwrap();
+    let mut client = tonic::client::Grpc::new(channel);
+    client.ready().await.unwrap();
+    let (tx, rx) = tokio::sync::mpsc::channel(8);
+    tx.send(frame).await.unwrap();
+    let mut req = tonic::Request::new(ReceiverStream::new(rx));
+    req.metadata_mut()
+        .insert("authorization", format!("Bearer {token}").parse().unwrap());
+    let path =
+        tonic::codegen::http::uri::PathAndQuery::from_static("/lo.data.v1.LoDataPlane/Transfer");
+    let codec = tonic_prost::ProstCodec::<ProtoTransferFrame, DataPlaneEvent>::default();
+    let mut inbound = client
+        .streaming(req, path, codec)
+        .await
+        .unwrap()
+        .into_inner();
+    let event = inbound.message().await.unwrap().unwrap();
+    drop(inbound);
+    drop(tx);
+    event
+}
+
+#[allow(clippy::too_many_arguments)]
+fn proto_frame(
+    sid: &str,
+    op: &str,
+    frame_id: u64,
+    seq: u64,
+    kind: TransferFrameFrameType,
+    payload: &[u8],
+    object_id: &str,
+    offset: u64,
+    total_size: u64,
+    hash: &str,
+) -> ProtoTransferFrame {
+    ProtoTransferFrame {
+        protocol_version: 1,
+        operation_id: op.into(),
+        session_id: sid.into(),
+        frame_id,
+        sequence_no: seq,
+        frame_type: kind as i32,
+        payload_length: payload.len() as u32,
+        content_hash: hash.into(),
+        compression: if payload.is_empty() {
+            String::new()
+        } else {
+            "none".into()
+        },
+        dictionary_id: None,
+        declared_uncompressed_len: payload.len() as u64,
+        object_id: object_id.into(),
+        offset,
+        total_size,
+        payload: payload.to_vec(),
+    }
+}
+
+#[test]
+fn grpc_streaming_data_plane_flow_control_cancel_and_resume() {
+    let t = start_grpc("grpc-transfer");
+    let admin = t.admin.clone();
+    let ga = t.grpc_addr.unwrap();
+    let repo = create_repo(&t, &admin, "grpc-repo");
+    let (_aid, alice) =
+        create_identity(&t, "idp", "grpc-alice", vec![&format!("repo:write:{repo}")]);
+    let (st, cap) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/capabilities"),
+        Some(&alice),
+        &Json::obj(vec![
+            ("direction", Json::s("upload")),
+            (
+                "objects",
+                Json::Arr(vec![Json::s("obj-1"), Json::s("obj-2")]),
+            ),
+            ("max_bytes", Json::Num(64)),
+            ("ttl_seconds", Json::Num(60)),
+            ("operation_id", Json::s("op-grpc")),
+        ]),
+    );
+    assert_eq!(st, 201, "{}", cap.dump());
+    let cap_token = cap.get_str("capability_token").unwrap().to_string();
+    let (st, sess) = call(
+        t.addr,
+        "POST",
+        "/v1/transfer/sessions",
+        Some(&alice),
+        &Json::obj(vec![("capability_token", Json::s(&cap_token))]),
+    );
+    assert_eq!(st, 201, "{}", sess.dump());
+    let sid = sess.get_str("session_id").unwrap().to_string();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let mut bad_version = proto_frame(
+        &sid,
+        "op-grpc",
+        1,
+        1,
+        TransferFrameFrameType::Data,
+        b"hello",
+        "obj-1",
+        0,
+        5,
+        &sha_hex(b"hello"),
+    );
+    bad_version.protocol_version = 2;
+    let (events, status) = rt.block_on(grpc_stream(ga, &alice, vec![bad_version]));
+    assert!(events.is_empty());
+    assert_eq!(status.unwrap().code(), tonic::Code::InvalidArgument);
+
+    let hx = sha_hex(b"x");
+    let flow = proto_frame(
+        &sid,
+        "op-grpc",
+        1,
+        20,
+        TransferFrameFrameType::Data,
+        b"x",
+        "obj-1",
+        0,
+        1,
+        &hx,
+    );
+    let (events, status) = rt.block_on(grpc_stream(ga, &alice, vec![flow]));
+    assert!(events.is_empty());
+    let status = status.unwrap();
+    assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+    assert_eq!(
+        status
+            .metadata()
+            .get("x-lo-error-code")
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "BACKPRESSURE"
+    );
+    let (st, queued) = call(
+        t.addr,
+        "GET",
+        &format!("/v1/transfer/sessions/{sid}"),
+        Some(&alice),
+        &Json::Null,
+    );
+    assert_eq!(st, 200);
+    assert_eq!(queued.get_i64("received_bytes"), Some(0));
+
+    let h1 = sha_hex(b"hello");
+    let first = proto_frame(
+        &sid,
+        "op-grpc",
+        1,
+        1,
+        TransferFrameFrameType::Data,
+        b"hello",
+        "obj-1",
+        0,
+        5,
+        &h1,
+    );
+    let event = rt.block_on(grpc_cancel_after_first(ga, &alice, first.clone()));
+    assert_eq!(event.event_type, DataPlaneEventEventType::FrameAck as i32);
+    assert_eq!(event.session_id, sid);
+    let (st, partial) = call(
+        t.addr,
+        "GET",
+        &format!("/v1/transfer/sessions/{sid}"),
+        Some(&alice),
+        &Json::Null,
+    );
+    assert_eq!(st, 200);
+    assert_eq!(partial.get_str("state"), Some("HASH_VERIFIED"));
+    assert_eq!(partial.get_i64("received_bytes"), Some(5));
+
+    let h2 = sha_hex(b"world");
+    let second = proto_frame(
+        &sid,
+        "op-grpc",
+        2,
+        2,
+        TransferFrameFrameType::Data,
+        b"world",
+        "obj-2",
+        0,
+        5,
+        &h2,
+    );
+    let finish = proto_frame(
+        &sid,
+        "op-grpc",
+        3,
+        3,
+        TransferFrameFrameType::Finish,
+        b"",
+        "",
+        0,
+        0,
+        "",
+    );
+    let (events, status) = rt.block_on(grpc_stream(ga, &alice, vec![first, second, finish]));
+    assert!(status.is_none(), "{:?}", status);
+    assert_eq!(events.len(), 3);
+    assert_eq!(
+        events[0].event_type,
+        DataPlaneEventEventType::FrameAck as i32
+    );
+    assert_eq!(
+        events[1].event_type,
+        DataPlaneEventEventType::FrameAck as i32
+    );
+    assert_eq!(
+        events[2].event_type,
+        DataPlaneEventEventType::SessionFinished as i32
+    );
+    let ack0 =
+        lo_server_core::json::parse(std::str::from_utf8(&events[0].payload).unwrap()).unwrap();
+    assert_eq!(ack0.get_bool("duplicate"), Some(true));
+    let (st, done) = call(
+        t.addr,
+        "GET",
+        &format!("/v1/transfer/sessions/{sid}"),
+        Some(&alice),
+        &Json::Null,
+    );
+    assert_eq!(st, 200);
+    assert_eq!(done.get_str("state"), Some("REGISTERED"));
+    assert_eq!(done.get_i64("received_bytes"), Some(10));
 }

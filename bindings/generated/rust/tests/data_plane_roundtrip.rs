@@ -1,6 +1,6 @@
 use lo_contracts_generated::data_plane::{
-    BundleManifest, DataPlaneEvent, DataPlaneEventEventType, FragmentChunk, FragmentHeader,
-    Link, Revision, TransferCapability, TransferFrame, TransferFrameFrameType,
+    BundleManifest, DataPlaneEvent, DataPlaneEventEventType, FragmentChunk, FragmentHeader, Link,
+    Revision, TransferCapability, TransferFrame, TransferFrameFrameType,
 };
 use prost::Message;
 
