@@ -171,6 +171,20 @@ def main():
         assert http('GET', f'http://127.0.0.1:{fg_port}/version')[0] == 200
         proc_fg.terminate(); proc_fg.wait(timeout=5); proc_fg = None
         print('PASS foreground run serves real API')
+
+        # SIGTERM triggers graceful shutdown and process exits cleanly
+        sig_port = free_port()
+        proc_sig = subprocess.Popen([str(SERVER), 'serve', '--state-dir', str(tmp/'sigterm'), '--bind', f'127.0.0.1:{sig_port}'], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            wait_health(sig_port)
+            proc_sig.terminate()
+            rc = proc_sig.wait(timeout=5)
+            assert rc == 0, f'server SIGTERM exit code {rc}'
+        finally:
+            if proc_sig.poll() is None:
+                proc_sig.kill()
+                proc_sig.wait(timeout=5)
+        print('PASS SIGTERM graceful shutdown exits cleanly')
         print('ALL P2-01 SERVER CONTROL TESTS PASSED')
     finally:
         if proc_fg is not None:

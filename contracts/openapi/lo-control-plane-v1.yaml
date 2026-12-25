@@ -552,6 +552,35 @@ paths:
             application/json:
               schema:
                 type: object
+  /v1/oauth/authorize:
+    post:
+      operationId: authorizeOAuthCode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                client_id:
+                  type: string
+                redirect_uri:
+                  type: string
+                state:
+                  type: string
+                scope:
+                  type: string
+                code_challenge:
+                  type: string
+                code_challenge_method:
+                  type: string
+      responses:
+        "200":
+          description: Authorization code issued
+          content:
+            application/json:
+              schema:
+                type: object
   /v1/oauth/token:
     post:
       operationId: exchangeOAuthToken

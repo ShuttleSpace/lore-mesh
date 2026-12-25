@@ -16,8 +16,42 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+#[cfg(unix)]
+static SHUTDOWN_SIGNALLED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(unix)]
+extern "C" {
+    fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
+}
+
+#[cfg(unix)]
+extern "C" fn handle_shutdown_signal(_: i32) {
+    SHUTDOWN_SIGNALLED.store(true, Ordering::SeqCst);
+}
+
+#[cfg(unix)]
+fn install_shutdown_signals() {
+    // SIGINT and SIGTERM request the same graceful shutdown as Server::shutdown().
+    unsafe {
+        signal(2, handle_shutdown_signal);
+        signal(15, handle_shutdown_signal);
+    }
+}
+
+#[cfg(unix)]
+fn spawn_shutdown_watcher(server: Arc<Server>) {
+    std::thread::spawn(move || {
+        while !SHUTDOWN_SIGNALLED.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        server.shutdown();
+    });
+}
 
 fn usage() -> ! {
     eprintln!("usage: lo-server serve --state-dir DIR [--bind HOST:PORT] [--grpc-bind HOST:PORT] [--allow-public] [--trusted-proxy IP|CIDR]... [--tls-cert FILE --tls-key FILE] [--audit-anchor FILE]\n       lo-server verify --state-dir DIR
@@ -585,5 +619,10 @@ fn serve(args: &[String]) {
         bind,
         server.admin_token()
     );
+    #[cfg(unix)]
+    {
+        install_shutdown_signals();
+        spawn_shutdown_watcher(Arc::clone(&server));
+    }
     server.serve(listener);
 }
