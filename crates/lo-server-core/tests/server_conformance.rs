@@ -2295,6 +2295,13 @@ fn audit_worm_config_requires_https_outside_loopback_and_nonzero_retention() {
     cfg.audit_worm_url = Some("https://worm.example.com/audit".into());
     cfg.audit_worm_retention_secs = Some(0);
     assert!(Server::new(cfg).is_err());
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.audit_worm_url = Some("https://worm.example.com/audit".into());
+    cfg.audit_worm_auth_env = Some("   ".into());
+    assert!(Server::new(cfg).is_err());
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.oidc_issuer = Some("http://idp.example.com".into());
+    assert!(Server::new(cfg).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

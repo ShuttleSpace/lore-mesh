@@ -480,6 +480,7 @@ fn serve(args: &[String]) {
     let mut audit_anchor: Option<PathBuf> = None;
     let mut audit_worm_url: Option<String> = None;
     let mut audit_worm_retention_secs: Option<u64> = None;
+    let mut audit_worm_auth_env: Option<String> = None;
     let mut audit_retention: usize = 100_000;
     let mut event_retention: usize = 100_000;
     let mut oidc_issuer = None;
@@ -537,6 +538,10 @@ fn serve(args: &[String]) {
                         .unwrap_or_else(|| usage()),
                 );
             }
+            "--audit-worm-auth-env" => {
+                i += 1;
+                audit_worm_auth_env = Some(args.get(i).cloned().unwrap_or_else(|| usage()));
+            }
             "--audit-retention" => {
                 i += 1;
                 audit_retention = args
@@ -582,6 +587,7 @@ fn serve(args: &[String]) {
     cfg.audit_anchor = audit_anchor;
     cfg.audit_worm_url = audit_worm_url;
     cfg.audit_worm_retention_secs = audit_worm_retention_secs;
+    cfg.audit_worm_auth_env = audit_worm_auth_env;
     cfg.audit_retention = audit_retention;
     cfg.event_retention = event_retention;
     cfg.oidc_issuer = oidc_issuer;

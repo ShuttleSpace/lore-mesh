@@ -94,7 +94,9 @@ def start_external_boundary_mock():
             raw = self.rfile.read(length)
             if self.path == '/worm':
                 state['worm_calls'].append({'headers': {k.lower(): v for k, v in self.headers.items()}, 'body': raw.decode()})
-                if state['fail']:
+                if self.headers.get('Authorization') != 'Bearer worm-test-token':
+                    self.send_json(401, {'error': 'worm auth required'})
+                elif state['fail']:
                     self.send_json(500, {'error': 'worm unavailable'})
                 else:
                     self.send_json(200, {'ok': True})
@@ -266,9 +268,11 @@ def main():
             env = os.environ.copy()
             admin_ext = 'lo_admin_external_boundary_test'
             env['LO_ADMIN_TOKEN'] = admin_ext
+            env['LO_WORM_AUTH'] = 'Bearer worm-test-token'
             proc_ext = subprocess.Popen([
                 str(SERVER), 'serve', '--state-dir', str(tmp/'external'), '--bind', f'127.0.0.1:{ext_port}',
                 '--audit-worm-url', boundary_base + '/worm', '--audit-worm-retention-secs', '86400',
+                '--audit-worm-auth-env', 'LO_WORM_AUTH',
                 '--oidc-issuer', boundary_base, '--oidc-audience', 'lo-api',
             ], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             try:
@@ -324,7 +328,8 @@ def main():
             p = subprocess.run([
                 str(SERVER), 'serve', '--state-dir', str(tmp/'wormfail'), '--bind', f'127.0.0.1:{free_port()}',
                 '--audit-worm-url', boundary_base + '/worm', '--audit-worm-retention-secs', '3600',
-            ], cwd=ROOT, text=True, capture_output=True, timeout=10)
+                '--audit-worm-auth-env', 'LO_WORM_AUTH',
+            ], cwd=ROOT, env=env, text=True, capture_output=True, timeout=10)
             assert p.returncode != 0 and 'audit WORM anchor unavailable' in p.stderr, (p.returncode, p.stderr)
             print('PASS startup fails closed when HTTP WORM unavailable')
         finally:

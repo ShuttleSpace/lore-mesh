@@ -49,6 +49,7 @@ pub struct ServerConfig {
     pub audit_anchor: Option<PathBuf>,
     pub audit_worm_url: Option<String>,
     pub audit_worm_retention_secs: Option<u64>,
+    pub audit_worm_auth_env: Option<String>,
     pub audit_checkpoint_interval: u64,
     pub audit_retention: usize,
     pub event_retention: usize,
@@ -71,6 +72,7 @@ impl ServerConfig {
             audit_anchor: None,
             audit_worm_url: None,
             audit_worm_retention_secs: None,
+            audit_worm_auth_env: None,
             audit_checkpoint_interval: 32,
             audit_retention: 100_000,
             event_retention: 100_000,
@@ -119,20 +121,18 @@ impl ServerConfig {
             }
         }
         if let Some(url) = &self.audit_worm_url {
-            let rest = url
-                .strip_prefix("https://")
-                .or_else(|| url.strip_prefix("http://"))
-                .ok_or_else(|| "audit_worm_url must be http(s)".to_string())?;
-            if url.starts_with("http://") {
-                let host = rest.split('/').next().unwrap_or("");
-                let host = host.split(':').next().unwrap_or("");
-                if !matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
-                    return Err("audit_worm_url must use https outside loopback".into());
-                }
-            }
+            validate_external_http_url("audit_worm_url", url)?;
             if matches!(self.audit_worm_retention_secs, Some(0)) {
                 return Err("audit_worm_retention_secs must be greater than zero".into());
             }
+        }
+        if let Some(name) = &self.audit_worm_auth_env {
+            if name.trim().is_empty() {
+                return Err("audit_worm_auth_env must name an environment variable".into());
+            }
+        }
+        if let Some(issuer) = &self.oidc_issuer {
+            validate_external_http_url("oidc_issuer", issuer)?;
         }
         if self.audit_checkpoint_interval == 0 {
             return Err("audit_checkpoint_interval must be greater than zero".into());
@@ -180,6 +180,28 @@ fn load_tls_config(cert_path: &Path, key_path: &Path) -> Result<TlsServerConfig,
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .map_err(|e| format!("build TLS config: {e}"))
+}
+
+fn validate_external_http_url(name: &str, url: &str) -> Result<(), String> {
+    if url.starts_with("https://") {
+        return Ok(());
+    }
+    let rest = url
+        .strip_prefix("http://")
+        .ok_or_else(|| format!("{name} must be http(s)"))?;
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    if matches!(
+        host.to_ascii_lowercase().as_str(),
+        "localhost" | "127.0.0.1" | "::1"
+    ) {
+        return Ok(());
+    }
+    Err(format!("{name} must use https outside loopback"))
 }
 
 fn validate_pem_file(path: &Path, marker: &str) -> Result<(), String> {
@@ -1271,7 +1293,12 @@ fn append_anchor_for_config(config: &ServerConfig, cp: &Json) -> Result<(), Stri
         append_audit_anchor(anchor, cp)?;
     }
     if let Some(url) = &config.audit_worm_url {
-        append_audit_anchor_http(url, config.audit_worm_retention_secs, cp)?;
+        append_audit_anchor_http(
+            url,
+            config.audit_worm_retention_secs,
+            config.audit_worm_auth_env.as_deref(),
+            cp,
+        )?;
     }
     Ok(())
 }
@@ -2209,6 +2236,7 @@ fn http_get_text(url: &str) -> Result<String, String> {
 fn append_audit_anchor_http(
     url: &str,
     retention_secs: Option<u64>,
+    auth_env: Option<&str>,
     checkpoint: &Json,
 ) -> Result<(), String> {
     let body = checkpoint.dump();
@@ -2220,6 +2248,22 @@ fn append_audit_anchor_http(
     let retention = retention_secs.map(|s| s.to_string());
     if let Some(r) = &retention {
         headers.push(("X-WORM-Retention-Seconds", r));
+    }
+    let auth = match auth_env {
+        Some(name) => {
+            let value = std::env::var(name)
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .ok_or_else(|| format!("audit WORM auth env {name} is not set or empty"))?;
+            if value.contains(['\r', '\n']) {
+                return Err(format!("audit WORM auth env {name} contains newline"));
+            }
+            Some(value)
+        }
+        None => None,
+    };
+    if let Some(value) = &auth {
+        headers.push(("Authorization", value.as_str()));
     }
     let (status, _) = http_json_request("POST", url, &headers, Some(&body))
         .map_err(|e| format!("audit WORM anchor unavailable: {e}"))?;
@@ -2235,9 +2279,7 @@ fn fetch_oidc_jwks(source: &OidcSource) -> Result<Json, String> {
         OidcSource::File(path) => fs::read_to_string(path)
             .map_err(|e| format!("read OIDC JWKS {}: {e}", path.display()))?,
         OidcSource::Discovery(issuer) => {
-            if !(issuer.starts_with("https://") || issuer.starts_with("http://")) {
-                return Err("OIDC issuer URL must be http(s) or oidc_jwks must be provided".into());
-            }
+            validate_external_http_url("oidc_issuer", issuer)?;
             let base = issuer.trim_end_matches('/');
             let discovery_raw = http_get_text(&format!("{base}/.well-known/openid-configuration"))?;
             let discovery = json::parse(&discovery_raw)
@@ -2252,6 +2294,7 @@ fn fetch_oidc_jwks(source: &OidcSource) -> Result<Json, String> {
             let jwks_uri = discovery
                 .get_str("jwks_uri")
                 .ok_or_else(|| "OIDC discovery document has no jwks_uri".to_string())?;
+            validate_external_http_url("OIDC jwks_uri", jwks_uri)?;
             http_get_text(jwks_uri)?
         }
     };
