@@ -2814,3 +2814,134 @@ fn grpc_streaming_data_plane_flow_control_cancel_and_resume() {
     assert_eq!(done.get_str("state"), Some("REGISTERED"));
     assert_eq!(done.get_i64("received_bytes"), Some(10));
 }
+
+fn open_sse_stream(addr: SocketAddr, token: &str, query: &str) -> TcpStream {
+    let mut stream = TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let req = format!(
+        "GET /v1/events/stream?{query} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\n\r\n"
+    );
+    stream.write_all(req.as_bytes()).unwrap();
+    let mut headers = Vec::new();
+    let mut b = [0u8; 1];
+    while !headers.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut b).unwrap();
+        headers.push(b[0]);
+    }
+    let head = String::from_utf8_lossy(&headers);
+    assert!(head.contains("text/event-stream"), "{head}");
+    stream
+}
+
+fn read_sse_block(stream: &mut TcpStream) -> String {
+    let mut data = Vec::new();
+    let mut b = [0u8; 1];
+    while !data.ends_with(b"\n\n") {
+        stream.read_exact(&mut b).unwrap();
+        data.push(b[0]);
+    }
+    String::from_utf8_lossy(&data).to_string()
+}
+
+#[test]
+fn graceful_shutdown_stops_accepting_and_joins() {
+    let dir = tmpdir("graceful");
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s = Arc::clone(&srv);
+    let handle = thread::spawn(move || s.serve(listener));
+    let (st, _) = call(addr, "GET", "/health", None, &Json::Null);
+    assert_eq!(st, 200);
+    let started = std::time::Instant::now();
+    srv.shutdown();
+    handle.join().unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "shutdown waited too long: {:?}",
+        started.elapsed()
+    );
+    assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn multi_client_sse_replay_and_resume_are_consistent() {
+    let t = start("sse-multi");
+    let admin = t.admin.clone();
+    let _repo = create_repo(&t, &admin, "sse-multi-repo");
+    let mut clients: Vec<TcpStream> = (0..3)
+        .map(|_| open_sse_stream(t.addr, &admin, "since=0"))
+        .collect();
+    for client in &mut clients {
+        let block = read_sse_block(client);
+        assert!(block.contains("event: repository.created"), "{block}");
+        assert!(block.contains("\"seq\":1"), "{block}");
+    }
+    let (st, _) = call(
+        t.addr,
+        "POST",
+        "/v1/orgs",
+        Some(&admin),
+        &Json::obj(vec![("name", Json::s("org-multi"))]),
+    );
+    assert_eq!(st, 201);
+    let mut ids = Vec::new();
+    for client in &mut clients {
+        let block = read_sse_block(client);
+        assert!(block.contains("event: org.created"), "{block}");
+        let id = block
+            .lines()
+            .find(|line| line.starts_with("id: "))
+            .expect("SSE event id")
+            .to_string();
+        ids.push(id);
+    }
+    assert!(ids.iter().all(|id| id == &ids[0]), "{ids:?}");
+    let mut resumed = open_sse_stream(t.addr, &admin, "since=1");
+    let replay = read_sse_block(&mut resumed);
+    assert!(replay.contains(&ids[0]), "{replay}");
+    assert!(replay.contains("event: org.created"), "{replay}");
+    drop(clients);
+    drop(resumed);
+    let _ = std::fs::remove_dir_all(&t.dir);
+}
+
+#[test]
+fn load_many_concurrent_clients_remain_bounded_and_consistent() {
+    let t = start("load-many");
+    let admin = t.admin.clone();
+    let addr = t.addr;
+    let mut workers = Vec::new();
+    for i in 0..16 {
+        let admin = admin.clone();
+        workers.push(thread::spawn(move || {
+            for j in 0..3 {
+                let (st, _) = call(
+                    addr,
+                    "POST",
+                    "/v1/identities",
+                    Some(&admin),
+                    &Json::obj(vec![
+                        ("issuer", Json::s("https://load.example")),
+                        ("subject", Json::s(&format!("multi-{i}-{j}"))),
+                        ("scopes", Json::Arr(vec![Json::s("events:read")])),
+                    ]),
+                );
+                assert_eq!(st, 201);
+                let (st, _) = call(addr, "GET", "/health", None, &Json::Null);
+                assert_eq!(st, 200);
+            }
+        }));
+    }
+    for worker in workers {
+        worker.join().unwrap();
+    }
+    let (st, verify) = call(t.addr, "GET", "/v1/audit/verify", Some(&admin), &Json::Null);
+    assert_eq!(st, 200);
+    assert_eq!(verify.get_bool("valid"), Some(true));
+    let _ = std::fs::remove_dir_all(&t.dir);
+}

@@ -8,7 +8,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -1285,6 +1285,7 @@ pub struct Server {
     audit_key: Mutex<SigningKey>,
     tls_config: Option<Arc<rustls::ServerConfig>>,
     active_connections: Arc<AtomicUsize>,
+    shutdown: Arc<AtomicBool>,
     audit_log_records: Arc<AtomicUsize>,
     event_log_records: Arc<AtomicUsize>,
     dirty_sessions: Mutex<BTreeSet<String>>,
@@ -1561,6 +1562,7 @@ impl Server {
             audit_key: Mutex::new(audit_key),
             tls_config,
             active_connections: Arc::new(AtomicUsize::new(0)),
+            shutdown: Arc::new(AtomicBool::new(false)),
             audit_log_records: Arc::new(AtomicUsize::new(audit_log_records)),
             dirty_sessions: Mutex::new(BTreeSet::new()),
             event_log_records: Arc::new(AtomicUsize::new(event_log_records)),
@@ -5144,10 +5146,16 @@ impl Server {
             eprintln!("lo-server gRPC server stopped: {e}");
         }
     }
+    /// Request graceful shutdown: stop accepting new HTTP/gRPC connections and
+    /// wait (bounded) for active HTTP connection handlers to finish.
+    pub fn shutdown(&self) {
+        self.shutdown.store(true, Ordering::SeqCst);
+    }
     fn serve_grpc_inner(self: Arc<Self>, listener: TcpListener) -> Result<(), String> {
         listener
             .set_nonblocking(true)
             .map_err(|e| format!("set gRPC listener nonblocking: {e}"))?;
+        let shutdown = Arc::clone(&self.shutdown);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -5170,20 +5178,30 @@ impl Server {
                     .map_err(|e| format!("configure gRPC TLS: {e}"))?;
             }
             let service = crate::grpc::GrpcDataPlane::new(Arc::clone(&self));
+            let signal = async move {
+                while !shutdown.load(Ordering::SeqCst) {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            };
             builder
                 .add_service(crate::grpc::LoDataPlaneServer::new(service))
-                .serve_with_incoming(incoming)
+                .serve_with_incoming_shutdown(incoming, signal)
                 .await
                 .map_err(|e| format!("serve gRPC: {e}"))
         })
     }
     pub fn serve(self: Arc<Self>, listener: TcpListener) {
-        for stream in listener.incoming() {
-            match stream {
-                Ok(mut s) => {
+        if let Err(e) = listener.set_nonblocking(true) {
+            eprintln!("lo-server HTTP listener nonblocking failed: {e}");
+            return;
+        }
+        while !self.shutdown.load(Ordering::SeqCst) {
+            match listener.accept() {
+                Ok((mut s, _)) => {
                     let active = self.active_connections.fetch_add(1, Ordering::AcqRel);
                     if active >= self.config.max_connections {
                         self.active_connections.fetch_sub(1, Ordering::AcqRel);
+                        let _ = s.set_nonblocking(false);
                         let _ = write_response(
                             &mut s,
                             &ApiError::new(
@@ -5202,6 +5220,7 @@ impl Server {
                     let tls = self.tls_config.clone();
                     thread::spawn(move || {
                         let _guard = guard;
+                        let _ = s.set_nonblocking(false);
                         let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
                         let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
                         let peer_ip = s.peer_addr().ok().map(|a| a.ip());
@@ -5223,8 +5242,15 @@ impl Server {
                         }
                     });
                 }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(10));
+                }
                 Err(_) => thread::sleep(Duration::from_millis(10)),
             }
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while self.active_connections.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
         }
     }
     pub fn serve_blocking(self: Arc<Self>) -> Result<(), String> {

@@ -1,10 +1,10 @@
 # Control-plane state store
 
-Lo Server keeps its mutable control-plane state in one SQLite database (`state.db`) managed by `lo-state-store` (schema v3). This is the single authority for identities, tokens, devices, organizations, teams, repositories, policies, approvals, branch head metadata, capabilities, transfer sessions, and server events.
+Lo Server keeps its mutable control-plane state in one SQLite database (`state.db`) managed by `lo-state-store` (schema v4). Partitioned control entities live in `domain_aggregates` rows keyed by `(kind, aggregate_id)` with a `version` for CAS and `state_json`; the control revision and changed aggregates commit in one transaction (`save_partitioned_control_state`). This is the single authority for identities, tokens, devices, organizations, teams, repositories, policies, approvals, branch head metadata, capabilities, transfer sessions, and server events.
 
 ## Rules
 
-- Every control-plane mutation is persisted through `Store::save_control_state(expected_revision, json)` in a SQLite transaction with a compare-and-swap revision. A stale writer fails with `RevisionConflict` instead of overwriting newer state.
+- Every control-plane mutation is persisted through the partitioned control-state transaction (`save_partitioned_control_state`) or `Store::save_control_state(expected_revision, json)` in a SQLite transaction with a compare-and-swap revision. A stale writer fails with `RevisionConflict` instead of overwriting newer state; request paths diff changed entities instead of rewriting the whole control state.
 - Legacy `state.json` is imported once into the SQLite control state, then removed. If both `state.db` and `state.json` exist, startup fails closed instead of choosing an authority.
 - `lo-server snapshot` uses SQLite `VACUUM INTO` through `backup_control_db` to create a consistent database copy; the audit ledger (`audit.jsonl`), `admin.token`, audit signing key and checkpoint are snapshotted alongside it with checksums.
 - The audit ledger and its signed checkpoints remain a separate append-only file ledger by design (see P1-07); it is not a second control-state model.
@@ -12,7 +12,7 @@ Lo Server keeps its mutable control-plane state in one SQLite database (`state.d
 
 ## Lore operation boundary
 
-Lore mutations must remain outside the control-state transaction. A future Lore data-plane operation is recorded in the control state as an intent with an idempotency key, expected control revision, operation id, target repository/branch, and requested action; the Lore adapter performs the operation and records an observed result; recovery reconciles an `OUTCOME_UNKNOWN` intent by probing Lore state before retrying. The control store now backs publish idempotency (`operation_id` + request hash) and startup reconciliation of `RUNNING` operations to `OUTCOME_UNKNOWN`; `GET /v1/operations/{id}` exposes the journal entry. The Lore data plane itself is still not wired to the real C API, so this document fixes the boundary and does not claim Lore mutation journaling is implemented.
+Lore mutations must remain outside the control-state transaction. A Lore data-plane operation is recorded in the control state as an intent with an idempotency key, expected control revision, operation id, target repository/branch, and requested action; the Lore adapter performs the operation and records an observed result; recovery reconciles an `OUTCOME_UNKNOWN` intent by probing Lore state before retrying. The control store now backs publish idempotency (`operation_id` + request hash) and startup reconciliation of `RUNNING` operations to `OUTCOME_UNKNOWN`; `GET /v1/operations/{id}` exposes the journal entry. The Lore data plane itself is still not wired to the real C API, so this document fixes the boundary and does not claim Lore mutation journaling is implemented (`docs/adr/ADR-012-lore-c-api-spike-and-backend-boundary.md`).
 
 
 Event retention is configurable with `--event-retention` (default 100000 in-memory events). Older events are appended to `events-archive.jsonl` and paginated by `GET /v1/events` across the archive and retained in-memory tail.

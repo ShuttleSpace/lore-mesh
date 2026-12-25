@@ -3,8 +3,16 @@
 ## Scope
 
 Single-node control-plane server. No HA, no multi-node consensus, no zero-data-loss claim.
-The server state directory contains `state.db` (SQLite control state; schema v3), `audit.jsonl`, and `admin.token`. Legacy `state.json` is imported once and removed; a directory containing both `state.json` and `state.db` fails startup closed.
+The server state directory contains `state.db` (SQLite control state; schema v4 with partitioned `domain_aggregates`), `sessions.json`, `events.jsonl`/`events-archive.jsonl`, `audit.jsonl`/`audit-archive.jsonl`, audit keys/checkpoint/keyring, and `admin.token`. Legacy `state.json` is imported once and removed; a directory containing both `state.json` and `state.db` fails startup closed.
 Repository blobs/objects are not stored by this V0.1 server build; include them in backup only when a repository storage backend exists.
+
+## Deployment topology
+
+- **Single-node control plane.** One `lo-server` process owns one local state directory (`state.db` plus JSONL ledgers). There is no multi-node consensus or shared-database deployment; do not point two server processes at the same state directory.
+- **Listeners.** HTTP control API binds loopback by default (`127.0.0.1`). Public binding requires `--allow-public` plus direct TLS (`--tls-cert`/`--tls-key`) or `--trusted-proxy` CIDRs for a TLS-terminating reverse proxy. Optional gRPC/HTTP2 data plane uses a separate `--grpc-bind` listener with the same TLS/proxy rules and is disabled unless configured. Keep gRPC and HTTP on separate ports and firewall the gRPC port to intended clients/proxies.
+- **State storage.** Put the state directory on local durable disk with normal filesystem backups; SQLite WAL files are part of the live state. Repository content blobs are not stored by this server build.
+- **Graceful shutdown.** `lo-server` exposes `Server::shutdown()`: it stops accepting new HTTP and gRPC connections, lets active HTTP handlers finish within a 5 second bound, and joins. For process supervisors, quiesce/stop clients first, wait for in-flight writes, then stop the process; SQLite transactions and append-only logs keep completed writes durable, while in-flight requests may be interrupted by an immediate process signal.
+- **Scaling/limits.** `--max-connections` bounds active HTTP connections; gRPC enforces bounded HTTP/2 flow-control windows (256 KiB stream / 512 KiB connection), 64 concurrent streams, and bounded outbound queues. Horizontal scaling is not supported in V0.1; scale by provisioning additional independent single-node servers and backing up each state directory under the retention policy.
 
 ## Doctor
 
