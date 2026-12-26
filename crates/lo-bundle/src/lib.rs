@@ -1482,11 +1482,9 @@ impl BundleWriter {
         if by_id.len() > limits.max_objects {
             return Err(BundleError::ResourceLimit("too many objects".into()));
         }
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|e| BundleError::Io(e.to_string()))?;
-        }
-        let tmp = temp_path(path);
-        let mut f = File::create(&tmp).map_err(|e| BundleError::Io(e.to_string()))?;
+        fs::create_dir_all(parent_dir(path)).map_err(|e| BundleError::Io(e.to_string()))?;
+        let (tmp, mut f) = create_temp(path)?;
+        let _tmp_guard = TempFilesGuard::from_path(&tmp);
         let mut hasher = Sha256::new();
         let mut write_all =
             |bytes: &[u8], f: &mut File, hasher: &mut Sha256| -> Result<(), BundleError> {
@@ -1615,10 +1613,7 @@ impl BundleWriter {
             .map_err(|e| BundleError::Io(e.to_string()))?;
         f.sync_all().map_err(|e| BundleError::Io(e.to_string()))?;
         drop(f);
-        if let Err(e) = replace_file(&tmp, path) {
-            let _ = fs::remove_file(&tmp);
-            return Err(BundleError::Io(e.to_string()));
-        }
+        replace_file(&tmp, path).map_err(|e| BundleError::Io(e.to_string()))?;
         sync_parent(path).map_err(|e| BundleError::Io(e.to_string()))?;
         Ok(index)
     }
@@ -1892,14 +1887,12 @@ impl BundleWriter {
         let index_offset = base + chunks.iter().map(|c| c.2).sum::<u64>();
         let mut hasher = Sha256::new();
         let mut paths = Vec::new();
-        let mut tmps = Vec::new();
+        let mut temps = TempFilesGuard::new();
         for i in 0..count as usize {
             let path = PathBuf::from(format!("{}.part{:03}", base_path.display(), i));
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).map_err(|e| BundleError::Io(e.to_string()))?;
-            }
-            let tmp = temp_path(&path);
-            let mut f = File::create(&tmp).map_err(|e| BundleError::Io(e.to_string()))?;
+            fs::create_dir_all(parent_dir(&path)).map_err(|e| BundleError::Io(e.to_string()))?;
+            let (tmp, mut f) = create_temp(&path)?;
+            temps.push(tmp);
             if i == 0 {
                 f.write_all(&header)
                     .map_err(|e| BundleError::Io(e.to_string()))?;
@@ -1919,7 +1912,6 @@ impl BundleWriter {
             f.sync_all().map_err(|e| BundleError::Io(e.to_string()))?;
             drop(f);
             paths.push(path);
-            tmps.push(tmp);
         }
         let bundle_hash = hasher.finalize();
         let mut footer = Vec::new();
@@ -1927,7 +1919,7 @@ impl BundleWriter {
         footer.extend_from_slice(&(index_cbor.len() as u32).to_le_bytes());
         footer.extend_from_slice(&(index.entries.len() as u32).to_le_bytes());
         footer.extend_from_slice(&bundle_hash);
-        if let Some(last_tmp) = tmps.last() {
+        if let Some(last_tmp) = temps.paths().last() {
             let mut f = OpenOptions::new()
                 .append(true)
                 .open(last_tmp)
@@ -1936,32 +1928,112 @@ impl BundleWriter {
                 .map_err(|e| BundleError::Io(e.to_string()))?;
             f.sync_all().map_err(|e| BundleError::Io(e.to_string()))?;
         }
-        for (tmp, path) in tmps.iter().zip(paths.iter()) {
-            replace_file(tmp, path).map_err(|e| BundleError::Io(e.to_string()))?;
+        for path in &paths {
+            if path.is_dir() {
+                return Err(BundleError::Io(format!(
+                    "destination is a directory: {}",
+                    path.display()
+                )));
+            }
         }
-        if let Some(parent) = base_path.parent() {
-            let _ = sync_parent(parent);
+        let mut backups: Vec<(PathBuf, PathBuf)> = Vec::new();
+        let mut placed: Vec<PathBuf> = Vec::new();
+        let promote = (|| -> Result<(), BundleError> {
+            for path in &paths {
+                let backup = sidecar_path(path, "bak")?;
+                match fs::rename(path, &backup) {
+                    Ok(()) => backups.push((path.clone(), backup)),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(BundleError::Io(e.to_string())),
+                }
+            }
+            for (tmp, path) in temps.paths().iter().zip(paths.iter()) {
+                fs::rename(tmp, path).map_err(|e| BundleError::Io(e.to_string()))?;
+                placed.push(path.clone());
+            }
+            Ok(())
+        })();
+        if let Err(e) = promote {
+            for path in placed.iter().rev() {
+                let _ = fs::remove_file(path);
+            }
+            for (target, backup) in backups.iter().rev() {
+                let _ = fs::rename(backup, target);
+            }
+            return Err(e);
         }
+        for (_, backup) in &backups {
+            let _ = fs::remove_file(backup);
+        }
+        sync_parent(base_path).map_err(|e| BundleError::Io(e.to_string()))?;
         Ok(WrittenVolumes { paths, index })
     }
 }
-static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+fn parent_dir(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
 
-fn temp_path(path: &Path) -> std::path::PathBuf {
-    let n = TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::path::PathBuf::from(format!(
-        "{}.tmp-{}-{}",
-        path.display(),
-        std::process::id(),
-        n
+fn sidecar_path(path: &Path, kind: &str) -> Result<PathBuf, BundleError> {
+    let nonce = hex_bytes(&random_bytes::<16>()?);
+    Ok(PathBuf::from(format!("{}.{kind}-{nonce}", path.display())))
+}
+
+fn temp_path(path: &Path) -> Result<PathBuf, BundleError> {
+    sidecar_path(path, "tmp")
+}
+
+fn create_temp(path: &Path) -> Result<(PathBuf, File), BundleError> {
+    for _ in 0..8 {
+        let tmp = temp_path(path)?;
+        match OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(file) => return Ok((tmp, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(BundleError::Io(e.to_string())),
+        }
+    }
+    Err(BundleError::Io(
+        "could not allocate a unique temporary bundle file".into(),
     ))
+}
+
+struct TempFilesGuard {
+    paths: Vec<PathBuf>,
+}
+
+impl TempFilesGuard {
+    fn new() -> Self {
+        Self { paths: Vec::new() }
+    }
+
+    fn from_path(path: &Path) -> Self {
+        Self {
+            paths: vec![path.to_path_buf()],
+        }
+    }
+
+    fn push(&mut self, path: PathBuf) {
+        self.paths.push(path);
+    }
+
+    fn paths(&self) -> &[PathBuf] {
+        &self.paths
+    }
+}
+
+impl Drop for TempFilesGuard {
+    fn drop(&mut self) {
+        for path in &self.paths {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 fn sync_parent(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
-        let parent = path.parent().unwrap_or_else(|| Path::new("."));
-        File::open(parent)?.sync_all()?;
+        File::open(parent_dir(path))?.sync_all()?;
     }
     #[cfg(not(unix))]
     let _ = path;
@@ -3386,6 +3458,112 @@ mod tests {
         bad[0] ^= 0xff;
         fs::write(&written.paths[1], bad).unwrap();
         assert!(BundleReader::open_volumes(&written.paths, BundleLimits::default()).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn relative_parent_sync_and_temp_names_are_safe() {
+        assert_eq!(parent_dir(Path::new("bundle.lo")), Path::new("."));
+        assert_eq!(
+            parent_dir(Path::new("nested/bundle.lo")),
+            Path::new("nested")
+        );
+        sync_parent(Path::new("bundle.lo")).unwrap();
+        let dir = std::env::temp_dir().join(format!("lo-bundle-tmp-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let base = dir.join("b.lo");
+        let (a, fa) = create_temp(&base).unwrap();
+        drop(fa);
+        let (b, fb) = create_temp(&base).unwrap();
+        drop(fb);
+        assert_ne!(a, b);
+        assert!(a.exists() && b.exists());
+        let _ = fs::remove_file(a);
+        let _ = fs::remove_file(b);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_single_write_cleans_temporary_file() {
+        let dir = std::env::temp_dir().join(format!("lo-bundle-fail-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("b.lo");
+        fs::create_dir(&target).unwrap();
+        let err = BundleWriter::write(
+            &target,
+            &manifest(),
+            &[BundleObject {
+                object_id: "obj/a".into(),
+                bytes: b"hello bundle".to_vec(),
+            }],
+            &BundleLimits::default(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, BundleError::Io(_)));
+        assert!(target.is_dir());
+        let leftovers = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                n.contains(".tmp-") || n.contains(".bak-")
+            })
+            .count();
+        assert_eq!(leftovers, 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_multi_volume_write_cleans_temps_and_preserves_existing_volume() {
+        let dir = std::env::temp_dir().join(format!("lo-bundle-volfail-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mut m = manifest();
+        m.bundle_id = "bundle-vol".into();
+        m.objects.clear();
+        let mut objects = Vec::new();
+        for i in 0..3 {
+            let bytes = vec![(i + 1) as u8; 220];
+            let oid = format!("obj/{i}");
+            m.objects.push(ManifestObject {
+                object_id: oid.clone(),
+                content_hash: sha256_hex(&bytes),
+                size: bytes.len() as u64,
+                compression: "none".into(),
+            });
+            objects.push(BundleObject {
+                object_id: oid,
+                bytes,
+            });
+        }
+        let base = dir.join("multi.lo");
+        let first = PathBuf::from(format!("{}.part000", base.display()));
+        let blocked = PathBuf::from(format!("{}.part001", base.display()));
+        fs::write(&first, b"old-volume").unwrap();
+        fs::create_dir(&blocked).unwrap();
+        let err = BundleWriter::write_volumes(
+            &base,
+            &m,
+            &objects,
+            &BundleLimits::default(),
+            BundleWriteSecurity::default(),
+            512,
+        )
+        .unwrap_err();
+        assert!(matches!(err, BundleError::Io(_)));
+        assert_eq!(fs::read(&first).unwrap(), b"old-volume");
+        assert!(blocked.is_dir());
+        let leftovers = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                n.contains(".tmp-") || n.contains(".bak-")
+            })
+            .count();
+        assert_eq!(leftovers, 0);
         let _ = fs::remove_dir_all(&dir);
     }
 }
