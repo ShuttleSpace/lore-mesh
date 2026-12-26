@@ -1,4 +1,6 @@
-use crate::{default_db, escape, json_str, map_store_error, Parsed};
+use crate::cli::support::{default_db, json_str, Parsed};
+use lo_api::escape;
+use lo_api::recovery::map_store_error;
 use lo_api::{
     batch_result_json, parse_batch_request, value_json, ApiError, BatchExecutor, ErrorCategory,
     ItemResult, TaskHandle,

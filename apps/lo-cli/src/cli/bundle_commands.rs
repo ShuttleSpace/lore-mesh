@@ -1,6 +1,6 @@
+use crate::cli::support::{default_repo, json_str, Parsed};
 use crate::CLI_VERSION;
-use crate::{default_repo, escape, json_str, Parsed};
-use lo_api::{ApiError, ErrorCategory};
+use lo_api::{escape, ApiError, ErrorCategory};
 use lo_bundle::{
     BundleImporter, BundleLimits, BundleManifest, BundleObject, BundleReader, BundleRevision,
     BundleWriter, ManifestObject, RefUpdate,

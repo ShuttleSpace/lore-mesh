@@ -1,0 +1,407 @@
+use crate::SCHEMA_VERSION;
+use lo_api::workspace::ScanReport;
+use lo_api::{escape, redact_secrets, ApiError, ErrorCategory, LocalVcs};
+use lo_domain::TaskState;
+use lo_lore_adapter::{default_lore_binary, CapiLorePort, CliLoreAdapter, LorePort, ProgressEvent};
+use lo_state_store::hash_request;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Lang {
+    En,
+    Zh,
+}
+
+impl Lang {
+    pub(crate) fn zh(self) -> bool {
+        self == Lang::Zh
+    }
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::Zh => "zh",
+        }
+    }
+}
+
+pub(crate) fn lang_from_code(code: &str) -> Lang {
+    let code = code.trim().to_ascii_lowercase();
+    if code == "zh" || code.starts_with("zh-") || code.starts_with("zh_") {
+        Lang::Zh
+    } else {
+        Lang::En
+    }
+}
+
+pub(crate) fn detect_lang() -> Lang {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let mut i = 0;
+    while i < args.len() {
+        let requested = if args[i] == "--lang" {
+            i += 1;
+            args.get(i).cloned()
+        } else {
+            args[i].strip_prefix("--lang=").map(str::to_string)
+        };
+        if let Some(v) = requested {
+            let v = v.trim().to_ascii_lowercase();
+            if v != "auto" {
+                return lang_from_code(&v);
+            }
+            break;
+        }
+        i += 1;
+    }
+    for key in ["LO_LANG", "LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(v) = env::var(key) {
+            let v = v.trim().to_ascii_lowercase();
+            if !v.is_empty() && v != "auto" {
+                return lang_from_code(&v);
+            }
+        }
+    }
+    Lang::En
+}
+
+pub(crate) fn validate_lang(v: &str) -> Result<(), String> {
+    let v = v.trim().to_ascii_lowercase();
+    if v == "auto"
+        || v == "en"
+        || v.starts_with("en-")
+        || v.starts_with("en_")
+        || v == "zh"
+        || v.starts_with("zh-")
+        || v.starts_with("zh_")
+    {
+        Ok(())
+    } else {
+        Err(format!(
+            "unsupported language: {v} (expected auto, en or zh)"
+        ))
+    }
+}
+
+pub(crate) struct Parsed {
+    pub(crate) json: bool,
+    pub(crate) jsonl: bool,
+    pub(crate) non_interactive: bool,
+    pub(crate) confirm: bool,
+    pub(crate) dry_run: bool,
+    pub(crate) offline: bool,
+    pub(crate) scan: bool,
+    pub(crate) full: bool,
+    pub(crate) guarded: bool,
+    pub(crate) force: bool,
+    pub(crate) repo: Option<String>,
+    pub(crate) db: Option<String>,
+    pub(crate) operation: Option<String>,
+    pub(crate) observed: Option<String>,
+    pub(crate) result: Option<String>,
+    pub(crate) description: Option<String>,
+    pub(crate) branch: Option<String>,
+    pub(crate) backup: Option<String>,
+    pub(crate) data_dir: Option<String>,
+    pub(crate) listen: Option<String>,
+    pub(crate) config: Option<String>,
+    pub(crate) follow: bool,
+    pub(crate) foreground: bool,
+    pub(crate) input: Option<String>,
+    pub(crate) output: Option<String>,
+    pub(crate) bundle_id: Option<String>,
+    pub(crate) objects: Vec<String>,
+    pub(crate) expected_head: Option<String>,
+    pub(crate) new_head: Option<String>,
+    pub(crate) command: String,
+    pub(crate) args: Vec<String>,
+}
+
+pub(crate) fn parse_args() -> Result<Parsed, String> {
+    let mut p = Parsed {
+        json: false,
+        jsonl: false,
+        non_interactive: false,
+        confirm: false,
+        dry_run: false,
+        offline: false,
+        scan: false,
+        full: false,
+        guarded: false,
+        force: false,
+        repo: None,
+        db: None,
+        operation: None,
+        observed: None,
+        result: None,
+        description: None,
+        branch: None,
+        backup: None,
+        data_dir: None,
+        listen: None,
+        config: None,
+        follow: false,
+        foreground: false,
+        input: None,
+        output: None,
+        bundle_id: None,
+        objects: Vec::new(),
+        expected_head: None,
+        new_head: None,
+        command: String::new(),
+        args: Vec::new(),
+    };
+    let mut positional = Vec::new();
+    let mut iter = env::args().skip(1);
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--json" => p.json = true,
+            "--jsonl" => {
+                p.json = true;
+                p.jsonl = true;
+            }
+            "--non-interactive" => p.non_interactive = true,
+            "--yes" | "--confirm" => p.confirm = true,
+            "--dry-run" => p.dry_run = true,
+            "--scan" => p.scan = true,
+            "--full" => p.full = true,
+            "--guarded" => p.guarded = true,
+            "--force" => p.force = true,
+            "--offline" => p.offline = true,
+            "--repo" => p.repo = Some(iter.next().ok_or("--repo requires a path")?),
+            "--db" => p.db = Some(iter.next().ok_or("--db requires a path")?),
+            "--operation" => p.operation = Some(iter.next().ok_or("--operation requires an id")?),
+            "--observed" => {
+                p.observed = Some(
+                    iter.next()
+                        .ok_or("--observed requires completed|failed|unknown")?,
+                )
+            }
+            "--result" => p.result = Some(iter.next().ok_or("--result requires a value")?),
+            "--description" => {
+                p.description = Some(iter.next().ok_or("--description requires a value")?)
+            }
+            "--branch" => p.branch = Some(iter.next().ok_or("--branch requires a name")?),
+            "--backup" => p.backup = Some(iter.next().ok_or("--backup requires a path")?),
+            "--data-dir" => p.data_dir = Some(iter.next().ok_or("--data-dir requires a path")?),
+            "--listen" => p.listen = Some(iter.next().ok_or("--listen requires HOST:PORT")?),
+            "--config" => p.config = Some(iter.next().ok_or("--config requires a path")?),
+            "--follow" => p.follow = true,
+            "--foreground" => p.foreground = true,
+            "--input" => p.input = Some(iter.next().ok_or("--input requires a path")?),
+            "--output" => p.output = Some(iter.next().ok_or("--output requires a path")?),
+            "--bundle-id" => p.bundle_id = Some(iter.next().ok_or("--bundle-id requires an id")?),
+            "--object" => p
+                .objects
+                .push(iter.next().ok_or("--object requires ID=PATH")?),
+            "--expected-head" => {
+                p.expected_head = Some(iter.next().ok_or("--expected-head requires a revision")?)
+            }
+            "--new-head" => p.new_head = Some(iter.next().ok_or("--new-head requires a revision")?),
+            "--lang" => {
+                let value = iter.next().ok_or("--lang requires auto|en|zh")?;
+                validate_lang(&value)?;
+            }
+            _ if arg.starts_with("--lang=") => validate_lang(&arg[7..])?,
+            "-h" | "--help" => {
+                let mut parts = positional.clone();
+                if parts.first().map(|s| s == "help").unwrap_or(false) {
+                    parts.remove(0);
+                }
+                return Err(format!("help:{}", parts.join(" ")));
+            }
+            _ if arg.starts_with('-') => return Err(format!("unknown option: {arg}")),
+            _ => positional.push(arg),
+        }
+    }
+    if positional.is_empty() {
+        return Err("help:".to_string());
+    }
+    p.command = positional.remove(0);
+    p.args = positional;
+    Ok(p)
+}
+
+pub(crate) fn envelope(ok: bool, command: &str, data: String, error: Option<&ApiError>) -> String {
+    let error_json = match error {
+        Some(e) => {
+            let mut clean = e.clone();
+            clean.message = redact_secrets(&clean.message);
+            clean.to_json()
+        }
+        None => "null".to_string(),
+    };
+    let data_json = if data.is_empty() {
+        "null".to_string()
+    } else {
+        data
+    };
+    format!(
+        "{{\"schema_version\":\"{SCHEMA_VERSION}\",\"ok\":{ok},\"command\":\"{}\",\"data\":{data_json},\"error\":{error_json}}}",
+        escape(command)
+    )
+}
+
+pub(crate) fn task_status_data(state: TaskState) -> String {
+    format!(
+        "{{\"state\":\"{}\",\"terminal\":{},\"must_query_before_retry\":{}}}",
+        state.as_str(),
+        state.is_terminal(),
+        state.must_query_before_retry()
+    )
+}
+
+pub(crate) fn json_str(s: &str) -> String {
+    format!("\"{}\"", escape(s))
+}
+
+pub(crate) fn optional_str(s: &Option<String>) -> String {
+    match s {
+        Some(v) => json_str(v),
+        None => "null".to_string(),
+    }
+}
+
+pub(crate) fn emit_progress(p: &Parsed, op: &str, e: &ProgressEvent) {
+    if p.jsonl {
+        eprintln!(
+            "{{\"type\":\"progress\",\"operation\":\"{}\",\"phase\":\"{}\",\"detail\":\"{}\"}}",
+            escape(op),
+            escape(&e.phase),
+            escape(&e.detail)
+        );
+    }
+}
+
+pub(crate) fn default_repo(p: &Parsed) -> PathBuf {
+    p.repo
+        .as_ref()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+}
+
+pub(crate) fn repo_state_dir(repo: &Path) -> PathBuf {
+    if let Ok(dir) = env::var("LO_STATE_DIR") {
+        if !dir.trim().is_empty() {
+            return PathBuf::from(dir);
+        }
+    }
+    let canonical = fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
+    let key = hash_request(canonical.to_string_lossy().as_bytes());
+    let base = env::var("XDG_STATE_HOME")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var("HOME")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .map(|h| PathBuf::from(h).join(".local/state"))
+        })
+        .unwrap_or_else(env::temp_dir);
+    base.join("lo").join(&key[..16])
+}
+
+pub(crate) fn default_db(p: &Parsed) -> PathBuf {
+    if let Some(db) = &p.db {
+        return PathBuf::from(db);
+    }
+    if let Ok(db) = env::var("LO_STATE_DB") {
+        if !db.trim().is_empty() {
+            return PathBuf::from(db);
+        }
+    }
+    repo_state_dir(&default_repo(p)).join("state.sqlite")
+}
+
+pub(crate) fn index_cache_path(repo: &Path) -> PathBuf {
+    repo_state_dir(repo).join("cache/workspace-index.txt")
+}
+
+pub(crate) fn make_vcs(offline: bool) -> LocalVcs {
+    let cli = CliLoreAdapter::new(default_lore_binary()).with_offline(offline);
+    let use_capi = std::env::var("LO_LORE_BACKEND")
+        .map(|v| v.eq_ignore_ascii_case("capi"))
+        .unwrap_or(false);
+    let adapter: Arc<dyn LorePort> = if use_capi {
+        Arc::new(CapiLorePort::new(cli))
+    } else {
+        Arc::new(cli)
+    };
+    LocalVcs::new(adapter)
+}
+
+pub(crate) fn scan_json(report: &ScanReport) -> String {
+    let entries: Vec<String> = report
+        .entries
+        .iter()
+        .map(|e| {
+            format!(
+                "{{\"path\":\"{}\",\"kind\":\"{}\",\"size\":{},\"modified_ns\":{}}}",
+                escape(&e.path),
+                e.kind.as_str(),
+                e.size,
+                e.modified_ns
+            )
+        })
+        .collect();
+    let issues: Vec<String> = report
+        .issues
+        .iter()
+        .map(|i| {
+            format!(
+                "{{\"path\":\"{}\",\"kind\":\"{}\",\"message\":\"{}\"}}",
+                escape(&i.path),
+                format!("{:?}", i.kind),
+                escape(&i.message)
+            )
+        })
+        .collect();
+    format!(
+        "{{\"generation\":{},\"full_scan\":{},\"persisted\":{},\"storage_degraded\":{},\"rebuilt\":{},\"entries\":[{}],\"issues\":[{}]}}",
+        report.generation, report.full_scan, report.persisted, report.storage_degraded, report.rebuilt,
+        entries.join(","), issues.join(",")
+    )
+}
+
+pub(crate) fn vcs_data(stdout: &str, stderr: &str, exit_code: i32) -> String {
+    format!(
+        "{{\"stdout\":\"{}\",\"stderr\":\"{}\",\"exit_code\":{}}}",
+        escape(stdout),
+        escape(stderr),
+        exit_code
+    )
+}
+
+pub(crate) fn map_path(err: impl std::fmt::Display) -> ApiError {
+    ApiError::new("INVALID_PATH", ErrorCategory::Validation, err.to_string())
+}
+
+pub(crate) fn path_from_arg(s: &str) -> PathBuf {
+    PathBuf::from(s)
+}
+
+pub(crate) fn base64_encode(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(T[((n >> 18) & 63) as usize] as char);
+        out.push(T[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            T[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            T[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}

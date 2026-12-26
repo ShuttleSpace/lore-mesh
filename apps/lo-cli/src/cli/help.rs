@@ -1,5 +1,6 @@
-use crate::{detect_lang, envelope, escape, ApiError, ErrorCategory, Lang};
+use crate::cli::support::{detect_lang, envelope, Lang};
 use lo_api::redact_secrets;
+use lo_api::{escape, ApiError, ErrorCategory};
 use std::process::ExitCode;
 
 #[derive(Clone, Copy)]

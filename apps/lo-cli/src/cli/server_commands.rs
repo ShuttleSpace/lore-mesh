@@ -1,5 +1,5 @@
-use crate::{escape, Parsed};
-use lo_api::{ApiError, ErrorCategory};
+use crate::cli::support::Parsed;
+use lo_api::{escape, ApiError, ErrorCategory};
 use std::env;
 use std::fs;
 use std::net::{TcpListener, TcpStream};
