@@ -30,6 +30,7 @@ pub enum BundleError {
     Truncated(String),
     CompressionBomb,
     UnsupportedCompression(String),
+    UnsupportedSemantics(String),
     PathTraversal(String),
     ResourceLimit(String),
     RefConflict {
@@ -2682,6 +2683,11 @@ impl BundleImporter {
         limits: BundleLimits,
     ) -> Result<ImportReport, BundleError> {
         let reader = BundleReader::open(bundle_path, limits)?;
+        if reader.manifest.requires_clone_semantics {
+            return Err(BundleError::UnsupportedSemantics(
+                "bundle requires clone semantics; V0.1 import only updates refs in an existing Replica (see ADR-015)".into(),
+            ));
+        }
         // Fully verify before touching target refs or committing objects.
         let verified_bytes = reader.verify_all()?;
         // Validate requested ref updates and object references.
@@ -3051,6 +3057,58 @@ mod tests {
         assert_eq!(rep.imported_objects, 1);
         assert_eq!(imp.read_refs().unwrap().get("main").unwrap(), "rev1");
         assert!(matches!(clone_support(), CloneSupport::Deferred { .. }));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clone_semantics_bundle_is_verifiable_but_import_fails_closed() {
+        let dir =
+            std::env::temp_dir().join(format!("lo-bundle-clone-deferred-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let bpath = dir.join("clone-required.lo");
+        let mut m = manifest();
+        m.requires_clone_semantics = true;
+        BundleWriter::write(
+            &bpath,
+            &m,
+            &[BundleObject {
+                object_id: "obj/a".into(),
+                bytes: b"hello bundle".to_vec(),
+            }],
+            &BundleLimits::default(),
+        )
+        .unwrap();
+        let reader = BundleReader::open(&bpath, BundleLimits::default()).unwrap();
+        assert!(reader.manifest.requires_clone_semantics);
+        assert_eq!(reader.verify_all().unwrap(), b"hello bundle".len() as u64);
+        let target = dir.join("target");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("refs.toml"), "main\toldrev\n").unwrap();
+        let err = BundleImporter::new(&target)
+            .import(
+                &bpath,
+                &[RefUpdate {
+                    ref_name: "main".into(),
+                    expected_head: Some("oldrev".into()),
+                    new_head: "rev1".into(),
+                }],
+                BundleLimits::default(),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, BundleError::UnsupportedSemantics(_)),
+            "got {err:?}"
+        );
+        assert_eq!(
+            BundleImporter::new(&target)
+                .read_refs()
+                .unwrap()
+                .get("main")
+                .unwrap(),
+            "oldrev"
+        );
+        assert!(!target.join("objects").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
