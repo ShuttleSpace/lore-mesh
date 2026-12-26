@@ -210,22 +210,31 @@ impl LocalHost {
             path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
             self.next_id.fetch_add(1, Ordering::Relaxed)
         ));
-        let mut f = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&tmp)
-            .map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
-        f.write_all(data)
-            .map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
-        f.sync_all()
-            .map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
-        drop(f);
-        std::fs::rename(&tmp, &path).map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
-        #[cfg(unix)]
-        if let Ok(dir) = File::open(parent) {
-            let _ = dir.sync_all();
+        let result = (|| -> Result<(), HostError> {
+            let mut f = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&tmp)
+                .map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
+            f.write_all(data)
+                .map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
+            f.sync_all()
+                .map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
+            drop(f);
+            std::fs::rename(&tmp, &path).map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
+            #[cfg(unix)]
+            {
+                let dir =
+                    File::open(parent).map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
+                dir.sync_all()
+                    .map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp);
         }
-        Ok(())
+        result
     }
 
     pub fn close_file(&self, handle: &FileHandle) -> Result<(), HostError> {
@@ -508,6 +517,28 @@ mod tests {
         };
         assert_eq!(host.read_file(&rh, 0, 8).unwrap(), b"replaced");
         host.close(ResourceHandle::File(rh)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn atomic_replace_failure_removes_temporary_file() {
+        let dir = tmp("replace-fail");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("target");
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("keep"), b"x").unwrap();
+        let host = LocalHost::new();
+        let err = host
+            .atomic_replace_file(&format!("file://{}", target.display()), b"new")
+            .unwrap_err();
+        assert_eq!(err.code, "IO_ERROR");
+        let leftovers = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+            .count();
+        assert_eq!(leftovers, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
