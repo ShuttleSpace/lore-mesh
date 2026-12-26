@@ -17,7 +17,8 @@
       "check": "platform_matrix",
       "stable": [
         "macos-arm64"
-      ]
+      ],
+      "stable_gate_enforced": true
     },
     {
       "check": "desktop_artifact_checksum",

@@ -8,6 +8,7 @@
       "platform": "macos-arm64",
       "surface": "Desktop CLI/Core/SDK/Server",
       "support_level": "Stable",
+      "stable_gate": "PASS",
       "evidence": [
         "docs/phase-3/evidence/P3-02-DESKTOP/desktop-matrix.json",
         "docs/phase-3/evidence/P3-02-DESKTOP/desktop-release-test.log",
