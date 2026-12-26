@@ -1429,6 +1429,81 @@ fn durable_domain_aggregates_track_repository_and_branch() {
 }
 
 #[test]
+fn branch_heads_read_from_domain_aggregates_survive_restart() {
+    let dir = tmpdir("branch-restart");
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let srv1 = Arc::new(Server::new(cfg.clone()).unwrap());
+    let admin = srv1.admin_token().to_string();
+    let listener = srv1.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s1 = Arc::clone(&srv1);
+    thread::spawn(move || s1.serve(listener));
+    let t = TestServer {
+        srv: Arc::clone(&srv1),
+        addr,
+        grpc_addr: None,
+        dir: dir.clone(),
+        admin: admin.clone(),
+    };
+    let repo = create_repo(&t, &admin, "restart-repo");
+    let (st, _) = call(
+        t.addr,
+        "PUT",
+        &format!("/v1/repositories/{repo}/policies/main"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("required_approvals", Json::Num(0)),
+            ("require_cas", Json::Bool(true)),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", st);
+    let (st, out) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/publish"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("branch", Json::s("main")),
+            ("expected_head", Json::s("")),
+            ("new_head", Json::s("rev-restart")),
+            ("policy_version", Json::Num(1)),
+            ("approval_ids", Json::Arr(vec![])),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", out.dump());
+    assert_eq!(out.get_str("head"), Some("rev-restart"));
+
+    // Restart the server on the same state directory.
+    let srv2 = Arc::new(Server::new(cfg.clone()).unwrap());
+    assert_eq!(srv2.admin_token(), admin);
+    let listener2 = srv2.bind().unwrap();
+    let addr2 = listener2.local_addr().unwrap();
+    let s2_thread = Arc::clone(&srv2);
+    thread::spawn(move || s2_thread.serve(listener2));
+    let (st, branches) = call(
+        addr2,
+        "GET",
+        &format!("/v1/repositories/{repo}/branches"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", branches.dump());
+    let items = branches.get_arr("items").expect("branch items");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].get_str("name"), Some("main"));
+    assert_eq!(items[0].get_str("head"), Some("rev-restart"));
+
+    // Domain aggregate still holds the head as source of truth.
+    let store = lo_state_store::Store::open(dir.join("state.db")).unwrap();
+    let branch_agg = store
+        .get_aggregate("branch", &format!("{repo}/main"))
+        .unwrap()
+        .expect("branch aggregate survives restart");
+    assert!(branch_agg.state_json.contains("rev-restart"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn partitioned_control_state_uses_versioned_aggregates_and_reloads() {
     let dir = tmpdir("partitioned");
     let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());

@@ -3269,16 +3269,22 @@ impl Server {
             return Err(ApiError::new(403, "FORBIDDEN", "repository read denied"));
         }
         let prefix = format!("{id}\n");
+        let store = self.store.lock().map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?;
         let mut items = Vec::new();
         for (k, head) in &st.refs {
             if let Some(branch) = k.strip_prefix(&prefix) {
-                self.sync_branch_aggregate(id, branch, Some(head), None)
-                    .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+                let key = format!("{id}/{branch}");
+                let resolved_head = store
+                    .get_aggregate("branch", &key)
+                    .map_err(|e| ApiError::new(500, "PERSIST_FAILED", format!("read branch aggregate: {e}")))?
+                    .and_then(|rec| json::parse(&rec.state_json).ok())
+                    .and_then(|v| v.get_str("head").filter(|h| !h.is_empty()).map(|h| h.to_string()))
+                    .unwrap_or_else(|| head.clone());
                 items.push(Json::obj(vec![
                     ("branch_id", s(format!("{id}:{branch}"))),
                     ("name", s(branch)),
                     ("state", s("ACTIVE")),
-                    ("head", s(head)),
+                    ("head", s(resolved_head)),
                 ]));
             }
         }
