@@ -26,5 +26,5 @@ Levels: `stable`, `partial`, `unavailable`, `unknown` (default unknown).
 - `Host::open_uri` requires `uri`; `resolve_bookmark` requires `bookmark`; `close` requires the
   handle kind's capability.
 - `HostExecutorContract::documented_default()`: foreground-only, no background support.
-- `AdapterStatus` reports release level and `stable_gate: NOT_RUN` until real device stable gates pass.
+- `AdapterStatus` reports release level and `stable_gate: NOT_RUN` until real device stable gates pass; `to_json` clamps advertised `stable` capabilities to `partial` unless `release_level=Stable` and `stable_gate=PASS` (functional `HostCapabilities` used by operations are unchanged).
 - All five platform adapters are `Experimental` or `Spike`; no adapter claims stable gate in Phase 0.

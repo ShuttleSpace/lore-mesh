@@ -353,9 +353,27 @@ pub struct AdapterStatus {
 }
 
 impl AdapterStatus {
+    /// Capability levels safe to advertise for this platform release. Functional
+    /// capabilities may be Stable before the platform gate passes, but the
+    /// status report must not claim a Stable release capability until both
+    /// release_level is Stable and stable_gate is PASS.
+    pub fn release_capabilities(&self) -> HostCapabilities {
+        let promoted = self.release_level == "Stable" && self.stable_gate == "PASS";
+        let mut out = HostCapabilities::new();
+        for (cap, level) in self.capabilities.entries() {
+            let effective = if !promoted && *level == CapabilityLevel::Stable {
+                CapabilityLevel::Partial
+            } else {
+                *level
+            };
+            out.set(*cap, effective);
+        }
+        out
+    }
+
     pub fn to_json(&self) -> String {
-        let caps = self
-            .capabilities
+        let capabilities = self.release_capabilities();
+        let caps = capabilities
             .entries()
             .iter()
             .map(|(c, l)| format!("\"{}\":\"{}\"", c.as_str(), l.as_str()))
@@ -456,5 +474,47 @@ mod tests {
         let c = HostExecutorContract::documented_default();
         assert!(c.foreground_only);
         assert!(!c.supports_background);
+    }
+    #[test]
+    fn adapter_status_clamps_stable_capabilities_until_release_gate_passes() {
+        let unreleased = AdapterStatus {
+            platform: "x",
+            release_level: "Experimental",
+            stable_gate: "NOT_RUN",
+            capabilities: base_capabilities(),
+        };
+        assert_eq!(
+            unreleased.capabilities.level(Capability::File),
+            CapabilityLevel::Stable
+        );
+        assert_eq!(
+            unreleased.release_capabilities().level(Capability::File),
+            CapabilityLevel::Partial
+        );
+        let json = unreleased.to_json();
+        assert!(json.contains("\"file\":\"partial\""));
+        assert!(!json.contains("\"file\":\"stable\""));
+        // Not PASS even when release_level says Stable.
+        let missing_gate = AdapterStatus {
+            stable_gate: "NOT_RUN",
+            ..unreleased.clone()
+        };
+        assert_eq!(
+            missing_gate
+                .release_capabilities()
+                .level(Capability::Storage),
+            CapabilityLevel::Partial
+        );
+        let promoted = AdapterStatus {
+            platform: "x",
+            release_level: "Stable",
+            stable_gate: "PASS",
+            capabilities: base_capabilities(),
+        };
+        assert_eq!(
+            promoted.release_capabilities().level(Capability::Storage),
+            CapabilityLevel::Stable
+        );
+        assert!(promoted.to_json().contains("\"storage\":\"stable\""));
     }
 }
