@@ -81,11 +81,6 @@ pub(crate) fn bundle_cmd(p: &Parsed) -> Result<String, ApiError> {
                 volumes: vec![],
             };
             let path = PathBuf::from(out);
-            if let Some(parent) = path.parent() {
-                if !parent.as_os_str().is_empty() {
-                    let _ = fs::create_dir_all(parent);
-                }
-            }
             let index = BundleWriter::write(&path, &manifest, &objects, &BundleLimits::default())
                 .map_err(map_bundle_err)?;
             Ok(format!("{{\"exported\":true,\"output\":\"{}\",\"bundle_id\":\"{}\",\"objects\":{},\"index_entries\":{}}}",

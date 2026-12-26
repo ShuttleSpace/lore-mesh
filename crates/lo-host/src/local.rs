@@ -203,19 +203,33 @@ impl LocalHost {
     pub fn atomic_replace_file(&self, uri: &str, data: &[u8]) -> Result<(), HostError> {
         self.caps.require(Capability::File)?;
         let path = Self::path_from_uri(uri)?;
-        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let parent = parent_dir(&path);
         std::fs::create_dir_all(parent).map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
-        let tmp = parent.join(format!(
-            ".{}.tmp-{}",
-            path.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
-            self.next_id.fetch_add(1, Ordering::Relaxed)
-        ));
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let mut created = None;
+        for _ in 0..8 {
+            let tmp = parent.join(format!(
+                ".{name}.tmp-{}-{nanos}-{}",
+                std::process::id(),
+                self.next_id.fetch_add(1, Ordering::Relaxed)
+            ));
+            match OpenOptions::new().create_new(true).write(true).open(&tmp) {
+                Ok(f) => {
+                    created = Some((tmp, f));
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(HostError::new("IO_ERROR", e.to_string())),
+            }
+        }
+        let (tmp, mut f) = created.ok_or_else(|| {
+            HostError::new("IO_ERROR", "could not allocate a unique temporary file")
+        })?;
         let result = (|| -> Result<(), HostError> {
-            let mut f = OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .open(&tmp)
-                .map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
             f.write_all(data)
                 .map_err(|e| HostError::new("IO_ERROR", e.to_string()))?;
             f.sync_all()
@@ -454,6 +468,12 @@ impl crate::Host for LocalHost {
     }
 }
 
+fn parent_dir(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
 fn other_capability(handle: &ResourceHandle) -> Capability {
     match handle {
         ResourceHandle::Uri(_) => Capability::Uri,
@@ -517,6 +537,28 @@ mod tests {
         };
         assert_eq!(host.read_file(&rh, 0, 8).unwrap(), b"replaced");
         host.close(ResourceHandle::File(rh)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn relative_path_parent_uses_current_directory() {
+        assert_eq!(parent_dir(Path::new("data.bin")), Path::new("."));
+        let dir = tmp("replace-rel");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("data.bin");
+        let host = LocalHost::new();
+        host.atomic_replace_file(&format!("file://{}", path.display()), b"one")
+            .unwrap();
+        host.atomic_replace_file(&format!("file://{}", path.display()), b"two")
+            .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        let leftovers = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+            .count();
+        assert_eq!(leftovers, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
