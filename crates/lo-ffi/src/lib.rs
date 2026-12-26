@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 
-use lo_api::{escape, TaskHandle};
+use lo_api::{escape, ApiError, ErrorCategory, Executor, TaskHandle, Value};
 use lo_domain::{TaskId, TaskState};
 
 pub const ABI_VERSION: u32 = 1;
@@ -43,6 +43,47 @@ struct ContextData {
 
 struct TaskData {
     handle: TaskHandle,
+}
+
+struct SyncExecutor;
+
+impl Executor for SyncExecutor {
+    fn execute(
+        &self,
+        _task_id: &str,
+        job: Box<dyn FnOnce() + Send + 'static>,
+    ) -> Result<(), ApiError> {
+        job();
+        Ok(())
+    }
+}
+
+struct JoinThreadExecutor;
+
+impl Executor for JoinThreadExecutor {
+    fn execute(
+        &self,
+        task_id: &str,
+        job: Box<dyn FnOnce() + Send + 'static>,
+    ) -> Result<(), ApiError> {
+        let handle = thread::Builder::new()
+            .name(format!("lo-ffi-{task_id}"))
+            .spawn(job)
+            .map_err(|e| {
+                ApiError::new(
+                    "TASK_SPAWN_FAILED",
+                    ErrorCategory::Unavailable,
+                    format!("spawn task worker: {e}"),
+                )
+            })?;
+        handle.join().map_err(|_| {
+            ApiError::new(
+                "TASK_WORKER_PANICKED",
+                ErrorCategory::OutcomeUnknown,
+                "task worker panicked",
+            )
+        })
+    }
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -384,47 +425,57 @@ pub extern "C" fn lo_task_run(
     background: u8,
 ) -> Status {
     guard(|| {
-        if task_arc(task).is_none() {
+        let Some(data) = task_arc(task) else {
             set_last_error("task handle is invalid");
             return NOT_FOUND;
-        }
-        let begin_status = lo_task_begin(task);
-        if begin_status != OK {
-            return begin_status;
-        }
+        };
+        let handle = data
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .handle
+            .clone();
         let callback = callback.unwrap_or(noop_callback);
         let task_addr = task as usize;
         let user_addr = user_data as usize;
-        let invoke = move || {
-            let task = task_addr as *mut LoTask;
-            let user_data = user_addr as *mut c_void;
-            let status = match catch_unwind(AssertUnwindSafe(|| unsafe {
-                callback(task, OK, user_data)
-            })) {
-                Ok(()) => OK,
+        let panicked = Arc::new(AtomicBool::new(false));
+        let panicked_in_job = panicked.clone();
+        let job = move || {
+            let result = catch_unwind(AssertUnwindSafe(|| unsafe {
+                callback(task_addr as *mut LoTask, OK, user_addr as *mut c_void)
+            }));
+            match result {
+                Ok(()) => Ok(Value::Null),
                 Err(_) => {
+                    panicked_in_job.store(true, Ordering::SeqCst);
                     set_last_error("task callback panicked");
-                    INTERNAL
-                }
-            };
-            if status == OK {
-                let current = task_arc(task)
-                    .map(|d| d.lock().unwrap_or_else(|e| e.into_inner()).handle.state());
-                if current != Some(TaskState::Cancelled) {
-                    let complete = lo_task_complete(task);
-                    if complete != OK {
-                        return complete;
-                    }
+                    Err(ApiError::new(
+                        "TASK_CALLBACK_PANICKED",
+                        ErrorCategory::OutcomeUnknown,
+                        "task callback panicked",
+                    ))
                 }
             }
-            status
         };
-        if background != 0 {
-            let join = thread::spawn(invoke);
-            // Join so leaks/panics are observed; callback runs on the worker thread.
-            join.join().unwrap_or(INTERNAL)
+        let run = if background != 0 {
+            // The C ABI runs to completion before returning, so wait for the
+            // worker while still persisting transitions through TaskHandle.
+            handle.run_in_background(&JoinThreadExecutor, job)
         } else {
-            invoke()
+            handle.run_in_background(&SyncExecutor, job)
+        };
+        match run {
+            Ok(()) if panicked.load(Ordering::SeqCst) => INTERNAL,
+            Ok(()) => OK,
+            Err(_) if panicked.load(Ordering::SeqCst) => INTERNAL,
+            Err(err) => {
+                set_last_error(err.message);
+                match err.category {
+                    ErrorCategory::Validation => INVALID_ARGUMENT,
+                    ErrorCategory::Conflict => CONFLICT,
+                    ErrorCategory::NotFound => NOT_FOUND,
+                    _ => INTERNAL,
+                }
+            }
         }
     })
 }
@@ -488,6 +539,21 @@ mod tests {
             CALLBACK_THREAD.load(Ordering::SeqCst),
             CALLER_THREAD.load(Ordering::SeqCst)
         );
+        let mut state = 0u8;
+        assert_eq!(lo_task_query(task, &mut state, 1), OK);
+        assert_eq!(state, 12);
+        assert_eq!(lo_task_release(task), OK);
+        lo_context_destroy(ctx);
+    }
+
+    #[test]
+    fn run_rejects_non_runnable_task_and_preserves_state() {
+        let mut ctx = std::ptr::null_mut();
+        assert_eq!(lo_context_create(&mut ctx), OK);
+        let mut task = std::ptr::null_mut();
+        assert_eq!(lo_task_create(ctx, &mut task), OK);
+        assert_eq!(lo_task_run(task, None, std::ptr::null_mut(), 0), OK);
+        assert_eq!(lo_task_run(task, None, std::ptr::null_mut(), 1), CONFLICT);
         let mut state = 0u8;
         assert_eq!(lo_task_query(task, &mut state, 1), OK);
         assert_eq!(state, 12);
