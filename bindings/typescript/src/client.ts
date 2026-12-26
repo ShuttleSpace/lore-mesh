@@ -54,6 +54,9 @@ export class LoClient {
   createTask(input: { correlation_id?: string } = {}, signal?: AbortSignal): Promise<Task> {
     return this.call('createTask', { body: input, signal });
   }
+  runTask(taskId: string, input: { job?: 'echo' | 'fail' | 'unknown' } = {}, signal?: AbortSignal): Promise<Task> {
+    return this.call('runTask', { path: { task_id: taskId }, body: input, signal });
+  }
   getTask(taskId: string, signal?: AbortSignal): Promise<Task> {
     return this.call('getTask', { path: { task_id: taskId }, signal });
   }

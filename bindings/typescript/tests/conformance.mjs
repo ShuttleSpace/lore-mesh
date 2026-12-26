@@ -80,6 +80,13 @@ try {
   assert.equal(readTask.correlation_id, 'sdk-task-1');
   log(`PASS durable task create/get ${createdTask.task_id} state=${createdTask.state}`);
 
+  const runnableTask = await client.createTask({ correlation_id: 'sdk-task-run' });
+  const runEcho = await client.runTask(runnableTask.task_id, { job: 'echo' });
+  assert.equal(runEcho.task_id, runnableTask.task_id);
+  assert.equal(runEcho.state, 'COMPLETED');
+  await assert.rejects(() => client.runTask(runnableTask.task_id, { job: 'echo' }), (err) => err instanceof LoApiError && err.status === 409 && err.body?.error?.code === 'TASK_START_FAILED');
+  log('PASS durable task run echo and terminal 409 rejection');
+
   const repo = await client.createRepository({ name: 'sdk-conformance' });
   assert.ok(repo.repo_id);
   const branches = await client.listBranches(repo.repo_id);
