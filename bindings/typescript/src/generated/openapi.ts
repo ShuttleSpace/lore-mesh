@@ -197,10 +197,11 @@ export interface Task {
   "correlation_id"?: string;
 }
 
-export type OperationId = "approveDeviceAuthorization" | "completeTransferSession" | "createApproval" | "createDevice" | "createIdentity" | "createOrg" | "createRepository" | "createTask" | "createTeam" | "createTransferCapability" | "createTransferSession" | "exchangeOAuthToken" | "getHealth" | "getOpenApi" | "getOpenApiV1" | "getOperation" | "getPolicy" | "getRepository" | "getTask" | "getTransferSession" | "getVersion" | "listAuditEvents" | "listBranches" | "listDevices" | "listEvents" | "listIdentities" | "listOrgs" | "listRepositories" | "listTeams" | "postTransferFrame" | "publishBranch" | "putPolicy" | "recoverOrganizationKey" | "revokeApproval" | "revokeDevice" | "revokeIdentity" | "rotateAuditKey" | "rotateOrganizationRecoveryKey" | "startDeviceAuthorization" | "streamEvents" | "verifyAuditChain" | "whoAmI";
+export type OperationId = "approveDeviceAuthorization" | "authorizeOAuthCode" | "completeTransferSession" | "createApproval" | "createDevice" | "createIdentity" | "createOrg" | "createRepository" | "createTask" | "createTeam" | "createTransferCapability" | "createTransferSession" | "exchangeOAuthToken" | "executeBatch" | "getHealth" | "getOpenApi" | "getOpenApiV1" | "getOperation" | "getPolicy" | "getRepository" | "getTask" | "getTransferSession" | "getVersion" | "listAuditEvents" | "listBranches" | "listDevices" | "listEvents" | "listIdentities" | "listOrgs" | "listRepositories" | "listTeams" | "postTransferFrame" | "publishBranch" | "putPolicy" | "recoverOrganizationKey" | "revokeApproval" | "revokeDevice" | "revokeIdentity" | "rotateAuditKey" | "rotateOrganizationRecoveryKey" | "runTask" | "startDeviceAuthorization" | "streamEvents" | "verifyAuditChain" | "whoAmI";
 export interface OperationSpec { method: string; path: string; pathParams: readonly string[]; queryParams: readonly { name: string; type: string }[]; body: string | null; response: string }
 export const operations: Record<OperationId, OperationSpec> = {
   "approveDeviceAuthorization": { method: "POST", path: "/v1/oauth/device/approve", pathParams: [], queryParams: [], body: "{ \"user_code\"?: string; }", response: "Record<string, unknown>" },
+  "authorizeOAuthCode": { method: "POST", path: "/v1/oauth/authorize", pathParams: [], queryParams: [], body: "{ \"client_id\"?: string; \"redirect_uri\"?: string; \"state\"?: string; \"scope\"?: string; \"code_challenge\"?: string; \"code_challenge_method\"?: string; }", response: "Record<string, unknown>" },
   "completeTransferSession": { method: "POST", path: "/v1/transfer/sessions/{id}/complete", pathParams: ["id"], queryParams: [], body: null, response: "TransferSession" },
   "createApproval": { method: "POST", path: "/v1/repositories/{repo_id}/approvals", pathParams: ["repo_id"], queryParams: [], body: "ApprovalCreate", response: "Approval" },
   "createDevice": { method: "POST", path: "/v1/devices", pathParams: [], queryParams: [], body: "DeviceCreate", response: "Device" },
@@ -212,6 +213,7 @@ export const operations: Record<OperationId, OperationSpec> = {
   "createTransferCapability": { method: "POST", path: "/v1/repositories/{repo_id}/capabilities", pathParams: ["repo_id"], queryParams: [], body: "CapabilityCreate", response: "Capability" },
   "createTransferSession": { method: "POST", path: "/v1/transfer/sessions", pathParams: [], queryParams: [], body: "TransferSessionCreate", response: "TransferSession" },
   "exchangeOAuthToken": { method: "POST", path: "/v1/oauth/token", pathParams: [], queryParams: [], body: "Record<string, unknown>", response: "Record<string, unknown>" },
+  "executeBatch": { method: "POST", path: "/v1/batch", pathParams: [], queryParams: [], body: "{ \"operation_id\": string; \"request_hash\": string; \"allow_partial\"?: boolean; \"items\": Array<{ \"key\": string; \"payload\": string; }>; }", response: "{ \"operation_id\"?: string; \"partial\"?: boolean; \"results\"?: Array<{ \"kind\"?: string; \"value\"?: unknown; }>; }" },
   "getHealth": { method: "GET", path: "/health", pathParams: [], queryParams: [], body: null, response: "Health" },
   "getOpenApi": { method: "GET", path: "/openapi.json", pathParams: [], queryParams: [], body: null, response: "Record<string, unknown>" },
   "getOpenApiV1": { method: "GET", path: "/v1/openapi.json", pathParams: [], queryParams: [], body: null, response: "Record<string, unknown>" },
@@ -238,6 +240,7 @@ export const operations: Record<OperationId, OperationSpec> = {
   "revokeIdentity": { method: "POST", path: "/v1/identities/{id}/revoke", pathParams: ["id"], queryParams: [], body: null, response: "Identity" },
   "rotateAuditKey": { method: "POST", path: "/v1/audit/rotate-key", pathParams: [], queryParams: [], body: null, response: "Record<string, unknown>" },
   "rotateOrganizationRecoveryKey": { method: "POST", path: "/v1/orgs/{org_id}/recovery/rotate", pathParams: ["org_id"], queryParams: [], body: null, response: "Record<string, unknown>" },
+  "runTask": { method: "POST", path: "/v1/tasks/{task_id}/run", pathParams: ["task_id"], queryParams: [], body: "{ \"job\"?: \"echo\" | \"fail\" | \"unknown\"; }", response: "Task" },
   "startDeviceAuthorization": { method: "POST", path: "/v1/oauth/device_authorization", pathParams: [], queryParams: [], body: "{ \"client_id\"?: string; \"scope\"?: string; }", response: "Record<string, unknown>" },
   "streamEvents": { method: "GET", path: "/v1/events/stream", pathParams: [], queryParams: [{ name: "ticket", type: "string" }, { name: "since", type: "number" }], body: null, response: "string" },
   "verifyAuditChain": { method: "GET", path: "/v1/audit/verify", pathParams: [], queryParams: [], body: null, response: "AuditVerify" },

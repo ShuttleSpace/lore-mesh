@@ -184,6 +184,17 @@ def main():
     check(obj["data"]["state"] == "CANCELLED" and obj["data"]["terminal"] is True, "durable task cancel reaches terminal state")
     record("task cancel", obj, "task_record", p)
 
+    for job, expected in [("echo", "COMPLETED"), ("fail", "FAILED_PERMANENT"), ("unknown", "OUTCOME_UNKNOWN")]:
+        tid = f"task-run-{job}"
+        p = run(["--json", "--repo", str(ws), "task", "create", tid], 0, env=env)
+        check(parse_envelope(p)["data"]["state"] == "CREATED", f"durable task {job} created")
+        p = run(["--json", "--repo", str(ws), "task", "run", tid, job], 0, env=env); obj = parse_envelope(p)
+        check(obj["data"]["state"] == expected, f"durable task run {job} reaches {expected} through host executor")
+        record(f"task run {job}", obj, "task_record", p)
+
+    p = run(["--json", "--repo", str(ws), "task", "run", "task-run-echo", "echo"], 5, env=env)
+    check(parse_envelope(p, "stderr")["error"]["code"] == "TASK_NOT_RUNNABLE", "durable task run rejects already-terminal task")
+
     batch_file = tmp / "batch.json"
     batch_file.write_text(json.dumps({
         "operation_id": "batch-cli",

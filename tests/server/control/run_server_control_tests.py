@@ -167,6 +167,21 @@ def main():
         assert runtime['info']['title'] == static['info']['title']
         print(f'PASS OpenAPI parity paths={len(static_paths)} operations={sum(len(v) for v in static_paths.values())}')
 
+        # Server task run endpoint executes through HostTaskExecutor
+        st, _, raw = http('POST', base + '/v1/tasks', token=token, body={'task_id': 'srv-task-echo'})
+        assert st in (200, 201), raw
+        for job, expected in [('echo', 'COMPLETED'), ('fail', 'FAILED_PERMANENT'), ('unknown', 'OUTCOME_UNKNOWN')]:
+            tid = 'srv-task-' + job
+            st, _, raw = http('POST', base + '/v1/tasks', token=token, body={'task_id': tid})
+            assert st in (200, 201), raw
+            st, _, raw = http('POST', base + f'/v1/tasks/{tid}/run', token=token, body={'job': job})
+            assert st == 200, (st, raw)
+            obj = json.loads(raw)
+            assert obj['state'] == expected, (job, obj)
+        st, _, raw = http('POST', base + '/v1/tasks/srv-task-echo/run', token=token, body={'job': 'echo'})
+        assert st == 409, (st, raw)
+        print('PASS server task run echo/fail/unknown and terminal rejection')
+
         # Real API + SSE replay with Last-Event-ID
         st, _, raw = http('POST', base + '/v1/repositories', token=token, body={'name': 'p2-e2e'})
         assert st == 201, raw

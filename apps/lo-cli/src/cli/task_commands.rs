@@ -3,12 +3,14 @@ use lo_api::escape;
 use lo_api::recovery::map_store_error;
 use lo_api::{
     batch_result_json, parse_batch_request, value_json, ApiError, BatchExecutor, ErrorCategory,
-    ItemResult, TaskHandle,
+    HostTaskExecutor, ItemResult, TaskHandle, Value,
 };
 use lo_domain::{TaskId, TaskState};
+use lo_host::LocalHost;
 use lo_state_store::Store;
 use std::fs;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 fn open_shared_store(p: &Parsed) -> Result<Arc<Mutex<Store>>, ApiError> {
     let db = default_db(p);
@@ -148,6 +150,56 @@ pub(crate) fn task_cmd(p: &Parsed) -> Result<String, ApiError> {
             let handle = TaskHandle::open(id, open_shared_store(p)?)?;
             handle.request_cancel()?;
             Ok(task_json(&handle.snapshot()))
+        }
+        "run" => {
+            let usage = "task run requires <task-id> <echo|fail|unknown>";
+            let id = task_id_arg(p, usage)?;
+            let kind = p
+                .args
+                .get(2)
+                .ok_or_else(|| ApiError::new("USAGE_ERROR", ErrorCategory::Validation, usage))?;
+            let job_kind = match kind.as_str() {
+                "echo" => "echo",
+                "fail" => "fail",
+                "unknown" => "unknown",
+                _ => {
+                    return Err(ApiError::new(
+                        "USAGE_ERROR",
+                        ErrorCategory::Validation,
+                        usage,
+                    ))
+                }
+            };
+            let handle = TaskHandle::open(id, open_shared_store(p)?)?;
+            let executor = HostTaskExecutor::new(Arc::new(LocalHost::new()));
+            handle.run_in_background(&executor, move || match job_kind {
+                "fail" => Err(ApiError::new(
+                    "TASK_JOB_FAILED",
+                    ErrorCategory::Internal,
+                    "task job failed",
+                )),
+                "unknown" => Err(ApiError::new(
+                    "TASK_JOB_OUTCOME_UNKNOWN",
+                    ErrorCategory::OutcomeUnknown,
+                    "task job outcome unknown",
+                )),
+                _ => Ok(Value::String("ok".into())),
+            })?;
+            let started = Instant::now();
+            loop {
+                let snapshot = handle.snapshot();
+                if snapshot.state.is_terminal() || snapshot.state.must_query_before_retry() {
+                    return Ok(task_json(&snapshot));
+                }
+                if started.elapsed() >= Duration::from_secs(10) {
+                    return Err(ApiError::new(
+                        "TASK_WAIT_TIMEOUT",
+                        ErrorCategory::Unavailable,
+                        format!("task {} did not finish within 10s", snapshot.task_id),
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
         other => Err(ApiError::new(
             "UNKNOWN_COMMAND",

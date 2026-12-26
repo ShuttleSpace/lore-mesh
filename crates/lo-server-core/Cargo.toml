@@ -5,6 +5,8 @@ edition.workspace = true
 
 [dependencies]
 lo-domain = { path = "../lo-domain" }
+lo-host = { path = "../lo-host" }
+lo-api = { path = "../lo-api" }
 lo-state-store = { path = "../lo-state-store" }
 lo-contracts-generated = { path = "../../bindings/generated/rust" }
 sha2 = "0.10.9"

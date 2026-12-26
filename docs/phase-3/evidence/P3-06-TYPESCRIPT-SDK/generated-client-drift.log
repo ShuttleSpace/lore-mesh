@@ -1,4 +1,4 @@
 sources=contracts/openapi/lo-control-plane-v1.yaml,contracts/events/event-envelope.schema.json,contracts/frames/transfer-frame.schema.json
-schemas=29 operations=42 events_validator=1 frames_validator=1
+schemas=29 operations=45 events_validator=1 frames_validator=1
 generated_files=events.ts,frames.ts,index.ts,openapi.ts
 GENERATED_CLIENT_DRIFT PASS (0 drift)

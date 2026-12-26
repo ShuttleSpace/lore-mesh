@@ -1,9 +1,11 @@
 use crate::json::{self, Json};
 use crate::model::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use lo_api::{HostTaskExecutor, TaskHandle, Value};
 use lo_domain::{
     Branch, BranchId, BranchState, OperationId, RepoId, Repository, RevisionId, TaskId, TaskState,
 };
+use lo_host::LocalHost;
 use rustls::{ServerConfig as TlsServerConfig, ServerConnection, StreamOwned};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
@@ -1236,6 +1238,7 @@ pub struct Server {
     store: Arc<Mutex<lo_state_store::Store>>,
     state_revision: Arc<AtomicU64>,
     admin_token: String,
+    task_executor: HostTaskExecutor,
     audit_key: Mutex<SigningKey>,
     tls_config: Option<Arc<rustls::ServerConfig>>,
     active_connections: Arc<AtomicUsize>,
@@ -1514,6 +1517,7 @@ impl Server {
             store: Arc::new(Mutex::new(store)),
             state_revision: Arc::new(AtomicU64::new(state_revision)),
             admin_token,
+            task_executor: HostTaskExecutor::new(Arc::new(LocalHost::new())),
             audit_key: Mutex::new(audit_key),
             tls_config,
             active_connections: Arc::new(AtomicUsize::new(0)),
@@ -2734,6 +2738,7 @@ impl Server {
                                 ("/v1/batch", op(&["post"])),
                                 ("/v1/tasks", op(&["post"])),
                                 ("/v1/tasks/{task_id}", op(&["get"])),
+                                ("/v1/tasks/{task_id}/run", op(&["post"])),
                                 ("/v1/operations/{operation_id}", op(&["get"])),
                             ]),
                         ),
@@ -2856,6 +2861,7 @@ impl Server {
             }
             ("POST", ["v1", "batch"]) => self.batch_tasks(req),
             ("POST", ["v1", "tasks"]) => self.create_task(req),
+            ("POST", ["v1", "tasks", id, "run"]) if segs.len() == 4 => self.run_task(req, id),
             ("GET", ["v1", "tasks", id]) if segs.len() == 3 => self.get_task(req, id),
             ("GET", ["v1", "operations", id]) if segs.len() == 3 => self.get_operation(req, id),
             _ => Err(ApiError::new(
@@ -5238,31 +5244,111 @@ impl Server {
         ))
     }
 
-    fn get_task(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
-        {
-            let st = self.state.lock().unwrap();
-            let who = authenticate(&st, req)?;
-            Self::require_admin(&who)?;
-        }
+    fn task_json(&self, id: &str) -> ApiResult<HttpResponse> {
         let store = self.store.lock().unwrap_or_else(|e| e.into_inner());
         let record = store
             .get_task(id)
             .map_err(|e| ApiError::new(500, "STORE_FAILED", e.to_string()))?
             .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "task not found"))?;
-        TaskState::parse(&record.state).ok_or_else(|| {
+        let state = TaskState::parse(&record.state).ok_or_else(|| {
             ApiError::new(500, "CORRUPT_TASK_STATE", "unknown persisted task state")
         })?;
         Ok(HttpResponse::json(
             200,
             Json::obj(vec![
                 ("task_id", s(id)),
-                ("state", s(&record.state)),
+                ("state", s(state.as_str())),
                 (
                     "correlation_id",
                     s(record.correlation_id.as_deref().unwrap_or("")),
                 ),
             ]),
         ))
+    }
+
+    fn run_task(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let kind = body.get_str("job").unwrap_or("echo");
+        if !matches!(kind, "echo" | "fail" | "unknown") {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "job must be echo, fail or unknown",
+            ));
+        }
+        let task_id = TaskId::parse(id.to_string())
+            .map_err(|e| ApiError::new(400, "INVALID_TASK_ID", format!("invalid task id: {e}")))?;
+        {
+            let st = self.state.lock().unwrap();
+            let who = authenticate(&st, req)?;
+            Self::require_admin(&who)?;
+        }
+        let handle = {
+            let store = self.store.clone();
+            TaskHandle::open(task_id, store).map_err(|e| {
+                ApiError::new(
+                    409,
+                    "TASK_OPEN_FAILED",
+                    format!("{}: {}", e.code, e.message),
+                )
+            })?
+        };
+        let result = match kind {
+            "fail" => Err(lo_api::ApiError::new(
+                "TASK_JOB_FAILED",
+                lo_api::ErrorCategory::Internal,
+                "task job failed",
+            )),
+            "unknown" => Err(lo_api::ApiError::new(
+                "TASK_JOB_OUTCOME_UNKNOWN",
+                lo_api::ErrorCategory::OutcomeUnknown,
+                "task job outcome unknown",
+            )),
+            _ => Ok(Value::String("ok".into())),
+        };
+        handle
+            .run_in_background(&self.task_executor, move || result)
+            .map_err(|e| {
+                ApiError::new(
+                    409,
+                    "TASK_START_FAILED",
+                    format!("{}: {}", e.code, e.message),
+                )
+            })?;
+        let started = Instant::now();
+        loop {
+            let snapshot = handle.snapshot();
+            if snapshot.state.is_terminal() || snapshot.state.must_query_before_retry() {
+                return Ok(HttpResponse::json(
+                    200,
+                    Json::obj(vec![
+                        ("task_id", s(snapshot.task_id.as_str())),
+                        ("state", s(snapshot.state.as_str())),
+                        (
+                            "correlation_id",
+                            s(snapshot.correlation_id.as_deref().unwrap_or("")),
+                        ),
+                    ]),
+                ));
+            }
+            if started.elapsed() >= Duration::from_secs(10) {
+                return Err(ApiError::new(
+                    503,
+                    "TASK_WAIT_TIMEOUT",
+                    "task did not finish within 10s",
+                ));
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn get_task(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        {
+            let st = self.state.lock().unwrap();
+            let who = authenticate(&st, req)?;
+            Self::require_admin(&who)?;
+        }
+        self.task_json(id)
     }
 
     fn get_operation(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {

@@ -193,6 +193,8 @@
     ],
     "lo-server-core": [
       "lo-domain",
+      "lo-api",
+      "lo-host",
       "lo-state-store",
       "lo-contracts-generated",
       "sha2",

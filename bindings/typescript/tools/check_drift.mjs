@@ -28,7 +28,7 @@ try {
   const ops = (openapi.match(/^  "[A-Za-z0-9]+": \{ method:/gm) || []).length;
   const events = fs.readFileSync(path.join(tmp, 'events.ts'), 'utf8');
   const frames = fs.readFileSync(path.join(tmp, 'frames.ts'), 'utf8');
-  if (schemas !== 29 || ops !== 42) throw new Error(`unexpected generated coverage schemas=${schemas} ops=${ops}`);
+  if (schemas !== 29 || ops !== 45) throw new Error(`unexpected generated coverage schemas=${schemas} ops=${ops}`);
   if (!events.includes('validateEventEnvelope') || !frames.includes('validateTransferFrame')) throw new Error('schema validators not generated');
   lines.push(`sources=contracts/openapi/lo-control-plane-v1.yaml,contracts/events/event-envelope.schema.json,contracts/frames/transfer-frame.schema.json`);
   lines.push(`schemas=${schemas} operations=${ops} events_validator=1 frames_validator=1`);
