@@ -13,7 +13,7 @@ const SNAPSHOT_FILES: [&str; 10] = [
     "sessions.json",
 ];
 use sha2::{Digest, Sha256};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
@@ -108,6 +108,56 @@ fn sync_dir(path: &Path) -> std::io::Result<()> {
     }
 }
 
+fn atomic_write_private(path: &Path, bytes: &[u8], label: &str) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("state");
+    let mut created = None;
+    for attempt in 0..8u32 {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp = parent.join(format!(
+            ".{name}.tmp-{}-{nanos}-{attempt}",
+            std::process::id()
+        ));
+        let mut opts = OpenOptions::new();
+        opts.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        match opts.open(&tmp) {
+            Ok(file) => {
+                created = Some((tmp, file));
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("write {label}: {e}")),
+        }
+    }
+    let Some((tmp, mut f)) = created else {
+        return Err(format!("write {label}: could not allocate temporary file"));
+    };
+    let result = (|| -> Result<(), String> {
+        f.write_all(bytes)
+            .map_err(|e| format!("write {label}: {e}"))?;
+        f.sync_all().map_err(|e| format!("sync {label}: {e}"))?;
+        drop(f);
+        fs::rename(&tmp, path).map_err(|e| format!("commit {label}: {e}"))?;
+        sync_dir(parent).map_err(|e| format!("sync snapshot dir: {e}"))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -192,15 +242,7 @@ fn write_manifest(
     }
     let manifest = Json::obj(pairs);
     let p = out.join("backup-manifest.json");
-    let tmp = out.join("backup-manifest.json.tmp");
-    let mut f = File::create(&tmp).map_err(|e| format!("write manifest: {e}"))?;
-    f.write_all(manifest.dump().as_bytes())
-        .map_err(|e| format!("write manifest: {e}"))?;
-    f.sync_all().map_err(|e| format!("sync manifest: {e}"))?;
-    drop(f);
-    fs::rename(&tmp, &p).map_err(|e| format!("commit manifest: {e}"))?;
-    sync_dir(out).map_err(|e| format!("sync snapshot dir: {e}"))?;
-    Ok(())
+    atomic_write_private(&p, manifest.dump().as_bytes(), "manifest")
 }
 
 fn read_manifest(snapshot: &Path) -> Result<Json, String> {
@@ -333,38 +375,45 @@ fn cmd_restore(snapshot: &Path, target: &Path) -> Result<String, String> {
         .unwrap_or(Path::new("."));
     fs::create_dir_all(parent).map_err(|e| format!("create target parent: {e}"))?;
     let tmp = parent.join(format!(
-        ".{}.restore-{}",
+        ".{}.restore-{}-{}",
         target
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("restore"),
-        std::process::id()
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
     ));
-    let _ = fs::remove_dir_all(&tmp);
-    fs::create_dir_all(&tmp).map_err(|e| format!("create restore staging dir: {e}"))?;
-    for name in SNAPSHOT_FILES {
-        let src = snapshot.join(name);
-        if src.is_file() {
-            copy_file(&src, &tmp.join(name))?;
+    let staged = (|| -> Result<(), String> {
+        fs::create_dir(&tmp).map_err(|e| format!("create restore staging dir: {e}"))?;
+        for name in SNAPSHOT_FILES {
+            let src = snapshot.join(name);
+            if src.is_file() {
+                copy_file(&src, &tmp.join(name))?;
+            }
         }
-    }
-    copy_file(
-        &snapshot.join("backup-manifest.json"),
-        &tmp.join("backup-manifest.json"),
-    )?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(tmp.join("admin.token"), fs::Permissions::from_mode(0o600));
-    }
-    validate_state_dir(&tmp).map_err(|e| {
+        copy_file(
+            &snapshot.join("backup-manifest.json"),
+            &tmp.join("backup-manifest.json"),
+        )?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(tmp.join("admin.token"), fs::Permissions::from_mode(0o600));
+            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700));
+        }
+        validate_state_dir(&tmp)?;
+        sync_dir(&tmp).map_err(|e| format!("sync restore staging dir: {e}"))?;
+        fs::rename(&tmp, target).map_err(|e| format!("atomic switch to target failed: {e}"))?;
+        sync_dir(parent).map_err(|e| format!("sync restore target parent: {e}"))?;
+        Ok(())
+    })();
+    if let Err(e) = staged {
         let _ = fs::remove_dir_all(&tmp);
-        e
-    })?;
-    fs::rename(&tmp, target).map_err(|e| {
-        let _ = fs::remove_dir_all(&tmp);
-        format!("atomic switch to target failed: {e}")
-    })?;
+        return Err(e);
+    }
     Ok(Json::obj(vec![
         ("restored", Json::Bool(true)),
         ("target", Json::s(target.display().to_string())),

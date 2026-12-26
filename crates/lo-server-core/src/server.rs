@@ -6,7 +6,7 @@ use lo_domain::{
 };
 use rustls::{ServerConfig as TlsServerConfig, ServerConnection, StreamOwned};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
@@ -902,28 +902,11 @@ fn generate_audit_key() -> Result<SigningKey, String> {
 
 fn write_audit_signing_key(state_dir: &Path, key: &SigningKey) -> Result<(), String> {
     let path = state_dir.join(AUDIT_SIGNING_KEY_FILE);
-    let tmp = state_dir.join(format!(
-        "{AUDIT_SIGNING_KEY_FILE}.tmp-{}",
-        std::process::id()
-    ));
-    let mut opts = OpenOptions::new();
-    opts.create(true).truncate(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts
-        .open(&tmp)
-        .map_err(|e| format!("write audit key: {e}"))?;
-    private_file(&tmp)?;
-    f.write_all(hex(key.to_bytes().as_slice()).as_bytes())
-        .map_err(|e| format!("write audit key: {e}"))?;
-    f.sync_all().map_err(|e| format!("sync audit key: {e}"))?;
-    drop(f);
-    fs::rename(&tmp, &path).map_err(|e| format!("commit audit key: {e}"))?;
-    sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
-    Ok(())
+    atomic_write_private(
+        &path,
+        "audit key",
+        hex(key.to_bytes().as_slice()).as_bytes(),
+    )
 }
 
 fn load_audit_keyring(
@@ -961,30 +944,11 @@ fn load_audit_keyring(
 
 fn save_audit_keyring(state_dir: &Path, keys: &[VerifyingKey]) -> Result<(), String> {
     let path = state_dir.join(AUDIT_KEYRING_FILE);
-    let tmp = state_dir.join(format!("{AUDIT_KEYRING_FILE}.tmp-{}", std::process::id()));
     let obj = Json::obj(vec![(
         "keys",
         Json::Arr(keys.iter().map(|k| Json::s(hex(k.as_bytes()))).collect()),
     )]);
-    let mut opts = OpenOptions::new();
-    opts.create(true).truncate(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts
-        .open(&tmp)
-        .map_err(|e| format!("write audit keyring: {e}"))?;
-    private_file(&tmp)?;
-    f.write_all(obj.dump().as_bytes())
-        .map_err(|e| format!("write audit keyring: {e}"))?;
-    f.sync_all()
-        .map_err(|e| format!("sync audit keyring: {e}"))?;
-    drop(f);
-    fs::rename(&tmp, &path).map_err(|e| format!("commit audit keyring: {e}"))?;
-    sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
-    Ok(())
+    atomic_write_private(&path, "audit keyring", obj.dump().as_bytes())
 }
 
 fn rotate_audit_key(state_dir: &Path, old: &SigningKey) -> Result<SigningKey, String> {
@@ -1132,27 +1096,11 @@ fn write_audit_file_atomic(
     label: &str,
     records: &[AuditRecord],
 ) -> Result<(), String> {
-    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-    let mut opts = OpenOptions::new();
-    opts.create(true).truncate(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(&tmp).map_err(|e| format!("write {label}: {e}"))?;
-    private_file(&tmp)?;
+    let mut out = Vec::new();
     for rec in records {
-        f.write_all((rec.to_json().dump() + "\n").as_bytes())
-            .map_err(|e| format!("write {label}: {e}"))?;
+        out.extend_from_slice((rec.to_json().dump() + "\n").as_bytes());
     }
-    f.sync_all().map_err(|e| format!("sync {label}: {e}"))?;
-    drop(f);
-    fs::rename(&tmp, path).map_err(|e| format!("commit {label}: {e}"))?;
-    if let Some(parent) = path.parent() {
-        sync_dir(parent).map_err(|e| format!("sync state dir: {e}"))?;
-    }
-    Ok(())
+    atomic_write_private(path, label, &out)
 }
 fn sync_audit_archive(state_dir: &Path, records: &[AuditRecord]) -> Result<(), String> {
     let path = state_dir.join(AUDIT_ARCHIVE_FILE);
@@ -1210,30 +1158,7 @@ fn verify_checkpoint_file(
 
 fn write_checkpoint_file(state_dir: &Path, json: &Json) -> Result<(), String> {
     let path = state_dir.join(AUDIT_CHECKPOINT_FILE);
-    let tmp = state_dir.join(format!(
-        "{AUDIT_CHECKPOINT_FILE}.tmp-{}",
-        std::process::id()
-    ));
-    let bytes = json.dump();
-    let mut opts = OpenOptions::new();
-    opts.create(true).truncate(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts
-        .open(&tmp)
-        .map_err(|e| format!("write audit checkpoint: {e}"))?;
-    private_file(&tmp)?;
-    f.write_all(bytes.as_bytes())
-        .map_err(|e| format!("write audit checkpoint: {e}"))?;
-    f.sync_all()
-        .map_err(|e| format!("sync audit checkpoint: {e}"))?;
-    drop(f);
-    fs::rename(&tmp, &path).map_err(|e| format!("commit audit checkpoint: {e}"))?;
-    sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
-    Ok(())
+    atomic_write_private(&path, "audit checkpoint", json.dump().as_bytes())
 }
 
 fn append_audit_anchor(anchor: &Path, json: &Json) -> Result<(), String> {
@@ -1415,6 +1340,7 @@ impl Server {
                 .map_err(|e| format!("write admin token: {e}"))?;
             f.sync_all().map_err(|e| format!("sync admin token: {e}"))?;
             private_file(&admin_path)?;
+            sync_dir(&config.state_dir).map_err(|e| format!("sync state dir: {e}"))?;
             ws
         };
         if audit_path.exists() {
@@ -1921,27 +1847,8 @@ fn write_sessions_file(
     sessions: &BTreeMap<String, TransferSession>,
 ) -> Result<(), String> {
     let path = state_dir.join(SESSIONS_FILE);
-    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-    let mut opts = OpenOptions::new();
-    opts.create(true).truncate(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts
-        .open(&tmp)
-        .map_err(|e| format!("write {SESSIONS_FILE}: {e}"))?;
-    private_file(&tmp)?;
     let arr = Json::Arr(sessions.values().map(|x| x.to_json()).collect());
-    f.write_all(arr.dump().as_bytes())
-        .map_err(|e| format!("write {SESSIONS_FILE}: {e}"))?;
-    f.sync_all()
-        .map_err(|e| format!("sync {SESSIONS_FILE}: {e}"))?;
-    drop(f);
-    fs::rename(&tmp, &path).map_err(|e| format!("commit {SESSIONS_FILE}: {e}"))?;
-    sync_dir(state_dir).map_err(|e| format!("sync state dir: {e}"))?;
-    Ok(())
+    atomic_write_private(&path, SESSIONS_FILE, arr.dump().as_bytes())
 }
 
 const EVENTS_ACTIVE_FILE: &str = "events.jsonl";
@@ -1962,27 +1869,11 @@ fn parse_events_file(path: &Path, label: &str) -> Result<Vec<EventRec>, String> 
     Ok(out)
 }
 fn write_events_file_atomic(path: &Path, label: &str, records: &[EventRec]) -> Result<(), String> {
-    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-    let mut opts = OpenOptions::new();
-    opts.create(true).truncate(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(&tmp).map_err(|e| format!("write {label}: {e}"))?;
-    private_file(&tmp)?;
+    let mut out = Vec::new();
     for rec in records {
-        f.write_all((rec.to_json().dump() + "\n").as_bytes())
-            .map_err(|e| format!("write {label}: {e}"))?;
+        out.extend_from_slice((rec.to_json().dump() + "\n").as_bytes());
     }
-    f.sync_all().map_err(|e| format!("sync {label}: {e}"))?;
-    drop(f);
-    fs::rename(&tmp, path).map_err(|e| format!("commit {label}: {e}"))?;
-    if let Some(parent) = path.parent() {
-        sync_dir(parent).map_err(|e| format!("sync state dir: {e}"))?;
-    }
-    Ok(())
+    atomic_write_private(path, label, &out)
 }
 fn append_event_file(path: &Path, label: &str, rec: &EventRec) -> Result<(), String> {
     let mut opts = OpenOptions::new();
@@ -2001,6 +1892,56 @@ fn append_event_file(path: &Path, label: &str, rec: &EventRec) -> Result<(), Str
 
 fn hash_audit(rec: &AuditRecord) -> String {
     sha256_hex(rec.canonical().as_bytes())
+}
+
+fn parent_dir(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
+fn create_private_tmp(path: &Path, label: &str) -> Result<(PathBuf, File), String> {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("state");
+    for _ in 0..8 {
+        let mut nonce = [0u8; 16];
+        getrandom::getrandom(&mut nonce)
+            .map_err(|e| format!("write {label}: RNG unavailable: {e}"))?;
+        let tmp = path.with_file_name(format!(".{name}.tmp-{}", hex(&nonce)));
+        let mut opts = OpenOptions::new();
+        opts.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        match opts.open(&tmp) {
+            Ok(file) => return Ok((tmp, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("write {label}: {e}")),
+        }
+    }
+    Err(format!(
+        "write {label}: could not allocate a unique temporary file"
+    ))
+}
+
+fn atomic_write_private(path: &Path, label: &str, bytes: &[u8]) -> Result<(), String> {
+    let parent = parent_dir(path);
+    let (tmp, mut f) = create_private_tmp(path, label)?;
+    let result = (|| -> Result<(), String> {
+        private_file(&tmp)?;
+        f.write_all(bytes)
+            .map_err(|e| format!("write {label}: {e}"))?;
+        f.sync_all().map_err(|e| format!("sync {label}: {e}"))?;
+        drop(f);
+        fs::rename(&tmp, path).map_err(|e| format!("commit {label}: {e}"))?;
+        sync_dir(parent).map_err(|e| format!("sync state dir: {e}"))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
 }
 
 fn sync_dir(path: &Path) -> std::io::Result<()> {
@@ -5669,4 +5610,38 @@ fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).to_string()
+}
+
+#[cfg(test)]
+mod atomic_file_tests {
+    use super::*;
+
+    #[test]
+    fn private_atomic_write_replaces_and_cleans_failed_temp() {
+        let dir = std::env::temp_dir().join(format!(
+            "lo-server-atomic-write-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        fs::write(&path, b"old").unwrap();
+        atomic_write_private(&path, "written", b"new").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        let leftovers = || {
+            fs::read_dir(&dir)
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+                .count()
+        };
+        assert_eq!(leftovers(), 0);
+        let blocked = dir.join("blocked");
+        fs::create_dir(&blocked).unwrap();
+        assert!(atomic_write_private(&blocked, "written", b"x").is_err());
+        assert_eq!(leftovers(), 0);
+        assert_eq!(parent_dir(Path::new("state.json")), Path::new("."));
+        sync_dir(parent_dir(Path::new("state.json"))).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
