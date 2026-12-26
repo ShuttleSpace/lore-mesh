@@ -640,6 +640,53 @@ paths:
             application/json:
               schema:
                 type: object
+  /v1/batch:
+    post:
+      operationId: executeBatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operation_id, request_hash, items]
+              properties:
+                operation_id:
+                  type: string
+                request_hash:
+                  type: string
+                allow_partial:
+                  type: boolean
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [key, payload]
+                    properties:
+                      key:
+                        type: string
+                      payload:
+                        type: string
+      responses:
+        "200":
+          description: Durable batch result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operation_id:
+                    type: string
+                  partial:
+                    type: boolean
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind:
+                          type: string
+                        value: {}
   /v1/tasks:
     post:
       operationId: createTask

@@ -1263,6 +1263,104 @@ fn tasks_create_read_and_survive_restart() {
 }
 
 #[test]
+fn server_batch_transitions_are_durable_and_idempotent() {
+    let dir = tmpdir("server-batch");
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let srv1 = Arc::new(Server::new(cfg.clone()).unwrap());
+    let admin = srv1.admin_token().to_string();
+    let listener = srv1.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s1 = Arc::clone(&srv1);
+    thread::spawn(move || s1.serve(listener));
+    let mut ids = Vec::new();
+    for corr in ["batch-task-1", "batch-task-2"] {
+        let (st, created) = call(
+            addr,
+            "POST",
+            "/v1/tasks",
+            Some(&admin),
+            &Json::obj(vec![("correlation_id", Json::s(corr))]),
+        );
+        assert_eq!(st, 201, "{}", created.dump());
+        ids.push(created.get_str("task_id").unwrap().to_string());
+    }
+    let batch = Json::obj(vec![
+        ("operation_id", Json::s("op-batch-1")),
+        ("request_hash", Json::s("hash-batch-1")),
+        ("allow_partial", Json::Bool(true)),
+        (
+            "items",
+            Json::Arr(vec![
+                Json::obj(vec![
+                    ("key", Json::s(&ids[0])),
+                    ("payload", Json::s("VALIDATING")),
+                ]),
+                Json::obj(vec![
+                    ("key", Json::s(&ids[1])),
+                    ("payload", Json::s("RUNNING")),
+                ]),
+            ]),
+        ),
+    ]);
+    let (st, first) = call(addr, "POST", "/v1/batch", Some(&admin), &batch);
+    assert_eq!(st, 200, "{}", first.dump());
+    assert_eq!(first.get_bool("partial"), Some(true));
+    let results = first.get_arr("results").unwrap();
+    assert_eq!(results[0].get_str("kind"), Some("applied"));
+    assert_eq!(results[0].get_str("value"), Some("VALIDATING"));
+    assert_eq!(results[1].get_str("kind"), Some("error"));
+    assert_eq!(
+        results[1].get("value").unwrap().get_str("code"),
+        Some("INVALID_TRANSITION")
+    );
+    let (st, task1) = call(
+        addr,
+        "GET",
+        &format!("/v1/tasks/{}", ids[0]),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", task1.dump());
+    assert_eq!(task1.get_str("state"), Some("VALIDATING"));
+    let (st, task2) = call(
+        addr,
+        "GET",
+        &format!("/v1/tasks/{}", ids[1]),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", task2.dump());
+    assert_eq!(task2.get_str("state"), Some("CREATED"));
+    let (st, replay) = call(addr, "POST", "/v1/batch", Some(&admin), &batch);
+    assert_eq!(st, 200, "{}", replay.dump());
+    assert_eq!(replay, first);
+    let mut conflicting = batch.clone();
+    if let Json::Obj(fields) = &mut conflicting {
+        for (k, v) in fields {
+            if k == "request_hash" {
+                *v = Json::s("hash-batch-other");
+            }
+        }
+    }
+    let (st, conflict) = call(addr, "POST", "/v1/batch", Some(&admin), &conflicting);
+    assert_eq!(st, 409, "{}", conflict.dump());
+    assert_eq!(
+        conflict.get("error").unwrap().get_str("code"),
+        Some("IDEMPOTENCY_CONFLICT")
+    );
+
+    let srv2 = Arc::new(Server::new(cfg).unwrap());
+    let listener2 = srv2.bind().unwrap();
+    let addr2 = listener2.local_addr().unwrap();
+    let s2 = Arc::clone(&srv2);
+    thread::spawn(move || s2.serve(listener2));
+    let (st, durable) = call(addr2, "POST", "/v1/batch", Some(&admin), &batch);
+    assert_eq!(st, 200, "{}", durable.dump());
+    assert_eq!(durable, first);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn durable_domain_aggregates_track_repository_and_branch() {
     let dir = tmpdir("aggregates");
     let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());

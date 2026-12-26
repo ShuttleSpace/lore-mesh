@@ -1,7 +1,9 @@
 use crate::json::{self, Json};
 use crate::model::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use lo_domain::{Branch, BranchId, BranchState, RepoId, Repository, RevisionId, TaskState};
+use lo_domain::{
+    Branch, BranchId, BranchState, OperationId, RepoId, Repository, RevisionId, TaskId, TaskState,
+};
 use rustls::{ServerConfig as TlsServerConfig, ServerConnection, StreamOwned};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
@@ -2538,6 +2540,95 @@ fn can_write_repo(i: &Identity, repo_id: &str) -> bool {
 fn can_read_repo(i: &Identity, repo_id: &str) -> bool {
     has_scope(i, &format!("repo:read:{repo_id}")) || has_scope(i, &format!("repo:write:{repo_id}"))
 }
+fn batch_item_error(code: &str, category: &str, message: impl Into<String>) -> Json {
+    let retryable = matches!(category, "TRANSIENT" | "UNAVAILABLE");
+    let recovery = match category {
+        "VALIDATION" => "fix_input",
+        "CONFLICT" => "refresh_and_retry",
+        _ => "report_error",
+    };
+    Json::obj(vec![
+        ("kind", s("error")),
+        (
+            "value",
+            Json::obj(vec![
+                ("code", s(code)),
+                ("category", s(category)),
+                ("message", s(message.into())),
+                ("retryable", Json::Bool(retryable)),
+                ("recovery", s(recovery)),
+                ("correlation_id", Json::Null),
+            ]),
+        ),
+    ])
+}
+
+fn apply_batch_item(store: &mut lo_state_store::Store, item: &Json) -> Json {
+    let key = item.get_str("key").unwrap_or("");
+    if key.trim().is_empty() {
+        return batch_item_error("INVALID_BATCH_ITEM", "VALIDATION", "empty item key");
+    }
+    let payload = item.get_str("payload").unwrap_or("");
+    let task_id = match TaskId::parse(key) {
+        Ok(id) => id,
+        Err(e) => {
+            return batch_item_error(
+                "INVALID_TASK_ID",
+                "VALIDATION",
+                format!("invalid task id: {e}"),
+            )
+        }
+    };
+    let to = match TaskState::parse(payload) {
+        Some(state) => state,
+        None => {
+            return batch_item_error(
+                "INVALID_TASK_STATE",
+                "VALIDATION",
+                format!("unknown task state: {payload}"),
+            )
+        }
+    };
+    let record = match store.get_task(task_id.as_str()) {
+        Ok(record) => record,
+        Err(e) => return batch_item_error("STORE_FAILED", "INTERNAL", e.to_string()),
+    };
+    let from = match record.as_ref() {
+        Some(row) => match TaskState::parse(&row.state) {
+            Some(state) => state,
+            None => {
+                return batch_item_error(
+                    "CORRUPT_TASK_STATE",
+                    "INTERNAL",
+                    "unknown persisted task state",
+                )
+            }
+        },
+        None => TaskState::Created,
+    };
+    let mut task = lo_domain::Task {
+        id: task_id,
+        state: from,
+    };
+    if let Err(e) = task.apply(to) {
+        return batch_item_error("INVALID_TRANSITION", "VALIDATION", e.to_string());
+    }
+    let result_json = record.as_ref().and_then(|r| r.result_json.as_deref());
+    let correlation_id = record.as_ref().and_then(|r| r.correlation_id.as_deref());
+    if let Err(e) = store.put_task(
+        task.id.as_str(),
+        task.state.as_str(),
+        result_json,
+        correlation_id,
+    ) {
+        return batch_item_error("STORE_FAILED", "INTERNAL", e.to_string());
+    }
+    Json::obj(vec![
+        ("kind", s("applied")),
+        ("value", s(task.state.as_str())),
+    ])
+}
+
 fn body_json(req: &HttpRequest) -> ApiResult<Json> {
     if req.body.is_empty() {
         return Ok(Json::Obj(vec![]));
@@ -2699,6 +2790,7 @@ impl Server {
                                 ("/v1/oauth/token", op(&["post"])),
                                 ("/v1/orgs/{org_id}/recovery/rotate", op(&["post"])),
                                 ("/v1/orgs/{org_id}/recovery", op(&["post"])),
+                                ("/v1/batch", op(&["post"])),
                                 ("/v1/tasks", op(&["post"])),
                                 ("/v1/tasks/{task_id}", op(&["get"])),
                                 ("/v1/operations/{operation_id}", op(&["get"])),
@@ -2821,6 +2913,7 @@ impl Server {
             ("POST", ["v1", "orgs", id, "recovery"]) if segs.len() == 4 => {
                 self.recover_org(req, id)
             }
+            ("POST", ["v1", "batch"]) => self.batch_tasks(req),
             ("POST", ["v1", "tasks"]) => self.create_task(req),
             ("GET", ["v1", "tasks", id]) if segs.len() == 3 => self.get_task(req, id),
             ("GET", ["v1", "operations", id]) if segs.len() == 3 => self.get_operation(req, id),
@@ -5076,6 +5169,103 @@ impl Server {
                 ("key_generation", Json::Num(generation as i64)),
             ]),
         ))
+    }
+
+    fn batch_tasks(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        {
+            let st = self.state.lock().unwrap();
+            let who = authenticate(&st, req)?;
+            Self::require_admin(&who)?;
+        }
+        let body = body_json(req)?;
+        let operation_raw = need_str(&body, "operation_id")?;
+        let operation_id = OperationId::parse(operation_raw)
+            .map_err(|e| ApiError::new(400, "INVALID_OPERATION_ID", e.to_string()))?;
+        let request_hash = need_str(&body, "request_hash")?;
+        if request_hash.trim().is_empty() {
+            return Err(ApiError::new(
+                400,
+                "INVALID_REQUEST_HASH",
+                "request_hash is required",
+            ));
+        }
+        let allow_partial = body.get_bool("allow_partial").unwrap_or(false);
+        let items = body.get_arr("items").ok_or_else(|| {
+            ApiError::new(400, "INVALID_BATCH_REQUEST", "items array is required")
+        })?;
+        if !allow_partial
+            && items
+                .iter()
+                .any(|item| item.get_str("key").unwrap_or("").trim().is_empty())
+        {
+            return Err(ApiError::new(
+                400,
+                "INVALID_BATCH_ITEM",
+                "empty batch item key",
+            ));
+        }
+        let mut store = self.store.lock().unwrap_or_else(|e| e.into_inner());
+        match store
+            .begin_operation(operation_id.as_str(), request_hash)
+            .map_err(|e| ApiError::new(500, "STORE_FAILED", e.to_string()))?
+        {
+            lo_state_store::BeginOutcome::Existing {
+                status,
+                result_json,
+            } => {
+                return match (status.as_str(), result_json) {
+                    ("COMPLETED", Some(raw)) => json::parse(&raw)
+                        .map(|value| HttpResponse::json(200, value))
+                        .map_err(|e| ApiError::new(500, "CORRUPT_OPERATION_RESULT", e)),
+                    ("RUNNING", _) => Err(ApiError::new(
+                        409,
+                        "OPERATION_IN_PROGRESS",
+                        "operation is still running",
+                    )),
+                    ("OUTCOME_UNKNOWN", _) => Err(ApiError::new(
+                        409,
+                        "QUERY_REQUIRED",
+                        "query operation outcome before retry",
+                    )),
+                    ("FAILED", _) => Err(ApiError::new(
+                        409,
+                        "OPERATION_FAILED",
+                        "operation previously failed",
+                    )),
+                    _ => Err(ApiError::new(
+                        500,
+                        "CORRUPT_OPERATION_RESULT",
+                        "completed operation is missing result_json",
+                    )),
+                };
+            }
+            lo_state_store::BeginOutcome::Conflict => {
+                return Err(ApiError::new(
+                    409,
+                    "IDEMPOTENCY_CONFLICT",
+                    "operation_id reused with a different request_hash",
+                ));
+            }
+            lo_state_store::BeginOutcome::Started => {}
+        }
+        let results: Vec<Json> = items
+            .iter()
+            .map(|item| apply_batch_item(&mut store, item))
+            .collect();
+        let errors = results
+            .iter()
+            .filter(|r| r.get_str("kind") == Some("error"))
+            .count();
+        let partial = errors > 0 && errors < results.len();
+        let result = Json::obj(vec![
+            ("operation_id", s(operation_id.as_str())),
+            ("partial", Json::Bool(partial)),
+            ("results", Json::Arr(results)),
+        ]);
+        store
+            .complete_operation(operation_id.as_str(), &result.dump())
+            .map_err(|e| ApiError::new(500, "STORE_FAILED", e.to_string()))?;
+        Ok(HttpResponse::json(200, result))
     }
 
     fn create_task(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
