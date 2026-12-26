@@ -2041,10 +2041,6 @@ fn sync_parent(path: &Path) -> std::io::Result<()> {
 }
 
 fn replace_file(tmp: &Path, dst: &Path) -> std::io::Result<()> {
-    #[cfg(windows)]
-    if dst.exists() {
-        fs::remove_file(dst)?;
-    }
     fs::rename(tmp, dst)
 }
 

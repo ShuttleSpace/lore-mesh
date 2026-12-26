@@ -2,10 +2,11 @@
 //! dropped-event fallback, persisted cache and commit-race detection.
 
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use lo_host::{Capability, Host};
 
@@ -479,8 +480,12 @@ impl WorkspaceIndex {
         if !self.storage_available() {
             return false;
         }
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        if fs::create_dir_all(parent).is_err() {
+            return false;
         }
         let mut out = String::from("LO_INDEX_V1\n");
         out.push_str(&format!("generation\t{}\n", self.generation));
@@ -501,17 +506,48 @@ impl WorkspaceIndex {
                 escape_tsv(&i.message)
             ));
         }
-        let tmp = path.with_extension("tmp");
-        if fs::write(&tmp, out).is_err() {
-            return false;
-        }
-        #[cfg(windows)]
-        {
-            if path.exists() {
-                let _ = fs::remove_file(path);
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("index");
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let mut tmp = None;
+        for attempt in 0..8u32 {
+            let candidate = parent.join(format!(
+                ".{name}.tmp-{}-{nanos}-{attempt}",
+                std::process::id()
+            ));
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(mut f) => {
+                    tmp = Some((candidate, f));
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(_) => return false,
             }
         }
-        fs::rename(&tmp, path).is_ok()
+        let Some((tmp, mut f)) = tmp else {
+            return false;
+        };
+        let result = (|| -> std::io::Result<()> {
+            f.write_all(out.as_bytes())?;
+            f.sync_all()?;
+            drop(f);
+            fs::rename(&tmp, path)?;
+            #[cfg(unix)]
+            {
+                fs::File::open(parent)?.sync_all()?;
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        result.is_ok()
     }
 
     fn load_cache(
@@ -863,5 +899,30 @@ mod tests {
         assert!(out.stdout.starts_with("rev-"));
         let _flag = AtomicBool::new(false);
         let _ = _flag.load(Ordering::SeqCst);
+    }
+
+    #[test]
+    fn persisted_cache_uses_unique_temp_and_cleans_on_failure() {
+        let ws = temp_ws("persist-tmp");
+        let cache = ws.join(".lo/workspace-index.txt");
+        let mut idx = WorkspaceIndex::new_persistent(&ws, &cache);
+        fs::write(ws.join("a.txt"), "a").unwrap();
+        let report = idx.scan_full().unwrap();
+        assert!(report.persisted);
+        assert!(cache.is_file());
+        let leftovers = || {
+            fs::read_dir(ws.join(".lo"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
+                .count()
+        };
+        assert_eq!(leftovers(), 0);
+        let blocked = ws.join("blocked.idx");
+        fs::create_dir(&blocked).unwrap();
+        let mut bad = WorkspaceIndex::new_persistent(&ws, &blocked);
+        assert!(!bad.scan_full().unwrap().persisted);
+        assert!(blocked.is_dir());
+        let _ = fs::remove_dir_all(&ws);
     }
 }
