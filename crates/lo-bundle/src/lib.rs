@@ -2030,14 +2030,18 @@ impl Drop for TempFilesGuard {
     }
 }
 
-fn sync_parent(path: &Path) -> std::io::Result<()> {
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
-        File::open(parent_dir(path))?.sync_all()?;
+        File::open(dir)?.sync_all()?;
     }
     #[cfg(not(unix))]
-    let _ = path;
+    let _ = dir;
     Ok(())
+}
+
+fn sync_parent(path: &Path) -> std::io::Result<()> {
+    sync_dir(parent_dir(path))
 }
 
 fn replace_file(tmp: &Path, dst: &Path) -> std::io::Result<()> {
@@ -2708,10 +2712,39 @@ impl BundleImporter {
     }
     fn write_refs_atomic(&self, refs: &BTreeMap<String, String>) -> Result<(), BundleError> {
         fs::create_dir_all(&self.root).map_err(|e| BundleError::Io(e.to_string()))?;
-        let tmp = self.root.join(format!("refs.tmp.{}", std::process::id()));
+        let refs_path = self.refs_file();
         let text: String = refs.iter().map(|(r, h)| format!("{r}\t{h}\n")).collect();
-        fs::write(&tmp, text).map_err(|e| BundleError::Io(e.to_string()))?;
-        replace_file(&tmp, &self.refs_file()).map_err(|e| BundleError::Io(e.to_string()))
+        let (tmp, mut f) = create_temp(&refs_path)?;
+        let write = (|| -> std::io::Result<()> {
+            f.write_all(text.as_bytes())?;
+            f.sync_all()
+        })();
+        drop(f);
+        if let Err(e) = write {
+            let _ = fs::remove_file(&tmp);
+            return Err(BundleError::Io(e.to_string()));
+        }
+        if let Err(e) = replace_file(&tmp, &refs_path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(BundleError::Io(e.to_string()));
+        }
+        sync_parent(&refs_path).map_err(|e| BundleError::Io(e.to_string()))
+    }
+
+    fn create_staging_dir(&self) -> Result<PathBuf, BundleError> {
+        let root = self.staging_root();
+        fs::create_dir_all(&root).map_err(|e| BundleError::Io(e.to_string()))?;
+        for _ in 0..8 {
+            let staging = root.join(format!("stage-{}", hex_bytes(&random_bytes::<16>()?)));
+            match fs::create_dir(&staging) {
+                Ok(()) => return Ok(staging),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(BundleError::Io(e.to_string())),
+            }
+        }
+        Err(BundleError::Io(
+            "could not allocate a unique bundle staging directory".into(),
+        ))
     }
 
     /// Remove abandoned staging directories and temporary ref files left by an
@@ -2735,8 +2768,8 @@ impl BundleImporter {
             for entry in fs::read_dir(&self.root).map_err(|e| BundleError::Io(e.to_string()))? {
                 let entry = entry.map_err(|e| BundleError::Io(e.to_string()))?;
                 let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with("refs.tmp.") {
-                    let _ = fs::remove_file(entry.path());
+                if name.starts_with("refs.tmp.") || name.starts_with("refs.toml.tmp-") {
+                    fs::remove_file(entry.path()).map_err(|e| BundleError::Io(e.to_string()))?;
                     recovered.push(entry.path().display().to_string());
                 }
             }
@@ -2812,17 +2845,10 @@ impl BundleImporter {
         }
         // Stage objects atomically. Existing object with same id is verified to
         // be identical; mismatch rejects import without overwriting anything.
-        let staging = self.staging_root().join(format!(
-            "{}-{}",
-            reader.manifest.bundle_id,
-            std::process::id()
-        ));
-        if staging.exists() {
-            fs::remove_dir_all(&staging).map_err(|e| BundleError::Io(e.to_string()))?;
-        }
-        fs::create_dir_all(&staging).map_err(|e| BundleError::Io(e.to_string()))?;
-        fs::write(staging.join("IN_PROGRESS"), &reader.footer_hash)
-            .map_err(|e| BundleError::Io(e.to_string()))?;
+        let staging = self.create_staging_dir()?;
+        let marker = staging.join("IN_PROGRESS");
+        fs::write(&marker, &reader.footer_hash).map_err(|e| BundleError::Io(e.to_string()))?;
+        sync_dir(&staging).map_err(|e| BundleError::Io(e.to_string()))?;
         let result = (|| -> Result<usize, BundleError> {
             let objects_dir = self.objects_dir();
             fs::create_dir_all(&objects_dir).map_err(|e| BundleError::Io(e.to_string()))?;
@@ -2831,7 +2857,15 @@ impl BundleImporter {
                 let (_, data) = reader.read_object(&meta.object_id)?;
                 let fname = Self::object_filename(&meta.object_id);
                 let stage_file = staging.join(&fname);
-                fs::write(&stage_file, &data).map_err(|e| BundleError::Io(e.to_string()))?;
+                let mut f = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&stage_file)
+                    .map_err(|e| BundleError::Io(e.to_string()))?;
+                f.write_all(&data)
+                    .map_err(|e| BundleError::Io(e.to_string()))?;
+                f.sync_all().map_err(|e| BundleError::Io(e.to_string()))?;
+                drop(f);
                 let target = objects_dir.join(&fname);
                 if target.exists() {
                     let existing = fs::read(&target).map_err(|e| BundleError::Io(e.to_string()))?;
@@ -2842,12 +2876,14 @@ impl BundleImporter {
                             actual: sha256_hex(&existing),
                         });
                     }
-                    let _ = fs::remove_file(&stage_file);
+                    fs::remove_file(&stage_file).map_err(|e| BundleError::Io(e.to_string()))?;
                 } else {
-                    fs::rename(&stage_file, &target).map_err(|e| BundleError::Io(e.to_string()))?;
+                    replace_file(&stage_file, &target)
+                        .map_err(|e| BundleError::Io(e.to_string()))?;
                 }
                 count += 1;
             }
+            sync_dir(&objects_dir).map_err(|e| BundleError::Io(e.to_string()))?;
             // Apply ref updates atomically only after all objects verified/staged.
             for upd in ref_updates {
                 refs.insert(upd.ref_name.clone(), upd.new_head.clone());
@@ -2858,6 +2894,7 @@ impl BundleImporter {
         match result {
             Ok(count) => {
                 let _ = fs::remove_dir_all(&staging);
+                let _ = sync_dir(&self.staging_root());
                 Ok(ImportReport {
                     bundle_id: reader.manifest.bundle_id.clone(),
                     imported_objects: count,
@@ -3110,7 +3147,12 @@ mod tests {
         // incomplete staging recoverable then import succeeds
         fs::create_dir_all(imp.staging_root().join("abandoned")).unwrap();
         fs::write(imp.staging_root().join("abandoned/IN_PROGRESS"), "x").unwrap();
-        assert!(!imp.recover_incomplete().unwrap().is_empty());
+        fs::write(dir.join("target/refs.tmp.999"), "stale").unwrap();
+        fs::write(dir.join("target/refs.toml.tmp-stale"), "stale").unwrap();
+        let recovered = imp.recover_incomplete().unwrap();
+        assert!(recovered.len() >= 3);
+        assert!(!dir.join("target/refs.tmp.999").exists());
+        assert!(!dir.join("target/refs.toml.tmp-stale").exists());
         let rep = imp
             .import(
                 &bpath,
@@ -3124,6 +3166,11 @@ mod tests {
             .unwrap();
         assert_eq!(rep.imported_objects, 1);
         assert_eq!(imp.read_refs().unwrap().get("main").unwrap(), "rev1");
+        assert!(!fs::read_dir(dir.join("target"))
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().contains(".tmp-")));
+        assert_eq!(fs::read_dir(imp.staging_root()).unwrap().count(), 0);
         assert!(matches!(clone_support(), CloneSupport::Deferred { .. }));
         let _ = fs::remove_dir_all(&dir);
     }

@@ -75,6 +75,18 @@ fn sha256_hex(path: &Path) -> Result<(String, u64), String> {
     Ok((format!("{:x}", h.finalize()), data.len() as u64))
 }
 
+fn set_private_permissions(path: &Path, mode: u32) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode))
+            .map_err(|e| format!("set permissions on {}: {e}", path.display()))?;
+    }
+    #[cfg(not(unix))]
+    let _ = (path, mode);
+    Ok(())
+}
+
 fn validate_state_dir(dir: &Path) -> Result<(), String> {
     for name in ["state.db", "audit.jsonl", "admin.token"] {
         if !dir.join(name).is_file() {
@@ -330,13 +342,12 @@ fn cmd_snapshot(state_dir: &Path, out: &Path) -> Result<String, String> {
             copy_file(&src, &out.join(name))?;
         }
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(out.join("admin.token"), fs::Permissions::from_mode(0o600));
-        let _ = fs::set_permissions(out, fs::Permissions::from_mode(0o700));
-    }
-    match validate_state_dir(out) {
+    let validation = (|| -> Result<(), String> {
+        set_private_permissions(out, 0o700)?;
+        set_private_permissions(&out.join("admin.token"), 0o600)?;
+        validate_state_dir(out)
+    })();
+    match validation {
         Ok(()) => {
             write_manifest(out, state_dir, "COMPLETE", None)?;
             let manifest = read_manifest(out)?;
@@ -398,12 +409,8 @@ fn cmd_restore(snapshot: &Path, target: &Path) -> Result<String, String> {
             &snapshot.join("backup-manifest.json"),
             &tmp.join("backup-manifest.json"),
         )?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(tmp.join("admin.token"), fs::Permissions::from_mode(0o600));
-            let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700));
-        }
+        set_private_permissions(&tmp, 0o700)?;
+        set_private_permissions(&tmp.join("admin.token"), 0o600)?;
         validate_state_dir(&tmp)?;
         sync_dir(&tmp).map_err(|e| format!("sync restore staging dir: {e}"))?;
         fs::rename(&tmp, target).map_err(|e| format!("atomic switch to target failed: {e}"))?;
