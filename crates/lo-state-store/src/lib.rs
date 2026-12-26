@@ -1034,28 +1034,49 @@ pub fn restore_database_from_backup(
     Ok(atomic_copy_replace(backup_path, live_path)?)
 }
 
-fn unique_restore_tmp(dst: &Path) -> PathBuf {
+fn unique_restore_tmp(dst: &Path, attempt: u32) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let name = dst.file_name().and_then(|n| n.to_str()).unwrap_or("state");
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     dst.with_file_name(format!(
-        ".{name}.{}.{}.restore.tmp",
+        ".{name}.{}.{}.{}.restore.tmp",
         std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
+        nanos,
+        NEXT.fetch_add(1, Ordering::Relaxed) + u64::from(attempt)
+    ))
+}
+
+fn create_restore_tmp(dst: &Path) -> std::io::Result<(PathBuf, fs::File)> {
+    for attempt in 0..8 {
+        let tmp = unique_restore_tmp(dst, attempt);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(file) => return Ok((tmp, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "could not allocate a unique restore temporary file",
     ))
 }
 
 fn atomic_copy_replace(src: &Path, dst: &Path) -> std::io::Result<()> {
-    let tmp = unique_restore_tmp(dst);
+    let (tmp, mut output) = create_restore_tmp(dst)?;
     let result = (|| {
         let mut input = fs::File::open(src)?;
-        let mut output = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)?;
         std::io::copy(&mut input, &mut output)?;
         output.sync_all()?;
         drop(output);
         replace_file(&tmp, dst)?;
+        remove_sqlite_sidecars(dst)?;
         sync_parent(dst)?;
         Ok(())
     })();
@@ -1065,12 +1086,33 @@ fn atomic_copy_replace(src: &Path, dst: &Path) -> std::io::Result<()> {
     result
 }
 
+fn remove_sqlite_sidecars(dst: &Path) -> std::io::Result<()> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut sidecar = dst.as_os_str().to_os_string();
+        sidecar.push(suffix);
+        match fs::remove_file(PathBuf::from(sidecar)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+fn parent_dir(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+}
+
 fn sync_parent(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
-    if let Some(parent) = path.parent() {
-        let dir = fs::File::open(parent)?;
+    {
+        let dir = fs::File::open(parent_dir(path))?;
         dir.sync_all()?;
     }
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 
@@ -1578,5 +1620,40 @@ mod tests {
             1
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod restore_tests {
+    use super::*;
+
+    #[test]
+    fn restore_removes_stale_sqlite_sidecars_and_handles_relative_parent() {
+        let db = std::env::temp_dir().join(format!(
+            "lo-state-restore-sidecars-{}/state.sqlite",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(db.parent().unwrap());
+        fs::create_dir_all(db.parent().unwrap()).unwrap();
+        let backup = db.parent().unwrap().join("backup.sqlite");
+        let mut store = Store::open(&db).unwrap();
+        store.migrate().unwrap();
+        store.put_task("from-backup", "DONE", None, None).unwrap();
+        store.backup_to(&backup).unwrap();
+        drop(store);
+        let mut wal = db.as_os_str().to_os_string();
+        wal.push("-wal");
+        let mut shm = db.as_os_str().to_os_string();
+        shm.push("-shm");
+        fs::write(PathBuf::from(&wal), b"stale wal").unwrap();
+        fs::write(PathBuf::from(&shm), b"stale shm").unwrap();
+        restore_database_from_backup(&db, &backup).unwrap();
+        assert!(!PathBuf::from(&wal).exists());
+        assert!(!PathBuf::from(&shm).exists());
+        let reopened = Store::open(&db).unwrap();
+        assert!(reopened.get_task("from-backup").unwrap().is_some());
+        assert_eq!(parent_dir(Path::new("state.sqlite")), Path::new("."));
+        sync_parent(Path::new("state.sqlite")).unwrap();
+        let _ = fs::remove_dir_all(db.parent().unwrap());
     }
 }
