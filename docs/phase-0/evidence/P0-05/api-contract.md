@@ -7,13 +7,20 @@ holds no global state.
 
 Injected context holds: `instance_id`, `Arc<dyn Config>`, `Arc<dyn Executor>`, `Arc<dyn Host>`,
 `Arc<dyn CredentialProvider>` and `Arc<ResourceBudget>`. It has accessors for each dependency;
-tests construct contexts with fakes (see `api-test.log`).
+tests construct contexts with fakes (see `api-test.log`). `Executor::execute` returns `Result`
+so submission failures are recorded; `HostTaskExecutor` adapts `Host::spawn_task`.
+`LoContext::run_task` runs a job through the injected executor while holding one RAII budget
+permit for the job's lifetime.
 
 ## TaskHandle and state machine
 
 `TaskHandle` wraps a `Task` behind `Arc<Mutex<...>>`, carries `correlation_id` and optional result.
 Methods: `new`, `task_id`, `state`, `transition`, `request_cancel`, `mark_outcome_unknown`,
-`resolve_outcome(ObservedOutcome)`, `resume`, `set_result(Value)`, `set_correlation_id`, `snapshot`.
+`resolve_outcome(ObservedOutcome)`, `resume`, `set_result(Value)`, `set_correlation_id`, `snapshot`,
+`run_in_background`. `open`/`open_at` restore durable state; background runs persist RUNNING
+before submission, map errors/panics to retryable/permanent/OUTCOME_UNKNOWN states, and persist
+the result on completion. A cancellation request races with completion: completion remains a
+valid terminal transition.
 - `request_cancel` from RUNNING/PAUSED/PAUSE_REQUESTED → CANCEL_REQUESTED; from CANCEL_REQUESTED →
   CANCELLED; pre-running/retryable/partial states → CANCELLED directly; terminal states rejected.
 - `resume` from PAUSED/FAILED_RETRYABLE/PARTIAL_SUCCESS → RUNNING; from OUTCOME_UNKNOWN returns

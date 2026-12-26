@@ -355,6 +355,7 @@ impl TaskState {
                 | (Paused, FailedPermanent)
                 | (Paused, Expired)
                 | (CancelRequested, Cancelled)
+                | (CancelRequested, Completed)
                 | (CancelRequested, OutcomeUnknown)
                 | (CancelRequested, FailedPermanent)
                 | (FailedRetryable, Running)

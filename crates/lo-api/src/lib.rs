@@ -277,7 +277,38 @@ pub trait Config: Send + Sync {
 }
 
 pub trait Executor: Send + Sync {
-    fn execute(&self, task_id: &str, job: Box<dyn FnOnce() + Send + 'static>);
+    fn execute(
+        &self,
+        task_id: &str,
+        job: Box<dyn FnOnce() + Send + 'static>,
+    ) -> Result<(), ApiError>;
+}
+
+/// Adapts a platform `Host::spawn_task` implementation to the API executor seam.
+pub struct HostTaskExecutor {
+    host: Arc<dyn Host>,
+}
+
+impl HostTaskExecutor {
+    pub fn new(host: Arc<dyn Host>) -> Self {
+        Self { host }
+    }
+}
+
+impl Executor for HostTaskExecutor {
+    fn execute(
+        &self,
+        task_id: &str,
+        job: Box<dyn FnOnce() + Send + 'static>,
+    ) -> Result<(), ApiError> {
+        self.host.spawn_task(task_id, job).map_err(|err| {
+            ApiError::new(
+                "TASK_EXECUTOR_UNAVAILABLE",
+                ErrorCategory::Unavailable,
+                format!("{}: {}", err.code, err.message),
+            )
+        })
+    }
 }
 
 pub trait CredentialProvider: Send + Sync {
@@ -383,6 +414,19 @@ impl LoContext {
 
     pub fn budget(&self) -> &Arc<ResourceBudget> {
         &self.budget
+    }
+
+    /// Run a durable task on the injected executor while holding one budget
+    /// permit for the lifetime of the job.
+    pub fn run_task<F>(&self, handle: &TaskHandle, job: F) -> Result<(), ApiError>
+    where
+        F: FnOnce() -> Result<Value, ApiError> + Send + 'static,
+    {
+        let budget = self.budget.clone();
+        handle.run_in_background(self.executor.as_ref(), move || {
+            let _permit = budget.try_acquire()?;
+            job()
+        })
     }
 }
 
@@ -1111,6 +1155,127 @@ impl TaskHandle {
             correlation_id: inner.correlation_id.clone(),
         }
     }
+
+    /// Start a durable task on an executor. The RUNNING state is persisted
+    /// before submission; completion updates the same record from the worker.
+    pub fn run_in_background<F>(&self, executor: &dyn Executor, job: F) -> Result<(), ApiError>
+    where
+        F: FnOnce() -> Result<Value, ApiError> + Send + 'static,
+    {
+        self.begin_background()?;
+        let handle = self.clone();
+        let wrapped = move || {
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+            handle.finish_background(outcome);
+        };
+        if let Err(err) = executor.execute(self.task_id().as_str(), Box::new(wrapped)) {
+            let target = if err.category.default_retryable() {
+                TaskState::FailedRetryable
+            } else {
+                TaskState::FailedPermanent
+            };
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if inner.task.state == TaskState::Running {
+                let previous_state = inner.task.state;
+                let previous_result = inner.result.clone();
+                if inner.task.apply(target).is_ok() {
+                    inner.result = Some(Value::String(err.to_json()));
+                    if inner.persist().is_err() {
+                        inner.task.state = previous_state;
+                        inner.result = previous_result;
+                    }
+                }
+            }
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    fn begin_background(&self) -> Result<(), ApiError> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let previous_state = inner.task.state;
+        let previous_result = inner.result.clone();
+        let path: &[TaskState] = match previous_state {
+            TaskState::Created => &[
+                TaskState::Validating,
+                TaskState::Planned,
+                TaskState::Running,
+            ],
+            TaskState::Validating => &[TaskState::Planned, TaskState::Running],
+            TaskState::Planned => &[TaskState::Running],
+            TaskState::FailedRetryable | TaskState::Paused | TaskState::PartialSuccess => {
+                &[TaskState::Running]
+            }
+            other => {
+                return Err(ApiError::new(
+                    "TASK_NOT_RUNNABLE",
+                    ErrorCategory::Conflict,
+                    format!("cannot run task from {}", other.as_str()),
+                ))
+            }
+        };
+        for next in path {
+            if let Err(err) = inner.task.apply(*next) {
+                inner.task.state = previous_state;
+                return Err(err.into());
+            }
+        }
+        inner.result = None;
+        if let Err(err) = inner.persist() {
+            inner.task.state = previous_state;
+            inner.result = previous_result;
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    fn finish_background(
+        &self,
+        outcome: Result<Result<Value, ApiError>, Box<dyn std::any::Any + Send>>,
+    ) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let current = inner.task.state;
+        if current != TaskState::Running && current != TaskState::CancelRequested {
+            return;
+        }
+        let (mut target, result) = match outcome {
+            Ok(Ok(value)) => (TaskState::Completed, Some(value)),
+            Ok(Err(err)) => {
+                let target = match &err.category {
+                    ErrorCategory::OutcomeUnknown => TaskState::OutcomeUnknown,
+                    category if category.default_retryable() => TaskState::FailedRetryable,
+                    _ => TaskState::FailedPermanent,
+                };
+                (target, Some(Value::String(err.to_json())))
+            }
+            Err(_) => (
+                TaskState::OutcomeUnknown,
+                Some(Value::String(
+                    ApiError::new(
+                        "TASK_PANICKED",
+                        ErrorCategory::OutcomeUnknown,
+                        "background task panicked",
+                    )
+                    .to_json(),
+                )),
+            ),
+        };
+        if current == TaskState::CancelRequested
+            && target != TaskState::Completed
+            && target != TaskState::OutcomeUnknown
+        {
+            target = TaskState::Cancelled;
+        }
+        let previous_result = inner.result.clone();
+        if inner.task.apply(target).is_err() {
+            return;
+        }
+        inner.result = result;
+        if inner.persist().is_err() {
+            inner.task.state = current;
+            inner.result = previous_result;
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1340,8 +1505,25 @@ mod tests {
 
     struct ImmediateExecutor;
     impl Executor for ImmediateExecutor {
-        fn execute(&self, _task_id: &str, job: Box<dyn FnOnce() + Send + 'static>) {
+        fn execute(
+            &self,
+            _task_id: &str,
+            job: Box<dyn FnOnce() + Send + 'static>,
+        ) -> Result<(), ApiError> {
             job();
+            Ok(())
+        }
+    }
+
+    struct ThreadExecutor;
+    impl Executor for ThreadExecutor {
+        fn execute(
+            &self,
+            _task_id: &str,
+            job: Box<dyn FnOnce() + Send + 'static>,
+        ) -> Result<(), ApiError> {
+            std::thread::spawn(job);
+            Ok(())
         }
     }
 
@@ -1502,6 +1684,143 @@ mod tests {
                 .code,
             "IDEMPOTENCY_CONFLICT"
         );
+    }
+
+    #[test]
+    fn background_task_runs_through_context_and_persists_result() {
+        let mut store = lo_state_store::Store::open_in_memory().unwrap();
+        store.migrate().unwrap();
+        let store = Arc::new(Mutex::new(store));
+        let task_id = TaskId::parse("background-task").unwrap();
+        let handle = TaskHandle::open(task_id, store.clone()).unwrap();
+        let ctx = LoContext::new(
+            Arc::new(TestConfig("background")),
+            Arc::new(ImmediateExecutor),
+            Arc::new(TestHost {
+                caps: base_capabilities(),
+            }),
+            Arc::new(TestCredentials),
+            Arc::new(ResourceBudget::new(1)),
+        );
+        ctx.run_task(&handle, || Ok(Value::String("done".into())))
+            .unwrap();
+        assert_eq!(handle.state(), TaskState::Completed);
+        let reopened = TaskHandle::open(handle.task_id(), store).unwrap();
+        assert_eq!(reopened.state(), TaskState::Completed);
+        assert_eq!(
+            reopened.snapshot().result,
+            Some(Value::String("done".into()))
+        );
+        assert_eq!(
+            reopened
+                .run_in_background(&ImmediateExecutor, || unreachable!())
+                .unwrap_err()
+                .code,
+            "TASK_NOT_RUNNABLE"
+        );
+    }
+
+    #[test]
+    fn background_task_failure_persists_category_and_allows_retry() {
+        let mut store = lo_state_store::Store::open_in_memory().unwrap();
+        store.migrate().unwrap();
+        let store = Arc::new(Mutex::new(store));
+        let handle =
+            TaskHandle::open(TaskId::parse("background-retry").unwrap(), store.clone()).unwrap();
+        handle
+            .run_in_background(&ImmediateExecutor, || {
+                Err(ApiError::new("TEMP", ErrorCategory::Transient, "try later"))
+            })
+            .unwrap();
+        assert_eq!(handle.state(), TaskState::FailedRetryable);
+        assert!(handle
+            .snapshot()
+            .result
+            .as_ref()
+            .is_some_and(|result| matches!(result, Value::String(s) if s.contains("TEMP"))));
+
+        let reopened = TaskHandle::open(handle.task_id(), store).unwrap();
+        assert_eq!(reopened.state(), TaskState::FailedRetryable);
+        reopened
+            .run_in_background(&ImmediateExecutor, || Ok(Value::String("retried".into())))
+            .unwrap();
+        assert_eq!(reopened.state(), TaskState::Completed);
+        assert_eq!(
+            reopened.snapshot().result,
+            Some(Value::String("retried".into()))
+        );
+    }
+
+    #[test]
+    fn background_task_panic_marks_outcome_unknown() {
+        let dir = std::env::temp_dir().join(format!("lo-api-panic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let handle = TaskHandle::open_at(TaskId::parse("background-panic").unwrap(), &dir).unwrap();
+        handle
+            .run_in_background(&ImmediateExecutor, || panic!("boom"))
+            .unwrap();
+        assert_eq!(handle.state(), TaskState::OutcomeUnknown);
+        assert_eq!(handle.resume().unwrap_err().code, "QUERY_REQUIRED");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn background_cancel_request_does_not_drop_completed_result() {
+        let handle = TaskHandle::new(TaskId::parse("background-cancel").unwrap());
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let job_handle = handle.clone();
+        job_handle
+            .run_in_background(&ThreadExecutor, move || {
+                started_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                Ok(Value::String("late".into()))
+            })
+            .unwrap();
+        started_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(handle.request_cancel().unwrap(), TaskState::CancelRequested);
+        release_tx.send(()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while handle.state() != TaskState::Completed && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(handle.state(), TaskState::Completed);
+        assert_eq!(handle.snapshot().result, Some(Value::String("late".into())));
+    }
+
+    #[test]
+    fn background_task_releases_budget_on_error() {
+        let handle = TaskHandle::new(TaskId::parse("background-budget").unwrap());
+        let ctx = LoContext::new(
+            Arc::new(TestConfig("budget")),
+            Arc::new(ImmediateExecutor),
+            Arc::new(TestHost {
+                caps: base_capabilities(),
+            }),
+            Arc::new(TestCredentials),
+            Arc::new(ResourceBudget::new(0)),
+        );
+        ctx.run_task(&handle, || Ok(Value::Null)).unwrap();
+        assert_eq!(handle.state(), TaskState::FailedRetryable);
+        assert_eq!(ctx.budget().in_use(), 0);
+    }
+
+    #[test]
+    fn host_executor_uses_host_spawn_and_reports_failure() {
+        let host = Arc::new(TestHost {
+            caps: base_capabilities(),
+        });
+        let executor = HostTaskExecutor::new(host.clone());
+        let handle = TaskHandle::new(TaskId::parse("host-task").unwrap());
+        let err = handle
+            .run_in_background(&executor, || Ok(Value::Null))
+            .unwrap_err();
+        assert_eq!(err.code, "TASK_EXECUTOR_UNAVAILABLE");
+        assert_eq!(err.category, ErrorCategory::Unavailable);
+        assert_eq!(handle.state(), TaskState::FailedRetryable);
+        assert!(host.capabilities().supports(Capability::Storage));
     }
 
     #[test]
