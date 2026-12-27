@@ -1,5 +1,5 @@
 use crate::cli::operation_commands::open_store;
-use crate::cli::support::{default_repo, json_str, Parsed};
+use crate::cli::support::{default_repo, json_field, json_str, Parsed};
 use crate::CLI_VERSION;
 use lo_api::recovery::map_store_error;
 use lo_api::{escape, ApiError, ErrorCategory};
@@ -45,17 +45,6 @@ fn parse_bundle_direction(value: &str) -> Option<BundleDirection> {
         "EXPORT" => Some(BundleDirection::Export),
         "IMPORT" => Some(BundleDirection::Import),
         _ => None,
-    }
-}
-
-fn json_field<'a>(json: &'a str, key: &str) -> Option<&'a str> {
-    let needle = format!("\"{key}\":");
-    let rest = json.split_once(&needle)?.1;
-    if let Some(quoted) = rest.strip_prefix('"') {
-        quoted.split_once('"').map(|(value, _)| value)
-    } else {
-        let end = rest.find([',', '}']).unwrap_or(rest.len());
-        Some(&rest[..end])
     }
 }
 

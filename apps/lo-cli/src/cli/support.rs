@@ -1,7 +1,8 @@
 use crate::SCHEMA_VERSION;
+use lo_api::recovery::map_store_error;
 use lo_api::workspace::ScanReport;
 use lo_api::{escape, redact_secrets, ApiError, ErrorCategory, LocalVcs};
-use lo_domain::TaskState;
+use lo_domain::{Branch, BranchId, BranchState, RepoId, RevisionId, TaskState};
 use lo_lore_adapter::{default_lore_binary, CapiLorePort, CliLoreAdapter, LorePort, ProgressEvent};
 use lo_state_store::hash_request;
 use std::env;
@@ -260,6 +261,100 @@ pub(crate) fn task_status_data(state: TaskState) -> String {
         state.is_terminal(),
         state.must_query_before_retry()
     )
+}
+
+pub(crate) fn json_field<'a>(json: &'a str, key: &str) -> Option<&'a str> {
+    let needle = format!("\"{key}\":");
+    let rest = json.split_once(&needle)?.1;
+    if let Some(quoted) = rest.strip_prefix('"') {
+        quoted.split_once('"').map(|(value, _)| value)
+    } else {
+        let end = rest.find([',', '}']).unwrap_or(rest.len());
+        Some(&rest[..end])
+    }
+}
+
+pub(crate) fn record_branch_aggregate(
+    p: &Parsed,
+    name: &str,
+    target: BranchState,
+) -> Result<(), ApiError> {
+    let repo_id = RepoId::parse("lo-cli")
+        .map_err(|e| ApiError::new("BRANCH_STATE", ErrorCategory::Internal, e.to_string()))?;
+    let safe_id: String = format!("lo-cli-{name}")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '@') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(120)
+        .collect();
+    let branch_id = BranchId::parse(safe_id)
+        .map_err(|e| ApiError::new("BRANCH_STATE", ErrorCategory::Internal, e.to_string()))?;
+    let key = format!("lo-cli/{name}");
+    let mut store = crate::cli::operation_commands::open_store(p)?;
+    let existing = store
+        .get_aggregate("branch", &key)
+        .map_err(map_store_error)?;
+    let mut expected = 0u64;
+    let mut branch = Branch::new(branch_id, repo_id, name)
+        .map_err(|e| ApiError::new("BRANCH_STATE", ErrorCategory::Internal, e.to_string()))?;
+    if let Some(rec) = existing {
+        expected = rec.version;
+        let state = json_field(&rec.state_json, "state")
+            .and_then(BranchState::parse)
+            .ok_or_else(|| {
+                ApiError::new(
+                    "BRANCH_STATE",
+                    ErrorCategory::Internal,
+                    "stored branch aggregate has invalid state",
+                )
+            })?;
+        branch.state = state;
+        branch.generation = json_field(&rec.state_json, "generation")
+            .and_then(|v| v.parse::<u64>().ok())
+            .ok_or_else(|| {
+                ApiError::new(
+                    "BRANCH_STATE",
+                    ErrorCategory::Internal,
+                    "stored branch aggregate has invalid generation",
+                )
+            })?;
+        branch.head = match json_field(&rec.state_json, "head") {
+            Some("null") | None => None,
+            Some(head) => Some(RevisionId::parse(head).map_err(|e| {
+                ApiError::new("BRANCH_STATE", ErrorCategory::Internal, e.to_string())
+            })?),
+        };
+    }
+    if branch.state == target && expected > 0 {
+        return Ok(());
+    }
+    if branch.state != target {
+        branch
+            .apply_if(branch.generation, target)
+            .map_err(|e| ApiError::new("BRANCH_STATE", ErrorCategory::Conflict, e.to_string()))?;
+    }
+    let head = match &branch.head {
+        Some(h) => json_str(h.as_str()),
+        None => "null".to_string(),
+    };
+    let json = format!(
+        "{{\"branch_id\":{},\"repository_id\":{},\"name\":{},\"state\":{},\"generation\":{},\"head\":{}}}",
+        json_str(&format!("lo-cli:{name}")),
+        json_str("lo-cli"),
+        json_str(name),
+        json_str(target.as_str()),
+        branch.generation,
+        head,
+    );
+    store
+        .save_aggregate("branch", &key, expected, &json)
+        .map_err(map_store_error)?;
+    Ok(())
 }
 
 pub(crate) fn json_str(s: &str) -> String {

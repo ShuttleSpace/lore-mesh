@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """P1-04: validate CLI JSON/JSONL envelopes against JSON Schema and exit codes."""
-import json, os, subprocess, sys, tempfile, time
+import json, os, sqlite3, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -261,6 +261,16 @@ def main():
     p = run(["--json", "--repo", str(ws), "branch", "archive", "feature", "--dry-run"], 0, env=env); obj = parse_envelope(p)
     check(obj["data"]["preview"] is True and obj["data"]["mutated"] is False, "archive --dry-run is non-mutating preview")
     record("branch archive --dry-run", obj, "archive_preview", p)
+
+    fake_lore = tmp / "lore"
+    fake_lore.write_text("#!/bin/sh\nexit 0\n")
+    fake_lore.chmod(0o755)
+    branch_env = dict(env, LO_LORE_BIN=str(fake_lore))
+    run(["--json", "--repo", str(ws), "branch", "create", "feature-test"], 0, env=branch_env)
+    run(["--json", "--repo", str(ws), "branch", "archive", "feature-test", "--confirm"], 0, env=branch_env)
+    with sqlite3.connect(tmp / "state" / "state.sqlite") as db:
+        row = db.execute("SELECT version, state_json FROM domain_aggregates WHERE kind='branch' AND aggregate_id='lo-cli/feature-test'").fetchone()
+    check(row is not None and row[0] == 2 and '"state":"ARCHIVED"' in row[1], "branch lifecycle persists through domain branch aggregate")
 
     # JSONL: same envelope shape, single line on stdout.
     p = run(["--jsonl", "version"], 0); check(p.stdout.count("\n") == 1, "jsonl stdout is one line")

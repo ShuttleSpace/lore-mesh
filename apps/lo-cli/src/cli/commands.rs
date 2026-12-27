@@ -3,7 +3,7 @@ use crate::CLI_VERSION;
 use lo_api::recovery::map_store_error;
 use lo_api::workspace::WorkspaceIndex;
 use lo_api::{escape, ApiError, ErrorCategory};
-use lo_domain::TaskState;
+use lo_domain::{BranchState, TaskState};
 use lo_lore_adapter::{default_lore_binary, CancelToken};
 use lo_state_store::hash_request;
 use std::fs;
@@ -244,6 +244,9 @@ pub(crate) fn execute(p: &Parsed) -> Result<String, ApiError> {
                         )
                     })?;
                     let out = vcs.branch_create(&path, name)?;
+                    if out.exit_code == 0 {
+                        record_branch_aggregate(p, name, BranchState::Active)?;
+                    }
                     Ok(vcs_data(&out.stdout, &out.stderr, out.exit_code))
                 }
                 "switch" => {
@@ -255,6 +258,9 @@ pub(crate) fn execute(p: &Parsed) -> Result<String, ApiError> {
                         )
                     })?;
                     let out = vcs.branch_switch(&path, name)?;
+                    if out.exit_code == 0 {
+                        record_branch_aggregate(p, name, BranchState::Active)?;
+                    }
                     Ok(vcs_data(&out.stdout, &out.stderr, out.exit_code))
                 }
                 "archive" => {
@@ -273,6 +279,9 @@ pub(crate) fn execute(p: &Parsed) -> Result<String, ApiError> {
                             format!("branch archive {name} requires --dry-run or --confirm (non-interactive safe)")));
                     }
                     let out = vcs.branch_archive(&path, name)?;
+                    if out.exit_code == 0 {
+                        record_branch_aggregate(p, name, BranchState::Archived)?;
+                    }
                     Ok(vcs_data(&out.stdout, &out.stderr, out.exit_code))
                 }
                 "rename" => {
