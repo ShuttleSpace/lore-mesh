@@ -552,7 +552,7 @@ const TASK_CHILDREN: &[HelpNode] = &[
         group_zh: "执行",
         en: "Run a durable task job through the local host executor",
         zh: "通过本地 host executor 执行持久化任务",
-        usage: "lo task run <task-id> <echo|fail|unknown>",
+        usage: "lo task run <task-id> <echo|fail|unknown> [--background]",
         options: &[OPT_DB, OPT_REPO, OPT_OPERATION],
         children: &[],
     },

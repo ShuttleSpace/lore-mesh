@@ -335,7 +335,7 @@ export const operations: Record<OperationId, OperationSpec> = {
   "revokeIdentity": { method: "POST", path: "/v1/identities/{id}/revoke", pathParams: ["id"], queryParams: [], body: null, response: "Identity" },
   "rotateAuditKey": { method: "POST", path: "/v1/audit/rotate-key", pathParams: [], queryParams: [], body: null, response: "Record<string, unknown>" },
   "rotateOrganizationRecoveryKey": { method: "POST", path: "/v1/orgs/{org_id}/recovery/rotate", pathParams: ["org_id"], queryParams: [], body: null, response: "Record<string, unknown>" },
-  "runTask": { method: "POST", path: "/v1/tasks/{task_id}/run", pathParams: ["task_id"], queryParams: [], body: "{ \"job\"?: \"echo\" | \"fail\" | \"unknown\"; }", response: "Task" },
+  "runTask": { method: "POST", path: "/v1/tasks/{task_id}/run", pathParams: ["task_id"], queryParams: [], body: "{ \"job\"?: \"echo\" | \"fail\" | \"unknown\"; \"background\"?: boolean; }", response: "Task" },
   "startDeviceAuthorization": { method: "POST", path: "/v1/oauth/device_authorization", pathParams: [], queryParams: [], body: "{ \"client_id\"?: string; \"scope\"?: string; }", response: "Record<string, unknown>" },
   "startSyncSession": { method: "POST", path: "/v1/sync-sessions/{session_id}/start", pathParams: ["session_id"], queryParams: [], body: "SyncStartRequest", response: "SyncSession" },
   "streamEvents": { method: "GET", path: "/v1/events/stream", pathParams: [], queryParams: [{ name: "ticket", type: "string" }, { name: "since", type: "number" }], body: null, response: "string" },

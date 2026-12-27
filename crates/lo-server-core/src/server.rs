@@ -6364,6 +6364,7 @@ impl Server {
     fn run_task(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
         let body = body_json(req)?;
         let kind = body.get_str("job").unwrap_or("echo");
+        let background = body.get_bool("background").unwrap_or(false);
         if !matches!(kind, "echo" | "fail" | "unknown") {
             return Err(ApiError::new(
                 400,
@@ -6410,6 +6411,9 @@ impl Server {
                     format!("{}: {}", e.code, e.message),
                 )
             })?;
+        if background {
+            return self.task_json(id);
+        }
         let started = Instant::now();
         loop {
             let snapshot = handle.snapshot();

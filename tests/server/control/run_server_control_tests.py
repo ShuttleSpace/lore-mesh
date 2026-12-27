@@ -178,9 +178,24 @@ def main():
             assert st == 200, (st, raw)
             obj = json.loads(raw)
             assert obj['state'] == expected, (job, obj)
+        st, _, raw = http('POST', base + '/v1/tasks', token=token, body={'task_id': 'srv-task-bg'})
+        assert st in (200, 201), raw
+        st, _, raw = http('POST', base + '/v1/tasks/srv-task-bg/run', token=token, body={'job': 'echo', 'background': True})
+        assert st == 200, (st, raw)
+        bg = json.loads(raw)
+        assert bg['state'] in ('RUNNING', 'COMPLETED'), bg
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            st, _, raw = http('GET', base + '/v1/tasks/srv-task-bg', token=token)
+            assert st == 200, (st, raw)
+            bg = json.loads(raw)
+            if bg['state'] == 'COMPLETED':
+                break
+            time.sleep(0.05)
+        assert bg['state'] == 'COMPLETED', bg
         st, _, raw = http('POST', base + '/v1/tasks/srv-task-echo/run', token=token, body={'job': 'echo'})
         assert st == 409, (st, raw)
-        print('PASS server task run echo/fail/unknown and terminal rejection')
+        print('PASS server task run echo/fail/unknown, background submission, and terminal rejection')
 
         # Real API + SSE replay with Last-Event-ID
         st, _, raw = http('POST', base + '/v1/repositories', token=token, body={'name': 'p2-e2e'})

@@ -9,6 +9,7 @@ use lo_domain::{TaskId, TaskState};
 use lo_host::LocalHost;
 use lo_state_store::Store;
 use std::fs;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -170,6 +171,52 @@ pub(crate) fn task_cmd(p: &Parsed) -> Result<String, ApiError> {
                     ))
                 }
             };
+            if p.background && std::env::var_os("LO_TASK_BACKGROUND_WORKER").is_none() {
+                let handle = TaskHandle::open(id.clone(), open_shared_store(p)?)?;
+                let snapshot = handle.snapshot();
+                if !matches!(
+                    snapshot.state,
+                    TaskState::Created
+                        | TaskState::Validating
+                        | TaskState::Planned
+                        | TaskState::FailedRetryable
+                        | TaskState::Paused
+                        | TaskState::PartialSuccess
+                ) {
+                    return Err(ApiError::new(
+                        "TASK_NOT_RUNNABLE",
+                        ErrorCategory::Conflict,
+                        format!("cannot run task from {}", snapshot.state.as_str()),
+                    ));
+                }
+                let mut command = Command::new(std::env::current_exe().map_err(|e| {
+                    ApiError::new(
+                        "TASK_SPAWN_FAILED",
+                        ErrorCategory::Unavailable,
+                        e.to_string(),
+                    )
+                })?);
+                command
+                    .args(std::env::args().skip(1).filter(|arg| arg != "--background"))
+                    .env("LO_TASK_BACKGROUND_WORKER", "1")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    command.creation_flags(0x0000_0008 | 0x0000_0200);
+                }
+                // shortcut: detached worker is not a service supervisor; add setsid/service handling if daemonization is required.
+                command.spawn().map_err(|e| {
+                    ApiError::new(
+                        "TASK_SPAWN_FAILED",
+                        ErrorCategory::Unavailable,
+                        e.to_string(),
+                    )
+                })?;
+                return Ok(task_json(&snapshot));
+            }
             let handle = TaskHandle::open(id, open_shared_store(p)?)?;
             let executor = HostTaskExecutor::new(Arc::new(LocalHost::new()));
             handle.run_in_background(&executor, move || match job_kind {

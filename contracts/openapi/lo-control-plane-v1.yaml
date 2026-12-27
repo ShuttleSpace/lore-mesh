@@ -1024,9 +1024,12 @@ paths:
                 job:
                   type: string
                   enum: [echo, fail, unknown]
+                background:
+                  type: boolean
+                  description: Return after server-side submission and continue the task in a worker.
       responses:
         "200":
-          description: Task state after execution
+          description: Task state after execution or background submission
           content:
             application/json:
               schema:

@@ -192,6 +192,21 @@ def main():
         check(obj["data"]["state"] == expected, f"durable task run {job} reaches {expected} through host executor")
         record(f"task run {job}", obj, "task_record", p)
 
+    p = run(["--json", "--repo", str(ws), "task", "create", "task-run-background"], 0, env=env)
+    check(parse_envelope(p)["data"]["state"] == "CREATED", "background task created")
+    p = run(["--json", "--repo", str(ws), "task", "run", "task-run-background", "echo", "--background"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["task_id"] == "task-run-background", "background task submission returns immediately")
+    record("task run background", obj, "task_record", p)
+    deadline = time.time() + 5
+    state = None
+    while time.time() < deadline:
+        p = run(["--json", "--repo", str(ws), "task", "show", "task-run-background"], 0, env=env)
+        state = parse_envelope(p)["data"]["state"]
+        if state == "COMPLETED":
+            break
+        time.sleep(0.05)
+    check(state == "COMPLETED", "background task completes through detached host worker")
+
     p = run(["--json", "--repo", str(ws), "task", "run", "task-run-echo", "echo"], 5, env=env)
     check(parse_envelope(p, "stderr")["error"]["code"] == "TASK_NOT_RUNNABLE", "durable task run rejects already-terminal task")
 
