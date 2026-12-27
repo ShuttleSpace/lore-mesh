@@ -714,6 +714,7 @@ const BUNDLE_CHILDREN: &[HelpNode] = &[
     HelpNode { name: "inspect", group_en: "inspect and import", group_zh: "检查与导入", en: "Inspect Bundle metadata", zh: "查看 Bundle 元数据", usage: "lo bundle inspect --input <file>", options: &[OPT_INPUT], children: &[] },
     HelpNode { name: "verify", group_en: "inspect and import", group_zh: "检查与导入", en: "Verify Bundle integrity", zh: "校验 Bundle 完整性", usage: "lo bundle verify --input <file>", options: &[OPT_INPUT], children: &[] },
     HelpNode { name: "import", group_en: "inspect and import", group_zh: "检查与导入", en: "Import a Bundle into the local repository", zh: "将 Bundle 导入本地仓库", usage: "lo bundle import --input <file> --new-head <revision> [--branch <ref>] [--expected-head <rev>]", options: &[OPT_INPUT, OPT_NEW_HEAD, OPT_BRANCH, OPT_EXPECTED_HEAD, OPT_REPO], children: &[] },
+    HelpNode { name: "job", group_en: "inspect and import", group_zh: "检查与导入", en: "Show a durable Bundle job by bundle ID", zh: "按 Bundle ID 查看持久化 Bundle 任务", usage: "lo bundle job --bundle-id <id>", options: &[OPT_BUNDLE_ID], children: &[] },
     HelpNode { name: "clone", group_en: "inspect and import", group_zh: "检查与导入", en: "Clone from a Bundle (deferred)", zh: "从 Bundle 克隆（暂缓）", usage: "lo bundle clone", options: &[], children: &[] },
 ];
 

@@ -22,7 +22,9 @@ def main():
         f1 = tmp/'hello.bin'; f1.write_bytes(b'hello bundle v1')
         b1 = tmp/'one.lob'
         r = json.loads(run([str(LO), '--json', 'bundle', 'export', '--output', str(b1), '--bundle-id', 'bundle-one', '--object', f'obj/a={f1}', '--new-head', 'rev-1']).stdout)['data']
-        assert r['exported'] and r['objects'] == 1 and b1.exists()
+        assert r['exported'] and r['objects'] == 1 and r['job_state'] == 'COMPLETED' and b1.exists()
+        job = json.loads(run([str(LO), '--json', 'bundle', 'job', '--bundle-id', 'bundle-one']).stdout)['data']
+        assert job['direction'] == 'EXPORT' and job['state'] == 'COMPLETED' and job['version'] >= 3
         ins = json.loads(run([str(LO), '--json', 'bundle', 'inspect', '--input', str(b1)]).stdout)['data']
         assert ins['bundle_id'] == 'bundle-one' and ins['objects'][0]['object_id'] == 'obj/a' and ins['index_entries'] == 1
         ver = json.loads(run([str(LO), '--json', 'bundle', 'verify', '--input', str(b1)]).stdout)['data']
@@ -31,7 +33,9 @@ def main():
 
         replica = tmp/'replica'; replica.mkdir()
         imp = json.loads(run([str(LO), '--json', 'bundle', 'import', '--input', str(b1), '--repo', str(replica), '--branch', 'refs/heads/main', '--new-head', 'rev-1']).stdout)['data']
-        assert imp['imported'] and imp['refs_updated'] == ['refs/heads/main'] and imp['imported_objects'] == 1
+        assert imp['imported'] and imp['refs_updated'] == ['refs/heads/main'] and imp['imported_objects'] == 1 and imp['job_state'] == 'COMPLETED'
+        job = json.loads(run([str(LO), '--json', 'bundle', 'job', '--bundle-id', 'bundle-one', '--repo', str(replica)]).stdout)['data']
+        assert job['direction'] == 'IMPORT' and job['state'] == 'COMPLETED' and job['version'] >= 6
         refs = (replica/'refs.toml').read_text()
         assert 'refs/heads/main\trev-1' in refs
         objs = list((replica/'objects').iterdir())
@@ -41,6 +45,12 @@ def main():
         imp2 = json.loads(run([str(LO), '--json', 'bundle', 'import', '--input', str(b1), '--repo', str(replica), '--branch', 'refs/heads/main', '--new-head', 'rev-1']).stdout)['data']
         assert imp2['imported_objects'] == 1 and (replica/'refs.toml').read_text() == refs
         print('PASS CLI bundle import is idempotent')
+        # terminal import job resets for a new export with the same bundle id
+        b1b = tmp/'one-again.lob'
+        reexp = json.loads(run([str(LO), '--json', 'bundle', 'export', '--output', str(b1b), '--bundle-id', 'bundle-one', '--object', f'obj/a={f1}', '--new-head', 'rev-1']).stdout)['data']
+        assert reexp['exported'] and reexp['job_state'] == 'COMPLETED' and b1b.exists()
+        job = json.loads(run([str(LO), '--json', 'bundle', 'job', '--bundle-id', 'bundle-one']).stdout)['data']
+        assert job['direction'] == 'EXPORT' and job['state'] == 'COMPLETED'
 
         # Stale expected head rejected and existing ref/object not overwritten
         f2 = tmp/'other.bin'; f2.write_bytes(b'different content')
@@ -48,6 +58,8 @@ def main():
         run([str(LO), '--json', 'bundle', 'export', '--output', str(b2), '--bundle-id', 'bundle-two', '--object', f'obj/b={f2}', '--new-head', 'rev-2'])
         p = run([str(LO), '--json', 'bundle', 'import', '--input', str(b2), '--repo', str(replica), '--branch', 'refs/heads/main', '--expected-head', 'rev-0', '--new-head', 'rev-2'], check=False)
         assert p.returncode != 0 and 'BUNDLE_ERROR' in p.stderr
+        failed = json.loads(run([str(LO), '--json', 'bundle', 'job', '--bundle-id', 'bundle-two', '--repo', str(replica)]).stdout)['data']
+        assert failed['direction'] == 'IMPORT' and failed['state'] == 'FAILED'
         assert (replica/'refs.toml').read_text() == refs
         assert len(list((replica/'objects').iterdir())) == 1
         print('PASS stale/conflicting import preserves existing refs and objects')
