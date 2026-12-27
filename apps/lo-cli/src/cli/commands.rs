@@ -386,6 +386,7 @@ pub(crate) fn execute(p: &Parsed) -> Result<String, ApiError> {
         "operation" => crate::cli::operation_commands::operation_cmd(p),
         "server" => crate::cli::server_commands::server_cmd(p),
         "bundle" => crate::cli::bundle_commands::bundle_cmd(p),
+        "workflow" => crate::cli::workflow_commands::workflow_cmd(p),
         other => Err(ApiError::new(
             "UNKNOWN_COMMAND",
             ErrorCategory::Validation,

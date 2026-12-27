@@ -239,6 +239,13 @@ const HELP_COMMANDS: &[HelpCommand] = &[
         zh: "导出、检查、校验、导入或克隆 Lo Bundle",
         usage: "lo bundle <command> [args...]",
     },
+    HelpCommand {
+        name: "workflow",
+        group: HelpGroup::Inspect,
+        en: "Run an ordered JSON workflow of CLI commands",
+        zh: "按顺序执行 JSON 工作流中的 CLI 命令",
+        usage: "lo workflow <file>",
+    },
 ];
 
 fn group_title(group: HelpGroup, lang: Lang) -> &'static str {
@@ -749,6 +756,7 @@ fn top_option_sets(name: &str) -> &'static [&'static [HelpOpt]] {
         "recovery" => &[OPT_DB, OPT_REPO],
         "server" => &[OPT_DATA_DIR, OPT_CONFIG_PATH, OPT_LISTEN],
         "bundle" => &[OPT_REPO],
+        "workflow" => &[OPT_DB, OPT_REPO],
         _ => &[],
     }
 }

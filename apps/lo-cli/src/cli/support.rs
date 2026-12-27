@@ -120,6 +120,13 @@ pub(crate) struct Parsed {
 }
 
 pub(crate) fn parse_args() -> Result<Parsed, String> {
+    parse_tokens(env::args().skip(1))
+}
+
+pub(crate) fn parse_tokens<I>(iter: I) -> Result<Parsed, String>
+where
+    I: IntoIterator<Item = String>,
+{
     let mut p = Parsed {
         json: false,
         jsonl: false,
@@ -155,7 +162,7 @@ pub(crate) fn parse_args() -> Result<Parsed, String> {
         args: Vec::new(),
     };
     let mut positional = Vec::new();
-    let mut iter = env::args().skip(1);
+    let mut iter = iter.into_iter();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--json" => p.json = true,

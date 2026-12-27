@@ -486,6 +486,33 @@
           }
         }
       }
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "steps"
+      ],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "index",
+              "result"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "result": {}
+            }
+          }
+        }
+      }
     }
   },
   "oneOf": [
@@ -533,6 +560,9 @@
     },
     {
       "$ref": "#/definitions/batch_result"
+    },
+    {
+      "$ref": "#/definitions/workflow"
     }
   ]
 }

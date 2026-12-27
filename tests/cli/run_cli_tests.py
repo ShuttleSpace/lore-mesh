@@ -210,6 +210,20 @@ def main():
     p = run(["--json", "--repo", str(ws), "task", "run", "task-run-echo", "echo"], 5, env=env)
     check(parse_envelope(p, "stderr")["error"]["code"] == "TASK_NOT_RUNNABLE", "durable task run rejects already-terminal task")
 
+    workflow_file = tmp / "workflow.json"
+    workflow_file.write_text(json.dumps({"steps": [
+        {"argv": ["task", "create", "workflow-task"]},
+        {"argv": ["task", "transition", "workflow-task", "VALIDATING"]},
+        {"argv": ["task", "show", "workflow-task"]},
+    ]}))
+    p = run(["--json", "--repo", str(ws), "workflow", str(workflow_file)], 0, env=env); obj = parse_envelope(p)
+    check(len(obj["data"]["steps"]) == 3 and obj["data"]["steps"][2]["result"]["state"] == "VALIDATING", "JSON workflow runs ordered CLI commands")
+    record("workflow", obj, "workflow", p)
+    bad_workflow = tmp / "workflow-bad.json"
+    bad_workflow.write_text(json.dumps({"steps": [{"argv": ["task", "transition", "workflow-task", "BOGUS"]}]}))
+    p = run(["--json", "--repo", str(ws), "workflow", str(bad_workflow)], 3, env=env)
+    check(parse_envelope(p, "stderr")["error"]["code"] == "WORKFLOW_STEP_FAILED", "workflow stops at first failing step")
+
     batch_file = tmp / "batch.json"
     batch_file.write_text(json.dumps({
         "operation_id": "batch-cli",

@@ -640,6 +640,31 @@ pub fn batch_result_json(result: &BatchResult) -> String {
 }
 
 /// Parse the CLI/batch JSON request document into a BatchRequest.
+pub fn parse_workflow_steps(input: &str) -> Result<Vec<Vec<String>>, String> {
+    let root = parse_json(input)?;
+    let Some(JsonValue::Arr(steps)) = root.get("steps") else {
+        return Err("workflow requires a steps array".into());
+    };
+    let mut result = Vec::with_capacity(steps.len());
+    for (index, step) in steps.iter().enumerate() {
+        let Some(JsonValue::Arr(argv)) = step.get("argv") else {
+            return Err(format!("step {index} requires argv array"));
+        };
+        let mut args = Vec::with_capacity(argv.len());
+        for value in argv {
+            let JsonValue::Str(arg) = value else {
+                return Err(format!("step {index} argv entries must be strings"));
+            };
+            args.push(arg.clone());
+        }
+        if args.is_empty() {
+            return Err(format!("step {index} argv must not be empty"));
+        }
+        result.push(args);
+    }
+    Ok(result)
+}
+
 pub fn parse_batch_request(
     input: &str,
     default_operation_id: &str,
