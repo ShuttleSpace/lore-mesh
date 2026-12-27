@@ -1,3 +1,4 @@
+PASS client method parity for all 56 operations
 PASS health via generated operation table and auth injection
 PASS version lo-server 0.1.0
 PASS token provider injected on each request (3 calls), subject=admin
