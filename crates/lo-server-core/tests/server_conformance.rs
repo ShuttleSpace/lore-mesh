@@ -3169,3 +3169,220 @@ fn load_many_concurrent_clients_remain_bounded_and_consistent() {
     assert_eq!(verify.get_bool("valid"), Some(true));
     let _ = std::fs::remove_dir_all(&t.dir);
 }
+
+#[test]
+fn conflict_and_sync_session_endpoints_use_domain_aggregates() {
+    let t = start("conflict-sync-sessions");
+    let admin = t.admin.clone();
+    let repo = create_repo(&t, &admin, "sessions-repo");
+
+    let (st, openapi) = call(t.addr, "GET", "/openapi.json", None, &Json::Null);
+    assert_eq!(st, 200);
+    assert!(openapi
+        .get_obj("paths")
+        .unwrap()
+        .get_obj("/v1/conflict-sessions")
+        .is_some());
+    assert!(openapi
+        .get_obj("paths")
+        .unwrap()
+        .get_obj("/v1/sync-sessions")
+        .is_some());
+
+    // Conflict session lifecycle.
+    let (st, created) = call(
+        t.addr,
+        "POST",
+        "/v1/conflict-sessions",
+        Some(&admin),
+        &Json::obj(vec![
+            ("repository_id", Json::s(&repo)),
+            ("branch_id", Json::s("main")),
+            ("base", Json::s("rev-base")),
+            ("local", Json::s("rev-local")),
+            ("remote", Json::s("rev-remote")),
+        ]),
+    );
+    assert_eq!(st, 201, "{}", created.dump());
+    let cid = created.get_str("session_id").unwrap().to_string();
+    assert_eq!(created.get_str("state"), Some("OPEN"));
+    assert_eq!(created.get_i64("version"), Some(1));
+
+    let (st, got) = call(
+        t.addr,
+        "GET",
+        &format!("/v1/conflict-sessions/{cid}"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", got.dump());
+    assert_eq!(got.get_str("local"), Some("rev-local"));
+    assert_eq!(got.get_str("remote"), Some("rev-remote"));
+
+    let (st, resolved) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/conflict-sessions/{cid}/resolve"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("expected_version", Json::Num(1)),
+            (
+                "decision",
+                Json::obj(vec![
+                    ("kind", Json::s("KEEP_LOCAL")),
+                    ("revision", Json::s("rev-local")),
+                ]),
+            ),
+            ("rule_hash", Json::s("rule-1")),
+            (
+                "validator",
+                Json::obj(vec![
+                    ("name", Json::s("text-merge")),
+                    ("version", Json::s("1")),
+                    ("config_hash", Json::s("cfg-1")),
+                ]),
+            ),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", resolved.dump());
+    assert_eq!(resolved.get_str("state"), Some("RESOLVED"));
+    assert_eq!(resolved.get_i64("version"), Some(2));
+
+    let (st, approved) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/conflict-sessions/{cid}/approve"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("expected_version", Json::Num(2)),
+            ("approval", Json::s("apr-test")),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", approved.dump());
+    assert_eq!(approved.get_str("state"), Some("RESOLVED"));
+    assert_eq!(approved.get_i64("version"), Some(3));
+    assert_eq!(approved.get_str("approval"), Some("apr-test"));
+
+    let (st, published) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/conflict-sessions/{cid}/publish"),
+        Some(&admin),
+        &Json::obj(vec![("expected_version", Json::Num(3))]),
+    );
+    assert_eq!(st, 200, "{}", published.dump());
+    assert_eq!(published.get_str("state"), Some("PUBLISHED"));
+    assert_eq!(published.get_str("published_revision"), Some("rev-local"));
+    assert_eq!(published.get_i64("version"), Some(4));
+
+    let (st, stale) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/conflict-sessions/{cid}/cancel"),
+        Some(&admin),
+        &Json::obj(vec![("expected_version", Json::Num(1))]),
+    );
+    assert_eq!(st, 409, "{}", stale.dump());
+
+    let (st, created2) = call(
+        t.addr,
+        "POST",
+        "/v1/conflict-sessions",
+        Some(&admin),
+        &Json::obj(vec![
+            ("repository_id", Json::s(&repo)),
+            ("branch_id", Json::s("main")),
+            ("local", Json::s("rev-local-2")),
+            ("remote", Json::s("rev-remote-2")),
+        ]),
+    );
+    assert_eq!(st, 201, "{}", created2.dump());
+    let cid2 = created2.get_str("session_id").unwrap().to_string();
+    let (st, cancelled) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/conflict-sessions/{cid2}/cancel"),
+        Some(&admin),
+        &Json::obj(vec![("expected_version", Json::Num(1))]),
+    );
+    assert_eq!(st, 200, "{}", cancelled.dump());
+    assert_eq!(cancelled.get_str("state"), Some("CANCELLED"));
+
+    // Sync session lifecycle.
+    let (st, sync) = call(
+        t.addr,
+        "POST",
+        "/v1/sync-sessions",
+        Some(&admin),
+        &Json::obj(vec![
+            ("repository_id", Json::s(&repo)),
+            ("branch_id", Json::s("main")),
+            ("remote_id", Json::s("remote-1")),
+            ("replica_id", Json::s("replica-1")),
+            ("local_head", Json::s("rev-local")),
+            ("remote_head", Json::s("rev-remote")),
+            ("capabilities_hash", Json::s("caps-1")),
+            ("policy_hash", Json::s("policy-1")),
+            ("dependency_snapshot", Json::s("deps-1")),
+        ]),
+    );
+    assert_eq!(st, 201, "{}", sync.dump());
+    let sid = sync.get_str("session_id").unwrap().to_string();
+    assert_eq!(sync.get_str("state"), Some("PLANNED"));
+    assert_eq!(sync.get_i64("version"), Some(1));
+
+    let (st, got) = call(
+        t.addr,
+        "GET",
+        &format!("/v1/sync-sessions/{sid}"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", got.dump());
+    assert_eq!(got.get_str("local_head"), Some("rev-local"));
+    assert_eq!(got.get_str("remote_head"), Some("rev-remote"));
+
+    let (st, started) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/sync-sessions/{sid}/start"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("expected_version", Json::Num(1)),
+            ("local_head", Json::s("rev-local")),
+            ("remote_head", Json::s("rev-remote")),
+            ("capabilities_hash", Json::s("caps-1")),
+            ("policy_hash", Json::s("policy-1")),
+            ("dependency_snapshot", Json::s("deps-1")),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", started.dump());
+    assert_eq!(started.get_str("state"), Some("TRANSFERRING"));
+    assert_eq!(started.get_i64("version"), Some(2));
+
+    let (st, moved) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/sync-sessions/{sid}/transition"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("expected_version", Json::Num(2)),
+            ("state", Json::s("VERIFYING")),
+        ]),
+    );
+    assert_eq!(st, 200, "{}", moved.dump());
+    assert_eq!(moved.get_str("state"), Some("VERIFYING"));
+    assert_eq!(moved.get_i64("version"), Some(3));
+
+    let (st, stale) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/sync-sessions/{sid}/transition"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("expected_version", Json::Num(1)),
+            ("state", Json::s("APPLYING")),
+        ]),
+    );
+    assert_eq!(st, 409, "{}", stale.dump());
+}

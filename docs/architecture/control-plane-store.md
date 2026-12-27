@@ -29,3 +29,5 @@ Contract generation now emits deterministic Rust/prost data-plane message types 
 ## Sync / transfer aggregates
 
 `lo-sync-engine` persists `SyncOperation` snapshots as `domain_aggregates` kind `sync_operation` and `TransferSession` snapshots (including received chunks and cursors) as kind `transfer_session`. Saves use the existing optimistic version CAS, so a resumed engine detects stale local state before overwriting it.
+
+The server exposes `/v1/conflict-sessions` and `/v1/sync-sessions` (create/get and lifecycle actions) in the control-plane OpenAPI contract; each mutation persists kind `conflict_session` or `sync_session` with optimistic version CAS and a domain-version precondition.

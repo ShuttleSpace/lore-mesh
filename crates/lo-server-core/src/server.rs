@@ -3,7 +3,9 @@ use crate::model::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use lo_api::{HostTaskExecutor, TaskHandle, Value};
 use lo_domain::{
-    Branch, BranchId, BranchState, OperationId, RepoId, Repository, RevisionId, TaskId, TaskState,
+    ApprovalId, Branch, BranchId, BranchState, ConflictDecision, ConflictResolutionSession,
+    ConflictSessionState, OperationId, RemoteId, ReplicaId, RepoId, Repository, RevisionId,
+    SessionId, SyncPlan, SyncSession, SyncState, TaskId, TaskState, ValidatorStamp,
 };
 use lo_host::LocalHost;
 use rustls::{ServerConfig as TlsServerConfig, ServerConnection, StreamOwned};
@@ -2574,6 +2576,320 @@ fn apply_batch_item(store: &mut lo_state_store::Store, item: &Json) -> Json {
     ])
 }
 
+fn domain_api_error(e: lo_domain::DomainError) -> ApiError {
+    use lo_domain::DomainError as D;
+    let msg = e.to_string();
+    match e {
+        D::StaleVersion { .. } => ApiError::new(409, "STALE_VERSION", msg),
+        D::StaleSyncPlan => ApiError::new(409, "STALE_SYNC_PLAN", msg),
+        D::ApprovalRequired => ApiError::new(409, "APPROVAL_REQUIRED", msg),
+        D::InvalidConflictState { .. }
+        | D::InvalidConflictTransition { .. }
+        | D::InvalidSyncTransition { .. } => ApiError::new(409, "INVALID_STATE", msg),
+        _ => ApiError::new(400, "VALIDATION", msg),
+    }
+}
+
+fn store_api_error(e: lo_state_store::StoreError) -> ApiError {
+    let msg = e.to_string();
+    match e {
+        lo_state_store::StoreError::RevisionConflict { .. } => {
+            ApiError::new(409, "STALE_VERSION", msg)
+        }
+        _ => ApiError::new(500, "PERSIST_FAILED", msg),
+    }
+}
+
+fn repo_access(st: &WebState, who: &Identity, repo_id: &str, write: bool) -> ApiResult<()> {
+    let repo = st
+        .repos
+        .get(repo_id)
+        .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "repository not found"))?;
+    let allowed = is_admin(who)
+        || repo.owner_subject == who.subject
+        || if write {
+            can_write_repo(who, repo_id)
+        } else {
+            can_read_repo(who, repo_id)
+        };
+    if !allowed {
+        return Err(ApiError::new(403, "FORBIDDEN", "repository access denied"));
+    }
+    Ok(())
+}
+
+fn need_version(body: &Json) -> ApiResult<u64> {
+    match body.get_i64("expected_version") {
+        Some(v) if v >= 0 => Ok(v as u64),
+        _ => Err(ApiError::new(
+            400,
+            "VALIDATION",
+            "field 'expected_version' is required",
+        )),
+    }
+}
+
+fn optional_revision(body: &Json, key: &str) -> ApiResult<Option<RevisionId>> {
+    match body.get(key) {
+        None | Some(Json::Null) => Ok(None),
+        Some(Json::Str(v)) if v.is_empty() => Ok(None),
+        Some(Json::Str(v)) => RevisionId::parse(v.clone())
+            .map(Some)
+            .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string())),
+        Some(_) => Err(ApiError::new(
+            400,
+            "VALIDATION",
+            format!("field '{key}' must be a string or null"),
+        )),
+    }
+}
+
+fn parse_conflict_decision(v: &Json) -> Result<ConflictDecision, String> {
+    let kind = v
+        .get_str("kind")
+        .ok_or_else(|| "decision.kind is required".to_string())?;
+    let revision = RevisionId::parse(
+        v.get_str("revision")
+            .ok_or_else(|| "decision.revision is required".to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    match kind.to_ascii_uppercase().as_str() {
+        "KEEP_LOCAL" => Ok(ConflictDecision::KeepLocal { revision }),
+        "KEEP_REMOTE" => Ok(ConflictDecision::KeepRemote { revision }),
+        "MERGED" => Ok(ConflictDecision::Merged { revision }),
+        _ => Err(format!("unknown conflict decision kind: {kind}")),
+    }
+}
+
+fn parse_validator(v: &Json) -> Result<ValidatorStamp, String> {
+    let name = v
+        .get_str("name")
+        .ok_or_else(|| "validator.name is required".to_string())?;
+    let version = v
+        .get_str("version")
+        .ok_or_else(|| "validator.version is required".to_string())?;
+    let config_hash = v
+        .get_str("config_hash")
+        .ok_or_else(|| "validator.config_hash is required".to_string())?;
+    ValidatorStamp::new(name, version, config_hash).map_err(|e| e.to_string())
+}
+
+fn parse_conflict_state(s: &str) -> Result<ConflictSessionState, String> {
+    match s {
+        "OPEN" => Ok(ConflictSessionState::Open),
+        "RESOLVED" => Ok(ConflictSessionState::Resolved),
+        "PUBLISHED" => Ok(ConflictSessionState::Published),
+        "CANCELLED" => Ok(ConflictSessionState::Cancelled),
+        _ => Err(format!("unknown conflict session state: {s}")),
+    }
+}
+
+fn parse_sync_state(s: &str) -> Result<SyncState, String> {
+    match s.to_ascii_uppercase().as_str() {
+        "PLANNED" => Ok(SyncState::Planned),
+        "TRANSFERRING" => Ok(SyncState::Transferring),
+        "VERIFYING" => Ok(SyncState::Verifying),
+        "APPLYING" => Ok(SyncState::Applying),
+        "COMPLETED" => Ok(SyncState::Completed),
+        "PARTIAL_SUCCESS" => Ok(SyncState::PartialSuccess),
+        "FAILED" => Ok(SyncState::Failed),
+        "CANCELLED" => Ok(SyncState::Cancelled),
+        "OUTCOME_UNKNOWN" => Ok(SyncState::OutcomeUnknown),
+        _ => Err(format!("unknown sync session state: {s}")),
+    }
+}
+
+fn conflict_decision_json(d: &ConflictDecision) -> Json {
+    let (kind, revision) = match d {
+        ConflictDecision::KeepLocal { revision } => ("KEEP_LOCAL", revision),
+        ConflictDecision::KeepRemote { revision } => ("KEEP_REMOTE", revision),
+        ConflictDecision::Merged { revision } => ("MERGED", revision),
+    };
+    Json::obj(vec![("kind", s(kind)), ("revision", s(revision.as_str()))])
+}
+
+fn conflict_session_json(x: &ConflictResolutionSession) -> Json {
+    Json::obj(vec![
+        ("session_id", s(x.id.as_str())),
+        ("repository_id", s(x.repository_id.as_str())),
+        ("branch_id", s(x.branch_id.as_str())),
+        (
+            "base",
+            x.base.as_ref().map(|v| s(v.as_str())).unwrap_or(Json::Null),
+        ),
+        ("local", s(x.local.as_str())),
+        ("remote", s(x.remote.as_str())),
+        ("version", Json::Num(x.version as i64)),
+        ("state", s(x.state.as_str())),
+        (
+            "decision",
+            x.decision
+                .as_ref()
+                .map(conflict_decision_json)
+                .unwrap_or(Json::Null),
+        ),
+        (
+            "rule_hash",
+            x.rule_hash
+                .as_ref()
+                .map(|v| s(v.as_str()))
+                .unwrap_or(Json::Null),
+        ),
+        (
+            "validator",
+            x.validator
+                .as_ref()
+                .map(|v| {
+                    Json::obj(vec![
+                        ("name", s(v.name.as_str())),
+                        ("version", s(v.version.as_str())),
+                        ("config_hash", s(v.config_hash.as_str())),
+                    ])
+                })
+                .unwrap_or(Json::Null),
+        ),
+        (
+            "approval",
+            x.approval
+                .as_ref()
+                .map(|v| s(v.as_str()))
+                .unwrap_or(Json::Null),
+        ),
+        (
+            "published_revision",
+            x.published_revision
+                .as_ref()
+                .map(|v| s(v.as_str()))
+                .unwrap_or(Json::Null),
+        ),
+    ])
+}
+
+fn conflict_session_from_json(v: &Json) -> Result<ConflictResolutionSession, String> {
+    let req = |k: &str| {
+        v.get_str(k)
+            .ok_or_else(|| format!("conflict session missing {k}"))
+    };
+    let revision = |k: &str| -> Result<RevisionId, String> {
+        RevisionId::parse(req(k)?).map_err(|e| e.to_string())
+    };
+    let base = match v.get("base") {
+        Some(Json::Str(x)) if !x.is_empty() => {
+            Some(RevisionId::parse(x.clone()).map_err(|e| e.to_string())?)
+        }
+        _ => None,
+    };
+    let decision = match v.get("decision") {
+        Some(Json::Null) | None => None,
+        Some(d) => Some(parse_conflict_decision(d)?),
+    };
+    let validator = match v.get("validator") {
+        Some(Json::Null) | None => None,
+        Some(x) => Some(parse_validator(x)?),
+    };
+    let approval = match v.get("approval") {
+        Some(Json::Str(x)) if !x.is_empty() => {
+            Some(ApprovalId::parse(x.clone()).map_err(|e| e.to_string())?)
+        }
+        _ => None,
+    };
+    let published_revision = match v.get("published_revision") {
+        Some(Json::Str(x)) if !x.is_empty() => {
+            Some(RevisionId::parse(x.clone()).map_err(|e| e.to_string())?)
+        }
+        _ => None,
+    };
+    Ok(ConflictResolutionSession {
+        id: SessionId::parse(req("session_id")?).map_err(|e| e.to_string())?,
+        repository_id: RepoId::parse(req("repository_id")?).map_err(|e| e.to_string())?,
+        branch_id: BranchId::parse(req("branch_id")?).map_err(|e| e.to_string())?,
+        base,
+        local: revision("local")?,
+        remote: revision("remote")?,
+        version: v
+            .get_i64("version")
+            .filter(|n| *n >= 0)
+            .ok_or_else(|| "conflict session missing version".to_string())? as u64,
+        state: parse_conflict_state(req("state")?)?,
+        decision,
+        rule_hash: v.get_str("rule_hash").map(str::to_string),
+        validator,
+        approval,
+        published_revision,
+    })
+}
+
+fn sync_session_json(x: &SyncSession) -> Json {
+    Json::obj(vec![
+        ("session_id", s(x.plan.id.as_str())),
+        ("repository_id", s(x.plan.repository_id.as_str())),
+        ("branch_id", s(x.plan.branch_id.as_str())),
+        ("remote_id", s(x.plan.remote_id.as_str())),
+        ("replica_id", s(x.plan.replica_id.as_str())),
+        (
+            "local_head",
+            x.plan
+                .local_head
+                .as_ref()
+                .map(|v| s(v.as_str()))
+                .unwrap_or(Json::Null),
+        ),
+        (
+            "remote_head",
+            x.plan
+                .remote_head
+                .as_ref()
+                .map(|v| s(v.as_str()))
+                .unwrap_or(Json::Null),
+        ),
+        ("capabilities_hash", s(x.plan.capabilities_hash.as_str())),
+        ("policy_hash", s(x.plan.policy_hash.as_str())),
+        (
+            "dependency_snapshot",
+            s(x.plan.dependency_snapshot.as_str()),
+        ),
+        ("state", s(x.state.as_str())),
+        ("version", Json::Num(x.version as i64)),
+    ])
+}
+
+fn sync_session_from_json(v: &Json) -> Result<SyncSession, String> {
+    let req = |k: &str| {
+        v.get_str(k)
+            .ok_or_else(|| format!("sync session missing {k}"))
+    };
+    let opt_rev = |k: &str| -> Result<Option<RevisionId>, String> {
+        match v.get(k) {
+            Some(Json::Str(x)) if !x.is_empty() => Ok(Some(
+                RevisionId::parse(x.clone()).map_err(|e| e.to_string())?,
+            )),
+            _ => Ok(None),
+        }
+    };
+    let version = v
+        .get_i64("version")
+        .filter(|n| *n >= 0)
+        .ok_or_else(|| "sync session missing version".to_string())? as u64;
+    let plan = SyncPlan::new(
+        SessionId::parse(req("session_id")?).map_err(|e| e.to_string())?,
+        RepoId::parse(req("repository_id")?).map_err(|e| e.to_string())?,
+        BranchId::parse(req("branch_id")?).map_err(|e| e.to_string())?,
+        RemoteId::parse(req("remote_id")?).map_err(|e| e.to_string())?,
+        ReplicaId::parse(req("replica_id")?).map_err(|e| e.to_string())?,
+        opt_rev("local_head")?,
+        opt_rev("remote_head")?,
+        req("capabilities_hash")?,
+        req("policy_hash")?,
+        req("dependency_snapshot")?,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(SyncSession {
+        plan,
+        state: parse_sync_state(req("state")?)?,
+        version,
+    })
+}
+
 fn body_json(req: &HttpRequest) -> ApiResult<Json> {
     if req.body.is_empty() {
         return Ok(Json::Obj(vec![]));
@@ -2720,6 +3036,16 @@ impl Server {
                                 ("/v1/approvals/{id}/revoke", op(&["post"])),
                                 ("/v1/repositories/{repo_id}/publish", op(&["post"])),
                                 ("/v1/repositories/{repo_id}/capabilities", op(&["post"])),
+                                ("/v1/conflict-sessions", op(&["post"])),
+                                ("/v1/conflict-sessions/{session_id}", op(&["get"])),
+                                ("/v1/conflict-sessions/{session_id}/resolve", op(&["post"])),
+                                ("/v1/conflict-sessions/{session_id}/approve", op(&["post"])),
+                                ("/v1/conflict-sessions/{session_id}/publish", op(&["post"])),
+                                ("/v1/conflict-sessions/{session_id}/cancel", op(&["post"])),
+                                ("/v1/sync-sessions", op(&["post"])),
+                                ("/v1/sync-sessions/{session_id}", op(&["get"])),
+                                ("/v1/sync-sessions/{session_id}/start", op(&["post"])),
+                                ("/v1/sync-sessions/{session_id}/transition", op(&["post"])),
                                 ("/v1/transfer/sessions", op(&["post"])),
                                 ("/v1/transfer/sessions/{id}", op(&["get"])),
                                 ("/v1/transfer/sessions/{id}/frames", op(&["post"])),
@@ -2831,6 +3157,32 @@ impl Server {
             }
             ("POST", ["v1", "repositories", id, "capabilities"]) if segs.len() == 4 => {
                 self.create_capability(req, id)
+            }
+            ("POST", ["v1", "conflict-sessions"]) => self.create_conflict_session(req),
+            ("GET", ["v1", "conflict-sessions", id]) if segs.len() == 3 => {
+                self.get_conflict_session(req, id)
+            }
+            ("POST", ["v1", "conflict-sessions", id, "resolve"]) if segs.len() == 4 => {
+                self.resolve_conflict_session(req, id)
+            }
+            ("POST", ["v1", "conflict-sessions", id, "approve"]) if segs.len() == 4 => {
+                self.approve_conflict_session(req, id)
+            }
+            ("POST", ["v1", "conflict-sessions", id, "publish"]) if segs.len() == 4 => {
+                self.publish_conflict_session(req, id)
+            }
+            ("POST", ["v1", "conflict-sessions", id, "cancel"]) if segs.len() == 4 => {
+                self.cancel_conflict_session(req, id)
+            }
+            ("POST", ["v1", "sync-sessions"]) => self.create_sync_session(req),
+            ("GET", ["v1", "sync-sessions", id]) if segs.len() == 3 => {
+                self.get_sync_session(req, id)
+            }
+            ("POST", ["v1", "sync-sessions", id, "start"]) if segs.len() == 4 => {
+                self.start_sync_session(req, id)
+            }
+            ("POST", ["v1", "sync-sessions", id, "transition"]) if segs.len() == 4 => {
+                self.transition_sync_session(req, id)
             }
             ("POST", ["v1", "transfer", "sessions"]) => self.create_transfer_session(req),
             ("GET", ["v1", "transfer", "sessions", id]) if segs.len() == 4 => {
@@ -3269,16 +3621,25 @@ impl Server {
             return Err(ApiError::new(403, "FORBIDDEN", "repository read denied"));
         }
         let prefix = format!("{id}\n");
-        let store = self.store.lock().map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?;
+        let store = self
+            .store
+            .lock()
+            .map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?;
         let mut items = Vec::new();
         for (k, head) in &st.refs {
             if let Some(branch) = k.strip_prefix(&prefix) {
                 let key = format!("{id}/{branch}");
                 let resolved_head = store
                     .get_aggregate("branch", &key)
-                    .map_err(|e| ApiError::new(500, "PERSIST_FAILED", format!("read branch aggregate: {e}")))?
+                    .map_err(|e| {
+                        ApiError::new(500, "PERSIST_FAILED", format!("read branch aggregate: {e}"))
+                    })?
                     .and_then(|rec| json::parse(&rec.state_json).ok())
-                    .and_then(|v| v.get_str("head").filter(|h| !h.is_empty()).map(|h| h.to_string()))
+                    .and_then(|v| {
+                        v.get_str("head")
+                            .filter(|h| !h.is_empty())
+                            .map(|h| h.to_string())
+                    })
                     .unwrap_or_else(|| head.clone());
                 items.push(Json::obj(vec![
                     ("branch_id", s(format!("{id}:{branch}"))),
@@ -3855,6 +4216,377 @@ impl Server {
             pairs.push(("capability_token".into(), Json::Str(token)));
         }
         Ok(HttpResponse::json(201, out))
+    }
+
+    fn load_aggregate_state(&self, kind: &str, id: &str) -> ApiResult<Option<(Json, u64)>> {
+        let store = self
+            .store
+            .lock()
+            .map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?;
+        let rec = store.get_aggregate(kind, id).map_err(store_api_error)?;
+        match rec {
+            None => Ok(None),
+            Some(rec) => {
+                let v = json::parse(&rec.state_json)
+                    .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+                Ok(Some((v, rec.version)))
+            }
+        }
+    }
+
+    fn save_aggregate_state(
+        &self,
+        kind: &str,
+        id: &str,
+        expected: u64,
+        state: &Json,
+    ) -> ApiResult<()> {
+        let mut store = self
+            .store
+            .lock()
+            .map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?;
+        store
+            .save_aggregate(kind, id, expected, &state.dump())
+            .map_err(store_api_error)?;
+        Ok(())
+    }
+
+    fn load_conflict_session(&self, id: &str) -> ApiResult<(ConflictResolutionSession, u64)> {
+        let (v, rev) = self
+            .load_aggregate_state("conflict_session", id)?
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "conflict session not found"))?;
+        let session =
+            conflict_session_from_json(&v).map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok((session, rev))
+    }
+
+    fn save_conflict_session(
+        &self,
+        session: &ConflictResolutionSession,
+        expected: u64,
+    ) -> ApiResult<()> {
+        self.save_aggregate_state(
+            "conflict_session",
+            session.id.as_str(),
+            expected,
+            &conflict_session_json(session),
+        )
+    }
+
+    fn load_sync_session(&self, id: &str) -> ApiResult<(SyncSession, u64)> {
+        let (v, rev) = self
+            .load_aggregate_state("sync_session", id)?
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "sync session not found"))?;
+        let session =
+            sync_session_from_json(&v).map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok((session, rev))
+    }
+
+    fn save_sync_session(&self, session: &SyncSession, expected: u64) -> ApiResult<()> {
+        self.save_aggregate_state(
+            "sync_session",
+            session.plan.id.as_str(),
+            expected,
+            &sync_session_json(session),
+        )
+    }
+
+    fn create_conflict_session(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let repo_id = need_str(&body, "repository_id")?.to_string();
+        repo_access(&st, &who, &repo_id, true)?;
+        let branch_id = BranchId::parse(need_str(&body, "branch_id")?)
+            .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?;
+        let local = RevisionId::parse(need_str(&body, "local")?)
+            .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?;
+        let remote = RevisionId::parse(need_str(&body, "remote")?)
+            .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?;
+        let base = optional_revision(&body, "base")?;
+        let session_id = st.id("cfs");
+        let session = ConflictResolutionSession::new(
+            SessionId::parse(&session_id)
+                .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?,
+            RepoId::parse(repo_id).map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?,
+            branch_id,
+            base,
+            local,
+            remote,
+        )
+        .map_err(domain_api_error)?;
+        self.save_conflict_session(&session, 0)?;
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "conflict.create",
+            &session_id,
+            None,
+            "OK",
+            &session_id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(201, conflict_session_json(&session)))
+    }
+
+    fn get_conflict_session(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let (session, _) = self.load_conflict_session(id)?;
+        repo_access(&st, &who, session.repository_id.as_str(), false)?;
+        Ok(HttpResponse::json(200, conflict_session_json(&session)))
+    }
+
+    fn resolve_conflict_session(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let (mut session, agg_version) = self.load_conflict_session(id)?;
+        repo_access(&st, &who, session.repository_id.as_str(), true)?;
+        let expected = need_version(&body)?;
+        let decision_v = body
+            .get("decision")
+            .ok_or_else(|| ApiError::new(400, "VALIDATION", "field 'decision' is required"))?;
+        let decision =
+            parse_conflict_decision(decision_v).map_err(|e| ApiError::new(400, "VALIDATION", e))?;
+        let rule_hash = need_str(&body, "rule_hash")?.to_string();
+        let validator_v = body
+            .get("validator")
+            .ok_or_else(|| ApiError::new(400, "VALIDATION", "field 'validator' is required"))?;
+        let validator =
+            parse_validator(validator_v).map_err(|e| ApiError::new(400, "VALIDATION", e))?;
+        session
+            .resolve(expected, decision, rule_hash, validator)
+            .map_err(domain_api_error)?;
+        self.save_conflict_session(&session, agg_version)?;
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "conflict.resolve",
+            id,
+            None,
+            "OK",
+            id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(200, conflict_session_json(&session)))
+    }
+
+    fn approve_conflict_session(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let (mut session, agg_version) = self.load_conflict_session(id)?;
+        repo_access(&st, &who, session.repository_id.as_str(), true)?;
+        let expected = need_version(&body)?;
+        let approval = ApprovalId::parse(need_str(&body, "approval")?)
+            .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?;
+        session
+            .approve(expected, approval)
+            .map_err(domain_api_error)?;
+        self.save_conflict_session(&session, agg_version)?;
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "conflict.approve",
+            id,
+            None,
+            "OK",
+            id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(200, conflict_session_json(&session)))
+    }
+
+    fn publish_conflict_session(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let (mut session, agg_version) = self.load_conflict_session(id)?;
+        repo_access(&st, &who, session.repository_id.as_str(), true)?;
+        let expected = need_version(&body)?;
+        session.publish(expected).map_err(domain_api_error)?;
+        self.save_conflict_session(&session, agg_version)?;
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "conflict.publish",
+            id,
+            None,
+            "OK",
+            id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(200, conflict_session_json(&session)))
+    }
+
+    fn cancel_conflict_session(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let (mut session, agg_version) = self.load_conflict_session(id)?;
+        repo_access(&st, &who, session.repository_id.as_str(), true)?;
+        let expected = need_version(&body)?;
+        session.cancel(expected).map_err(domain_api_error)?;
+        self.save_conflict_session(&session, agg_version)?;
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "conflict.cancel",
+            id,
+            None,
+            "OK",
+            id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(200, conflict_session_json(&session)))
+    }
+
+    fn create_sync_session(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let repo_id = need_str(&body, "repository_id")?.to_string();
+        repo_access(&st, &who, &repo_id, true)?;
+        let branch_id = BranchId::parse(need_str(&body, "branch_id")?)
+            .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?;
+        let remote_id = RemoteId::parse(need_str(&body, "remote_id")?)
+            .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?;
+        let replica_id = ReplicaId::parse(need_str(&body, "replica_id")?)
+            .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?;
+        let local_head = optional_revision(&body, "local_head")?;
+        let remote_head = optional_revision(&body, "remote_head")?;
+        let caps = need_str(&body, "capabilities_hash")?;
+        let policy = need_str(&body, "policy_hash")?;
+        let deps = need_str(&body, "dependency_snapshot")?;
+        let session_id = st.id("sync");
+        let plan = SyncPlan::new(
+            SessionId::parse(&session_id)
+                .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?,
+            RepoId::parse(repo_id).map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?,
+            branch_id,
+            remote_id,
+            replica_id,
+            local_head,
+            remote_head,
+            caps,
+            policy,
+            deps,
+        )
+        .map_err(domain_api_error)?;
+        let session = SyncSession::new(plan);
+        self.save_sync_session(&session, 0)?;
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "sync.create",
+            &session_id,
+            None,
+            "OK",
+            &session_id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(201, sync_session_json(&session)))
+    }
+
+    fn get_sync_session(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let (session, _) = self.load_sync_session(id)?;
+        repo_access(&st, &who, session.plan.repository_id.as_str(), false)?;
+        Ok(HttpResponse::json(200, sync_session_json(&session)))
+    }
+
+    fn start_sync_session(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let (mut session, agg_version) = self.load_sync_session(id)?;
+        repo_access(&st, &who, session.plan.repository_id.as_str(), true)?;
+        let expected = need_version(&body)?;
+        let local_head = optional_revision(&body, "local_head")?;
+        let remote_head = optional_revision(&body, "remote_head")?;
+        let caps = need_str(&body, "capabilities_hash")?;
+        let policy = need_str(&body, "policy_hash")?;
+        let deps = need_str(&body, "dependency_snapshot")?;
+        session
+            .start(
+                expected,
+                local_head.as_ref(),
+                remote_head.as_ref(),
+                caps,
+                policy,
+                deps,
+            )
+            .map_err(domain_api_error)?;
+        self.save_sync_session(&session, agg_version)?;
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "sync.start",
+            id,
+            None,
+            "OK",
+            id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(200, sync_session_json(&session)))
+    }
+
+    fn transition_sync_session(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let (mut session, agg_version) = self.load_sync_session(id)?;
+        repo_access(&st, &who, session.plan.repository_id.as_str(), true)?;
+        let expected = need_version(&body)?;
+        let to = parse_sync_state(need_str(&body, "state")?)
+            .map_err(|e| ApiError::new(400, "VALIDATION", e))?;
+        session.transition(expected, to).map_err(domain_api_error)?;
+        self.save_sync_session(&session, agg_version)?;
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "sync.transition",
+            id,
+            None,
+            "OK",
+            id,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        self.persist(&st)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(200, sync_session_json(&session)))
     }
 
     fn create_transfer_session(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {

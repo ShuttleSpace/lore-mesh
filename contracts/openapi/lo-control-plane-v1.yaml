@@ -375,6 +375,262 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Capability"
+  /v1/conflict-sessions:
+    post:
+      operationId: createConflictSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConflictSessionCreate"
+      responses:
+        "201":
+          description: Conflict session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConflictSession"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/conflict-sessions/{session_id}:
+    get:
+      operationId: getConflictSession
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Conflict session state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConflictSession"
+        "404":
+          description: Conflict session not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/conflict-sessions/{session_id}/resolve:
+    post:
+      operationId: resolveConflictSession
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConflictResolveRequest"
+      responses:
+        "200":
+          description: Conflict session resolved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConflictSession"
+        "409":
+          description: Stale version or invalid state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/conflict-sessions/{session_id}/approve:
+    post:
+      operationId: approveConflictSession
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConflictApproveRequest"
+      responses:
+        "200":
+          description: Conflict resolution approved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConflictSession"
+        "409":
+          description: Stale version or invalid state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/conflict-sessions/{session_id}/publish:
+    post:
+      operationId: publishConflictSession
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VersionRequest"
+      responses:
+        "200":
+          description: Conflict resolution published
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConflictSession"
+        "409":
+          description: Stale version or invalid state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/conflict-sessions/{session_id}/cancel:
+    post:
+      operationId: cancelConflictSession
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VersionRequest"
+      responses:
+        "200":
+          description: Conflict session cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConflictSession"
+        "409":
+          description: Stale version or invalid state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/sync-sessions:
+    post:
+      operationId: createSyncSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncSessionCreate"
+      responses:
+        "201":
+          description: Sync session planned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncSession"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/sync-sessions/{session_id}:
+    get:
+      operationId: getSyncSession
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Sync session state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncSession"
+        "404":
+          description: Sync session not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/sync-sessions/{session_id}/start:
+    post:
+      operationId: startSyncSession
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncStartRequest"
+      responses:
+        "200":
+          description: Sync session started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncSession"
+        "409":
+          description: Stale version or plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/sync-sessions/{session_id}/transition:
+    post:
+      operationId: transitionSyncSession
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncTransitionRequest"
+      responses:
+        "200":
+          description: Sync session transitioned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncSession"
+        "409":
+          description: Stale version or invalid transition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /v1/transfer/sessions:
     post:
       operationId: createTransferSession
@@ -1154,3 +1410,176 @@ components:
             - EXPIRED
         correlation_id:
           type: string
+    ConflictSessionCreate:
+      type: object
+      required: [repository_id, branch_id, local, remote]
+      properties:
+        repository_id:
+          type: string
+        branch_id:
+          type: string
+        base:
+          type: string
+          nullable: true
+        local:
+          type: string
+        remote:
+          type: string
+    ConflictResolveRequest:
+      type: object
+      required: [expected_version, decision]
+      properties:
+        expected_version:
+          type: integer
+        decision:
+          type: object
+          required: [kind]
+          properties:
+            kind:
+              type: string
+              enum: [KEEP_LOCAL, KEEP_REMOTE, MERGED]
+            revision:
+              type: string
+        rule_hash:
+          type: string
+        validator:
+          type: object
+          required: [name, version, config_hash]
+          properties:
+            name:
+              type: string
+            version:
+              type: string
+            config_hash:
+              type: string
+    ConflictApproveRequest:
+      type: object
+      required: [expected_version, approval]
+      properties:
+        expected_version:
+          type: integer
+        approval:
+          type: string
+    VersionRequest:
+      type: object
+      required: [expected_version]
+      properties:
+        expected_version:
+          type: integer
+    ConflictSession:
+      type: object
+      required: [session_id, repository_id, branch_id, local, remote, state, version]
+      properties:
+        session_id:
+          type: string
+        repository_id:
+          type: string
+        branch_id:
+          type: string
+        base:
+          type: string
+          nullable: true
+        local:
+          type: string
+        remote:
+          type: string
+        state:
+          type: string
+          enum: [OPEN, RESOLVED, PUBLISHED, CANCELLED]
+        version:
+          type: integer
+        decision:
+          type: object
+        rule_hash:
+          type: string
+          nullable: true
+        validator:
+          type: object
+          nullable: true
+        approval:
+          type: string
+          nullable: true
+        published_revision:
+          type: string
+          nullable: true
+    SyncSessionCreate:
+      type: object
+      required: [repository_id, branch_id, remote_id, replica_id, capabilities_hash, policy_hash, dependency_snapshot]
+      properties:
+        repository_id:
+          type: string
+        branch_id:
+          type: string
+        remote_id:
+          type: string
+        replica_id:
+          type: string
+        local_head:
+          type: string
+          nullable: true
+        remote_head:
+          type: string
+          nullable: true
+        capabilities_hash:
+          type: string
+        policy_hash:
+          type: string
+        dependency_snapshot:
+          type: string
+    SyncStartRequest:
+      type: object
+      required: [expected_version, capabilities_hash, policy_hash, dependency_snapshot]
+      properties:
+        expected_version:
+          type: integer
+        local_head:
+          type: string
+          nullable: true
+        remote_head:
+          type: string
+          nullable: true
+        capabilities_hash:
+          type: string
+        policy_hash:
+          type: string
+        dependency_snapshot:
+          type: string
+    SyncTransitionRequest:
+      type: object
+      required: [expected_version, state]
+      properties:
+        expected_version:
+          type: integer
+        state:
+          type: string
+          enum: [PLANNED, TRANSFERRING, VERIFYING, APPLYING, COMPLETED, PARTIAL_SUCCESS, FAILED, CANCELLED, OUTCOME_UNKNOWN]
+    SyncSession:
+      type: object
+      required: [session_id, repository_id, branch_id, remote_id, replica_id, capabilities_hash, policy_hash, dependency_snapshot, state, version]
+      properties:
+        session_id:
+          type: string
+        repository_id:
+          type: string
+        branch_id:
+          type: string
+        remote_id:
+          type: string
+        replica_id:
+          type: string
+        local_head:
+          type: string
+          nullable: true
+        remote_head:
+          type: string
+          nullable: true
+        capabilities_hash:
+          type: string
+        policy_hash:
+          type: string
+        dependency_snapshot:
+          type: string
+        state:
+          type: string
+        version:
+          type: integer
