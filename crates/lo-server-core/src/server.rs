@@ -3715,7 +3715,7 @@ impl Server {
         }
         let key = ref_key(id, &name);
         let agg_key = format!("{id}/{name}");
-        let existing_state = {
+        let existing = {
             let store = self
                 .store
                 .lock()
@@ -3726,10 +3726,16 @@ impl Server {
                     ApiError::new(500, "PERSIST_FAILED", format!("read branch aggregate: {e}"))
                 })?
                 .and_then(|rec| json::parse(&rec.state_json).ok())
-                .and_then(|parsed| parsed.get_str("state").map(str::to_string))
         };
-        let tombstoned = matches!(existing_state.as_deref(), Some("TOMBSTONED" | "PURGED"));
-        if st.refs.contains_key(&key) || (existing_state.is_some() && !tombstoned) {
+        let existing_state = existing
+            .as_ref()
+            .and_then(|v| v.get_str("state").map(str::to_string));
+        let active_aggregate_exists = existing_state
+            .as_ref()
+            .is_some_and(|s| !matches!(s.as_str(), "TOMBSTONED" | "PURGED"));
+        let legacy_ref_exists = st.refs.contains_key(&key);
+        // Aggregate is source of truth; legacy ref blocks recreate for backward compat.
+        if active_aggregate_exists || legacy_ref_exists {
             return Err(ApiError::new(409, "BRANCH_EXISTS", "branch already exists"));
         }
         self.append_audit(
@@ -3951,7 +3957,20 @@ impl Server {
         let new_head = need_str(&body, "new_head")?.to_string();
         let key = ref_key(id, &branch);
         let policy = st.policies.get(&key).cloned();
-        let current = st.refs.get(&key).cloned().unwrap_or_default();
+        let current = {
+            let store = self
+                .store
+                .lock()
+                .map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?;
+            store
+                .get_aggregate("branch", &key)
+                .map_err(|e| {
+                    ApiError::new(500, "PERSIST_FAILED", format!("read branch aggregate: {e}"))
+                })?
+                .and_then(|rec| json::parse(&rec.state_json).ok())
+                .and_then(|v| v.get_str("head").map(|h| h.to_string()))
+                .unwrap_or_else(|| st.refs.get(&key).cloned().unwrap_or_default())
+        };
         let pre_op = body
             .get_str("operation_id")
             .or_else(|| req.headers.get("x-operation-id").map(|x| x.as_str()))
@@ -4157,10 +4176,20 @@ impl Server {
                             .unwrap_or(Json::Null);
                         return Ok(HttpResponse::json(200, saved));
                     }
-                    if status == "OUTCOME_UNKNOWN"
-                        && st.refs.get(&key).map(String::as_str) == Some(new_head.as_str())
-                    {
-                        // Reconcile-by-probe: the ref already reflects the publish.
+                    let aggregate_head = self
+                        .store
+                        .lock()
+                        .map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?
+                        .get_aggregate("branch", &key)
+                        .map_err(|e| {
+                            ApiError::new(500, "PERSIST_FAILED", format!("read branch aggregate: {e}"))
+                        })?
+                        .and_then(|rec| json::parse(&rec.state_json).ok())
+                        .and_then(|v| v.get_str("head").map(|h| h.to_string()));
+                    let ref_head = st.refs.get(&key).cloned();
+                    let observed_head = aggregate_head.or(ref_head);
+                    if status == "OUTCOME_UNKNOWN" && observed_head.as_deref() == Some(new_head.as_str()) {
+                        // Reconcile-by-probe: the ref/aggregate already reflects the publish.
                     } else {
                         return Err(ApiError::new(
                             409,
