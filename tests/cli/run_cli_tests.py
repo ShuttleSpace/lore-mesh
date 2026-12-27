@@ -269,8 +269,10 @@ def main():
     run(["--json", "--repo", str(ws), "branch", "create", "feature-test"], 0, env=branch_env)
     run(["--json", "--repo", str(ws), "branch", "archive", "feature-test", "--confirm"], 0, env=branch_env)
     with sqlite3.connect(tmp / "state" / "state.sqlite") as db:
-        row = db.execute("SELECT version, state_json FROM domain_aggregates WHERE kind='branch' AND aggregate_id='lo-cli/feature-test'").fetchone()
-    check(row is not None and row[0] == 2 and '"state":"ARCHIVED"' in row[1], "branch lifecycle persists through domain branch aggregate")
+        row = db.execute("SELECT aggregate_id, version, state_json FROM domain_aggregates WHERE kind='branch' AND aggregate_id LIKE '%/feature-test'").fetchone()
+        repo_row = db.execute("SELECT state_json FROM domain_aggregates WHERE kind='repository' AND aggregate_id=?", (row[0].split('/', 1)[0],)).fetchone() if row else None
+    check(row is not None and row[1] == 2 and '"state":"ARCHIVED"' in row[2], "branch lifecycle persists through domain branch aggregate")
+    check(repo_row is not None and '"state":"ACTIVE"' in repo_row[0], "branch lifecycle ensures repository aggregate exists")
 
     # JSONL: same envelope shape, single line on stdout.
     p = run(["--jsonl", "version"], 0); check(p.stdout.count("\n") == 1, "jsonl stdout is one line")

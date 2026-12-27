@@ -2,7 +2,7 @@ use crate::SCHEMA_VERSION;
 use lo_api::recovery::map_store_error;
 use lo_api::workspace::ScanReport;
 use lo_api::{escape, redact_secrets, ApiError, ErrorCategory, LocalVcs};
-use lo_domain::{Branch, BranchId, BranchState, RepoId, RevisionId, TaskState};
+use lo_domain::{Branch, BranchId, BranchState, RepoId, Repository, RevisionId, TaskState};
 use lo_lore_adapter::{default_lore_binary, CapiLorePort, CliLoreAdapter, LorePort, ProgressEvent};
 use lo_state_store::hash_request;
 use std::env;
@@ -279,9 +279,9 @@ pub(crate) fn record_branch_aggregate(
     name: &str,
     target: BranchState,
 ) -> Result<(), ApiError> {
-    let repo_id = RepoId::parse("lo-cli")
-        .map_err(|e| ApiError::new("BRANCH_STATE", ErrorCategory::Internal, e.to_string()))?;
-    let safe_id: String = format!("lo-cli-{name}")
+    let repo_id = record_repository_aggregate(p, &default_repo(p))?;
+    let repo_key = repo_id.as_str().to_string();
+    let safe_id: String = format!("{repo_key}-{name}")
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '@') {
@@ -294,7 +294,7 @@ pub(crate) fn record_branch_aggregate(
         .collect();
     let branch_id = BranchId::parse(safe_id)
         .map_err(|e| ApiError::new("BRANCH_STATE", ErrorCategory::Internal, e.to_string()))?;
-    let key = format!("lo-cli/{name}");
+    let key = format!("{repo_key}/{name}");
     let mut store = crate::cli::operation_commands::open_store(p)?;
     let existing = store
         .get_aggregate("branch", &key)
@@ -344,8 +344,8 @@ pub(crate) fn record_branch_aggregate(
     };
     let json = format!(
         "{{\"branch_id\":{},\"repository_id\":{},\"name\":{},\"state\":{},\"generation\":{},\"head\":{}}}",
-        json_str(&format!("lo-cli:{name}")),
-        json_str("lo-cli"),
+        json_str(&format!("{repo_key}:{name}")),
+        json_str(&repo_key),
         json_str(name),
         json_str(target.as_str()),
         branch.generation,
@@ -408,7 +408,7 @@ pub(crate) fn repo_state_dir(repo: &Path) -> PathBuf {
     base.join("lo").join(&key[..16])
 }
 
-pub(crate) fn default_db(p: &Parsed) -> PathBuf {
+pub(crate) fn default_db_for(p: &Parsed, repo: &Path) -> PathBuf {
     if let Some(db) = &p.db {
         return PathBuf::from(db);
     }
@@ -417,7 +417,52 @@ pub(crate) fn default_db(p: &Parsed) -> PathBuf {
             return PathBuf::from(db);
         }
     }
-    repo_state_dir(&default_repo(p)).join("state.sqlite")
+    repo_state_dir(repo).join("state.sqlite")
+}
+
+pub(crate) fn default_db(p: &Parsed) -> PathBuf {
+    default_db_for(p, &default_repo(p))
+}
+
+pub(crate) fn local_repo_id(repo: &Path) -> Result<RepoId, ApiError> {
+    let canonical = fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
+    let hash = hash_request(canonical.to_string_lossy().as_bytes());
+    RepoId::parse(format!("local-{}", &hash[..24]))
+        .map_err(|e| ApiError::new("REPOSITORY_STATE", ErrorCategory::Internal, e.to_string()))
+}
+
+pub(crate) fn record_repository_aggregate(p: &Parsed, repo: &Path) -> Result<RepoId, ApiError> {
+    let repo_id = local_repo_id(repo)?;
+    let key = repo_id.as_str().to_string();
+    let mut store = crate::cli::operation_commands::open_store_at(p, repo)?;
+    if store
+        .get_aggregate("repository", &key)
+        .map_err(map_store_error)?
+        .is_some()
+    {
+        return Ok(repo_id);
+    }
+    let name = repo
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("local-repository")
+        .chars()
+        .take(200)
+        .collect::<String>();
+    let dom = Repository::new(repo_id.clone(), name)
+        .map_err(|e| ApiError::new("REPOSITORY_STATE", ErrorCategory::Internal, e.to_string()))?;
+    let json = format!(
+        "{{\"repo_id\":{},\"name\":{},\"state\":\"{}\",\"generation\":{},\"origin\":\"NATIVE\"}}",
+        json_str(dom.id.as_str()),
+        json_str(&dom.name),
+        dom.state.as_str(),
+        dom.generation,
+    );
+    store
+        .save_aggregate("repository", &key, 0, &json)
+        .map_err(map_store_error)?;
+    Ok(repo_id)
 }
 
 pub(crate) fn index_cache_path(repo: &Path) -> PathBuf {

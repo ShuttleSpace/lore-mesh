@@ -50,6 +50,9 @@ pub(crate) fn execute(p: &Parsed) -> Result<String, ApiError> {
             };
             let desc = p.description.clone().unwrap_or_default();
             let out = vcs.init(&url, &path, &desc)?;
+            if out.exit_code == 0 {
+                record_repository_aggregate(p, &path)?;
+            }
             Ok(vcs_data(&out.stdout, &out.stderr, out.exit_code))
         }
         "open" => {
@@ -59,6 +62,9 @@ pub(crate) fn execute(p: &Parsed) -> Result<String, ApiError> {
                 .map(|s| path_from_arg(s))
                 .unwrap_or_else(|| default_repo(p));
             let out = vcs.open(&path)?;
+            if out.exit_code == 0 {
+                record_repository_aggregate(p, &path)?;
+            }
             Ok(vcs_data(&out.stdout, &out.stderr, out.exit_code))
         }
         "clone" => {
@@ -76,7 +82,11 @@ pub(crate) fn execute(p: &Parsed) -> Result<String, ApiError> {
                     "clone requires <url> <path>",
                 )
             })?;
-            let out = vcs.clone(url, &path_from_arg(path), p.branch.as_deref())?;
+            let clone_path = path_from_arg(path);
+            let out = vcs.clone(url, &clone_path, p.branch.as_deref())?;
+            if out.exit_code == 0 {
+                record_repository_aggregate(p, &clone_path)?;
+            }
             Ok(vcs_data(&out.stdout, &out.stderr, out.exit_code))
         }
         "scan" => {

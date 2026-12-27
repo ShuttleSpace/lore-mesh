@@ -1,5 +1,7 @@
 use crate::cli::operation_commands::open_store;
-use crate::cli::support::{default_repo, json_field, json_str, Parsed};
+use crate::cli::support::{
+    default_repo, json_field, json_str, record_repository_aggregate, Parsed,
+};
 use crate::CLI_VERSION;
 use lo_api::recovery::map_store_error;
 use lo_api::{escape, ApiError, ErrorCategory};
@@ -7,7 +9,7 @@ use lo_bundle::{
     BundleImporter, BundleLimits, BundleManifest, BundleObject, BundleReader, BundleRevision,
     BundleWriter, ManifestObject, RefUpdate,
 };
-use lo_domain::{BranchId, BundleDirection, BundleId, BundleJob, BundleState, RepoId, RevisionId};
+use lo_domain::{BranchId, BundleDirection, BundleId, BundleJob, BundleState, RevisionId};
 use lo_state_store::Store;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -253,7 +255,7 @@ pub(crate) fn bundle_cmd(p: &Parsed) -> Result<String, ApiError> {
             let path = PathBuf::from(out);
             let job_id =
                 BundleId::parse(bundle_id.clone()).map_err(|e| job_error(&bundle_id, e))?;
-            let repo_id = RepoId::parse("lo-cli").map_err(|e| job_error(&bundle_id, e))?;
+            let repo_id = record_repository_aggregate(p, &default_repo(p))?;
             let branch = p
                 .branch
                 .clone()
@@ -402,7 +404,7 @@ pub(crate) fn bundle_cmd(p: &Parsed) -> Result<String, ApiError> {
                 .clone();
             let job_id = BundleId::parse(manifest_bundle_id.clone())
                 .map_err(|e| job_error(&manifest_bundle_id, e))?;
-            let repo_id = RepoId::parse("lo-cli").map_err(|e| job_error(&manifest_bundle_id, e))?;
+            let repo_id = record_repository_aggregate(p, &default_repo(p))?;
             let mut sink = JobSink::open(p, &manifest_bundle_id)?;
             let fresh = BundleJob::new_import(job_id, repo_id);
             let mut job = match &sink.existing {

@@ -1,4 +1,4 @@
-use crate::cli::support::{default_db, Parsed};
+use crate::cli::support::{default_db, default_db_for, default_repo, Parsed};
 use lo_api::recovery::{acquire_layer_lock, map_store_error, reconcile_operation, RecoveryReport};
 use lo_api::{escape, ApiError, ErrorCategory};
 use lo_state_store::{ProbeOutcome, Store};
@@ -26,8 +26,8 @@ fn recovery_report_json(r: &RecoveryReport) -> String {
         escape(&r.operation_id), escape(&r.previous_status), escape(&r.final_status), escape(&r.observed), r.changed)
 }
 
-pub(crate) fn open_store(p: &Parsed) -> Result<Store, ApiError> {
-    let db = default_db(p);
+pub(crate) fn open_store_at(p: &Parsed, repo: &Path) -> Result<Store, ApiError> {
+    let db = default_db_for(p, repo);
     if let Some(parent) = db.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| ApiError::new("STATE_IO", ErrorCategory::Unavailable, e.to_string()))?;
@@ -35,6 +35,10 @@ pub(crate) fn open_store(p: &Parsed) -> Result<Store, ApiError> {
     let mut store = Store::open(&db).map_err(map_store_error)?;
     store.migrate().map_err(map_store_error)?;
     Ok(store)
+}
+
+pub(crate) fn open_store(p: &Parsed) -> Result<Store, ApiError> {
+    open_store_at(p, &default_repo(p))
 }
 
 pub(crate) fn recovery_cmd(p: &Parsed) -> Result<String, ApiError> {
