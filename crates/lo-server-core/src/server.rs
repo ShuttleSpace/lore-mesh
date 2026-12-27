@@ -3625,12 +3625,12 @@ impl Server {
             .store
             .lock()
             .map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?;
-        let mut branches: BTreeMap<String, String> = st
+        let mut branches: BTreeMap<String, (String, String)> = st
             .refs
             .iter()
             .filter_map(|(k, head)| {
                 k.strip_prefix(&prefix)
-                    .map(|branch| (branch.to_string(), head.clone()))
+                    .map(|branch| (branch.to_string(), (head.clone(), "ACTIVE".to_string())))
             })
             .collect();
         let aggregates = store.list_aggregates("branch").map_err(|e| {
@@ -3663,17 +3663,22 @@ impl Server {
                 .get_str("head")
                 .filter(|h| !h.is_empty())
                 .map(|h| h.to_string())
-                .or_else(|| branches.get(&branch).cloned())
+                .or_else(|| branches.get(&branch).map(|(head, _)| head.clone()))
                 .unwrap_or_default();
-            branches.insert(branch, head);
+            let state = parsed
+                .get_str("state")
+                .filter(|state| !state.is_empty())
+                .unwrap_or("ACTIVE")
+                .to_string();
+            branches.insert(branch, (head, state));
         }
         let items: Vec<Json> = branches
             .into_iter()
-            .map(|(branch, head)| {
+            .map(|(branch, (head, state))| {
                 Json::obj(vec![
                     ("branch_id", s(format!("{id}:{branch}"))),
                     ("name", s(branch)),
-                    ("state", s("ACTIVE")),
+                    ("state", s(state)),
                     ("head", s(head)),
                 ])
             })
