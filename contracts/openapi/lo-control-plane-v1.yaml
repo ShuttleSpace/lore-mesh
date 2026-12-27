@@ -246,6 +246,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BranchList"
+    post:
+      operationId: createBranch
+      parameters:
+        - name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BranchCreate"
+      responses:
+        "201":
+          description: Branch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Branch"
   /v1/repositories/{repo_id}/policies/{branch}:
     get:
       operationId: getPolicy
@@ -1204,6 +1225,14 @@ components:
         description:
           type: string
         status:
+          type: string
+    BranchCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        head:
           type: string
     Branch:
       type: object

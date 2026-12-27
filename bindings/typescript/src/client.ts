@@ -1,5 +1,5 @@
 import type {
-  AuditVerify, BranchList, Capability, CapabilityCreate, ConflictApproveRequest, ConflictResolveRequest,
+  AuditVerify, Branch, BranchCreate, BranchList, Capability, CapabilityCreate, ConflictApproveRequest, ConflictResolveRequest,
   ConflictSession, ConflictSessionCreate, Health, Identity, Repository, RepositoryCreate, SyncSession,
   SyncSessionCreate, SyncStartRequest, SyncTransitionRequest, Task, TransferSession, Version,
 } from './generated/openapi.js';
@@ -40,6 +40,9 @@ export class LoClient {
   }
   listBranches(repoId: string, signal?: AbortSignal): Promise<BranchList> {
     return this.call('listBranches', { path: { repo_id: repoId }, signal });
+  }
+  createBranch(repoId: string, input: BranchCreate, signal?: AbortSignal): Promise<Branch> {
+    return this.call('createBranch', { path: { repo_id: repoId }, body: input, signal });
   }
 
   createConflictSession(input: ConflictSessionCreate, signal?: AbortSignal): Promise<ConflictSession> {

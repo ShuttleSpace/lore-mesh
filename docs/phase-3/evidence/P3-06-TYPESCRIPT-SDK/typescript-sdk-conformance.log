@@ -5,16 +5,16 @@ PASS structured error for missing authentication (401)
 PASS structured validation error (400, code parsed from Error schema)
 PASS durable task create/get task-2 state=CREATED
 PASS durable task run echo and terminal 409 rejection
-PASS create repository repo-4, list branches 0
+PASS create repository repo-4, create branch, list branches 1
 PASS conflict session lifecycle through typed SDK methods
 PASS sync session lifecycle through typed SDK methods
 PASS capability query/guard (direction/object/max_bytes/expiry metadata)
 PASS data-plane boundary checks and protocol version negotiation
 PASS controlled transfer capability upload: 70000 bytes in 2 frames, state=REGISTERED
 PASS canonical event-envelope JSON Schema validation (positive/negative)
-PASS list events via SDK (3 events; server wire keys: seq,event_id,event_type,operation_id,repo_id,session_id,timestamp,payload)
+PASS list events via SDK (4 events; server wire keys: seq,event_id,event_type,operation_id,repo_id,session_id,timestamp,payload)
 PASS SSE parse + legacy-to-canonical adapter + AbortSignal cancellation (first event id=evt-1)
-PASS SSE Last-Event-ID resume (received sequences=4 after 3)
+PASS SSE Last-Event-ID resume (received sequences=5 after 4)
 PASS Task Handle query task-2 state=CREATED
 PASS Task Handle cancellation via AbortSignal
 PASS legacy wire normalization adapter produces validated canonical EventEnvelope

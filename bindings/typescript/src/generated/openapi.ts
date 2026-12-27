@@ -1,7 +1,7 @@
 // Generated from contracts/openapi/lo-control-plane-v1.yaml. Do not edit.
 export const contractVersion = "1.0.0";
 export const openapiVersion = "3.0.3";
-export const schemaNames = ["Operation","Health","Version","Error","IdentityCreate","Identity","DeviceCreate","Device","OrgCreate","Org","TeamCreate","Team","RepositoryCreate","Repository","Branch","BranchList","Policy","ApprovalCreate","Approval","PublishRequest","CapabilityCreate","Capability","TransferSessionCreate","TransferSession","TransferFrame","Event","EventList","AuditVerify","Task","ConflictSessionCreate","ConflictResolveRequest","ConflictApproveRequest","VersionRequest","ConflictSession","SyncSessionCreate","SyncStartRequest","SyncTransitionRequest","SyncSession"] as const;
+export const schemaNames = ["Operation","Health","Version","Error","IdentityCreate","Identity","DeviceCreate","Device","OrgCreate","Org","TeamCreate","Team","RepositoryCreate","Repository","BranchCreate","Branch","BranchList","Policy","ApprovalCreate","Approval","PublishRequest","CapabilityCreate","Capability","TransferSessionCreate","TransferSession","TransferFrame","Event","EventList","AuditVerify","Task","ConflictSessionCreate","ConflictResolveRequest","ConflictApproveRequest","VersionRequest","ConflictSession","SyncSessionCreate","SyncStartRequest","SyncTransitionRequest","SyncSession"] as const;
 
 export interface Operation {
   "operation_id": string;
@@ -91,6 +91,11 @@ export interface Repository {
   "name": string;
   "description"?: string;
   "status"?: string;
+}
+
+export interface BranchCreate {
+  "name": string;
+  "head"?: string;
 }
 
 export interface Branch {
@@ -278,7 +283,7 @@ export interface SyncSession {
   "version": number;
 }
 
-export type OperationId = "approveConflictSession" | "approveDeviceAuthorization" | "authorizeOAuthCode" | "cancelConflictSession" | "completeTransferSession" | "createApproval" | "createConflictSession" | "createDevice" | "createIdentity" | "createOrg" | "createRepository" | "createSyncSession" | "createTask" | "createTeam" | "createTransferCapability" | "createTransferSession" | "exchangeOAuthToken" | "executeBatch" | "getConflictSession" | "getHealth" | "getOpenApi" | "getOpenApiV1" | "getOperation" | "getPolicy" | "getRepository" | "getSyncSession" | "getTask" | "getTransferSession" | "getVersion" | "listAuditEvents" | "listBranches" | "listDevices" | "listEvents" | "listIdentities" | "listOrgs" | "listRepositories" | "listTeams" | "postTransferFrame" | "publishBranch" | "publishConflictSession" | "putPolicy" | "recoverOrganizationKey" | "resolveConflictSession" | "revokeApproval" | "revokeDevice" | "revokeIdentity" | "rotateAuditKey" | "rotateOrganizationRecoveryKey" | "runTask" | "startDeviceAuthorization" | "startSyncSession" | "streamEvents" | "transitionSyncSession" | "verifyAuditChain" | "whoAmI";
+export type OperationId = "approveConflictSession" | "approveDeviceAuthorization" | "authorizeOAuthCode" | "cancelConflictSession" | "completeTransferSession" | "createApproval" | "createBranch" | "createConflictSession" | "createDevice" | "createIdentity" | "createOrg" | "createRepository" | "createSyncSession" | "createTask" | "createTeam" | "createTransferCapability" | "createTransferSession" | "exchangeOAuthToken" | "executeBatch" | "getConflictSession" | "getHealth" | "getOpenApi" | "getOpenApiV1" | "getOperation" | "getPolicy" | "getRepository" | "getSyncSession" | "getTask" | "getTransferSession" | "getVersion" | "listAuditEvents" | "listBranches" | "listDevices" | "listEvents" | "listIdentities" | "listOrgs" | "listRepositories" | "listTeams" | "postTransferFrame" | "publishBranch" | "publishConflictSession" | "putPolicy" | "recoverOrganizationKey" | "resolveConflictSession" | "revokeApproval" | "revokeDevice" | "revokeIdentity" | "rotateAuditKey" | "rotateOrganizationRecoveryKey" | "runTask" | "startDeviceAuthorization" | "startSyncSession" | "streamEvents" | "transitionSyncSession" | "verifyAuditChain" | "whoAmI";
 export interface OperationSpec { method: string; path: string; pathParams: readonly string[]; queryParams: readonly { name: string; type: string }[]; body: string | null; response: string }
 export const operations: Record<OperationId, OperationSpec> = {
   "approveConflictSession": { method: "POST", path: "/v1/conflict-sessions/{session_id}/approve", pathParams: ["session_id"], queryParams: [], body: "ConflictApproveRequest", response: "ConflictSession" },
@@ -287,6 +292,7 @@ export const operations: Record<OperationId, OperationSpec> = {
   "cancelConflictSession": { method: "POST", path: "/v1/conflict-sessions/{session_id}/cancel", pathParams: ["session_id"], queryParams: [], body: "VersionRequest", response: "ConflictSession" },
   "completeTransferSession": { method: "POST", path: "/v1/transfer/sessions/{id}/complete", pathParams: ["id"], queryParams: [], body: null, response: "TransferSession" },
   "createApproval": { method: "POST", path: "/v1/repositories/{repo_id}/approvals", pathParams: ["repo_id"], queryParams: [], body: "ApprovalCreate", response: "Approval" },
+  "createBranch": { method: "POST", path: "/v1/repositories/{repo_id}/branches", pathParams: ["repo_id"], queryParams: [], body: "BranchCreate", response: "Branch" },
   "createConflictSession": { method: "POST", path: "/v1/conflict-sessions", pathParams: [], queryParams: [], body: "ConflictSessionCreate", response: "ConflictSession" },
   "createDevice": { method: "POST", path: "/v1/devices", pathParams: [], queryParams: [], body: "DeviceCreate", response: "Device" },
   "createIdentity": { method: "POST", path: "/v1/identities", pathParams: [], queryParams: [], body: "IdentityCreate", response: "Identity" },

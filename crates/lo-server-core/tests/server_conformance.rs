@@ -1433,6 +1433,28 @@ fn durable_domain_aggregates_track_repository_and_branch() {
         )
         .unwrap();
     drop(store);
+    let (st, created) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/branches"),
+        Some(&admin),
+        &Json::obj(vec![("name", Json::s("dev")), ("head", Json::s("rev-dev"))]),
+    );
+    assert_eq!(st, 201, "{}", created.dump());
+    assert_eq!(created.get_str("name"), Some("dev"));
+    assert_eq!(created.get_str("head"), Some("rev-dev"));
+    let (st, dup) = call(
+        t.addr,
+        "POST",
+        &format!("/v1/repositories/{repo}/branches"),
+        Some(&admin),
+        &Json::obj(vec![("name", Json::s("dev"))]),
+    );
+    assert_eq!(st, 409, "{}", dup.dump());
+    assert_eq!(
+        dup.get("error").unwrap().get_str("code"),
+        Some("BRANCH_EXISTS")
+    );
     let (st, branches) = call(
         t.addr,
         "GET",
@@ -1443,7 +1465,12 @@ fn durable_domain_aggregates_track_repository_and_branch() {
     assert_eq!(st, 200, "{}", branches.dump());
     let items = branches.get_arr("items").expect("branch items");
     let names: Vec<&str> = items.iter().filter_map(|i| i.get_str("name")).collect();
-    assert_eq!(names, vec!["feature", "main"]);
+    assert_eq!(names, vec!["dev", "feature", "main"]);
+    let dev = items
+        .iter()
+        .find(|i| i.get_str("name") == Some("dev"))
+        .unwrap();
+    assert_eq!(dev.get_str("head"), Some("rev-dev"));
     let feature = items
         .iter()
         .find(|i| i.get_str("name") == Some("feature"))

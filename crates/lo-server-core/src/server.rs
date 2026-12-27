@@ -1570,9 +1570,6 @@ impl Server {
         current_head: Option<&str>,
         new_head: Option<&str>,
     ) -> Result<(), String> {
-        if current_head.is_none() && new_head.is_none() {
-            return Ok(());
-        }
         let key = format!("{repo_id}/{branch_name}");
         let mut store = self
             .store
@@ -3027,7 +3024,7 @@ impl Server {
                                 ("/v1/teams", op(&["get", "post"])),
                                 ("/v1/repositories", op(&["get", "post"])),
                                 ("/v1/repositories/{repo_id}", op(&["get"])),
-                                ("/v1/repositories/{repo_id}/branches", op(&["get"])),
+                                ("/v1/repositories/{repo_id}/branches", op(&["get", "post"])),
                                 (
                                     "/v1/repositories/{repo_id}/policies/{branch}",
                                     op(&["get", "put"]),
@@ -3139,6 +3136,9 @@ impl Server {
             ("GET", ["v1", "repositories", id]) if segs.len() == 3 => self.get_repo(req, id),
             ("GET", ["v1", "repositories", id, "branches"]) if segs.len() == 4 => {
                 self.list_branches(req, id)
+            }
+            ("POST", ["v1", "repositories", id, "branches"]) if segs.len() == 4 => {
+                self.create_branch(req, id)
             }
             ("PUT", ["v1", "repositories", id, "policies", branch]) if segs.len() == 5 => {
                 self.put_policy(req, id, branch)
@@ -3687,6 +3687,82 @@ impl Server {
             200,
             Json::obj(vec![("items", Json::Arr(items))]),
         ))
+    }
+
+    fn create_branch(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let repo = st
+            .repos
+            .get(id)
+            .cloned()
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "repository not found"))?;
+        if !(is_admin(&who) || repo.owner_subject == who.subject || can_write_repo(&who, id)) {
+            return Err(ApiError::new(403, "FORBIDDEN", "repository write denied"));
+        }
+        let name = need_str(&body, "name")?.to_string();
+        if name.trim().is_empty() || name.len() > 256 || name.contains(['\n', '\r']) {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "branch name must be non-empty, <=256 bytes and single-line",
+            ));
+        }
+        let head = optional_str(&body, "head").unwrap_or_default().to_string();
+        if head.contains(['\n', '\r']) {
+            return Err(ApiError::new(400, "VALIDATION", "head must be single-line"));
+        }
+        let key = ref_key(id, &name);
+        let agg_key = format!("{id}/{name}");
+        let existing_state = {
+            let store = self
+                .store
+                .lock()
+                .map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?;
+            store
+                .get_aggregate("branch", &agg_key)
+                .map_err(|e| {
+                    ApiError::new(500, "PERSIST_FAILED", format!("read branch aggregate: {e}"))
+                })?
+                .and_then(|rec| json::parse(&rec.state_json).ok())
+                .and_then(|parsed| parsed.get_str("state").map(str::to_string))
+        };
+        let tombstoned = matches!(existing_state.as_deref(), Some("TOMBSTONED" | "PURGED"));
+        if st.refs.contains_key(&key) || (existing_state.is_some() && !tombstoned) {
+            return Err(ApiError::new(409, "BRANCH_EXISTS", "branch already exists"));
+        }
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "branch.create",
+            &format!("{id}/{name}"),
+            None,
+            "OK",
+            &key,
+        )
+        .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        st.refs.insert(key, head.clone());
+        self.sync_branch_aggregate(id, &name, None, Some(&head))
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        let branch_json = Json::obj(vec![
+            ("branch_id", s(format!("{id}:{name}"))),
+            ("name", s(&name)),
+            ("state", s("ACTIVE")),
+            ("head", s(&head)),
+        ]);
+        self.add_event(
+            &mut st,
+            "branch.created",
+            "",
+            Some(id),
+            None,
+            branch_json.clone(),
+        )
+        .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        Ok(HttpResponse::json(201, branch_json))
     }
 
     fn put_policy(&self, req: &HttpRequest, id: &str, branch: &str) -> ApiResult<HttpResponse> {

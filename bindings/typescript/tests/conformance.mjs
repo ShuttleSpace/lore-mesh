@@ -89,9 +89,13 @@ try {
 
   const repo = await client.createRepository({ name: 'sdk-conformance' });
   assert.ok(repo.repo_id);
+  const createdBranch = await client.createBranch(repo.repo_id, { name: 'sdk-branch', head: 'rev-sdk' });
+  assert.equal(createdBranch.name, 'sdk-branch');
+  assert.equal(createdBranch.head, 'rev-sdk');
   const branches = await client.listBranches(repo.repo_id);
   assert.ok(Array.isArray(branches.items));
-  log(`PASS create repository ${repo.repo_id}, list branches ${branches.items.length}`);
+  assert.ok(branches.items.some((b) => b.name === 'sdk-branch' && b.head === 'rev-sdk'));
+  log(`PASS create repository ${repo.repo_id}, create branch, list branches ${branches.items.length}`);
 
   const conflict = await client.createConflictSession({
     repository_id: repo.repo_id, branch_id: 'main', base: 'rev-base', local: 'rev-local', remote: 'rev-remote',
