@@ -3625,30 +3625,59 @@ impl Server {
             .store
             .lock()
             .map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?;
-        let mut items = Vec::new();
-        for (k, head) in &st.refs {
-            if let Some(branch) = k.strip_prefix(&prefix) {
-                let key = format!("{id}/{branch}");
-                let resolved_head = store
-                    .get_aggregate("branch", &key)
-                    .map_err(|e| {
-                        ApiError::new(500, "PERSIST_FAILED", format!("read branch aggregate: {e}"))
-                    })?
-                    .and_then(|rec| json::parse(&rec.state_json).ok())
-                    .and_then(|v| {
-                        v.get_str("head")
-                            .filter(|h| !h.is_empty())
-                            .map(|h| h.to_string())
-                    })
-                    .unwrap_or_else(|| head.clone());
-                items.push(Json::obj(vec![
+        let mut branches: BTreeMap<String, String> = st
+            .refs
+            .iter()
+            .filter_map(|(k, head)| {
+                k.strip_prefix(&prefix)
+                    .map(|branch| (branch.to_string(), head.clone()))
+            })
+            .collect();
+        let aggregates = store.list_aggregates("branch").map_err(|e| {
+            ApiError::new(
+                500,
+                "PERSIST_FAILED",
+                format!("list branch aggregates: {e}"),
+            )
+        })?;
+        let aggregate_prefix = format!("{id}/");
+        for rec in aggregates {
+            let Some(raw_branch) = rec.aggregate_id.strip_prefix(&aggregate_prefix) else {
+                continue;
+            };
+            let Some(parsed) = json::parse(&rec.state_json).ok() else {
+                continue;
+            };
+            if parsed
+                .get_str("repository_id")
+                .is_some_and(|repo| repo != id)
+            {
+                continue;
+            }
+            let branch = parsed
+                .get_str("name")
+                .filter(|name| !name.is_empty())
+                .unwrap_or(raw_branch)
+                .to_string();
+            let head = parsed
+                .get_str("head")
+                .filter(|h| !h.is_empty())
+                .map(|h| h.to_string())
+                .or_else(|| branches.get(&branch).cloned())
+                .unwrap_or_default();
+            branches.insert(branch, head);
+        }
+        let items: Vec<Json> = branches
+            .into_iter()
+            .map(|(branch, head)| {
+                Json::obj(vec![
                     ("branch_id", s(format!("{id}:{branch}"))),
                     ("name", s(branch)),
                     ("state", s("ACTIVE")),
-                    ("head", s(resolved_head)),
-                ]));
-            }
-        }
+                    ("head", s(head)),
+                ])
+            })
+            .collect();
         Ok(HttpResponse::json(
             200,
             Json::obj(vec![("items", Json::Arr(items))]),

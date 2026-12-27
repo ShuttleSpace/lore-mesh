@@ -1403,15 +1403,7 @@ fn durable_domain_aggregates_track_repository_and_branch() {
         ]),
     );
     assert_eq!(st, 200, "{}", out.dump());
-    let (st, _) = call(
-        t.addr,
-        "GET",
-        &format!("/v1/repositories/{repo}/branches"),
-        Some(&admin),
-        &Json::Null,
-    );
-    assert_eq!(st, 200);
-    let store = lo_state_store::Store::open(dir.join("state.db")).unwrap();
+    let mut store = lo_state_store::Store::open(dir.join("state.db")).unwrap();
     let repo_agg = store
         .get_aggregate("repository", &repo)
         .unwrap()
@@ -1424,6 +1416,39 @@ fn durable_domain_aggregates_track_repository_and_branch() {
         .expect("branch aggregate");
     assert!(branch_agg.version >= 1);
     assert!(branch_agg.state_json.contains("rev-agg"));
+    store
+        .save_aggregate(
+            "branch",
+            &format!("{repo}/feature"),
+            0,
+            &Json::obj(vec![
+                ("branch_id", Json::s(format!("{repo}:feature"))),
+                ("repository_id", Json::s(repo.clone())),
+                ("name", Json::s("feature")),
+                ("state", Json::s("ACTIVE")),
+                ("generation", Json::Num(2)),
+                ("head", Json::s("rev-feature")),
+            ])
+            .dump(),
+        )
+        .unwrap();
+    drop(store);
+    let (st, branches) = call(
+        t.addr,
+        "GET",
+        &format!("/v1/repositories/{repo}/branches"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", branches.dump());
+    let items = branches.get_arr("items").expect("branch items");
+    let names: Vec<&str> = items.iter().filter_map(|i| i.get_str("name")).collect();
+    assert_eq!(names, vec!["feature", "main"]);
+    let feature = items
+        .iter()
+        .find(|i| i.get_str("name") == Some("feature"))
+        .unwrap();
+    assert_eq!(feature.get_str("head"), Some("rev-feature"));
     drop(t);
     let _ = std::fs::remove_dir_all(&dir);
 }
