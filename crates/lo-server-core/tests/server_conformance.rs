@@ -1556,6 +1556,122 @@ fn branch_heads_read_from_domain_aggregates_survive_restart() {
 }
 
 #[test]
+fn repository_aggregates_are_authoritative_and_migrate_legacy_control_state() {
+    let dir = tmpdir("repo-aggregate-authority");
+    let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let srv1 = Arc::new(Server::new(cfg.clone()).unwrap());
+    let admin = srv1.admin_token().to_string();
+    let listener = srv1.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let s1 = Arc::clone(&srv1);
+    thread::spawn(move || s1.serve(listener));
+    let t = TestServer {
+        srv: Arc::clone(&srv1),
+        addr,
+        grpc_addr: None,
+        dir: dir.clone(),
+        admin: admin.clone(),
+    };
+    let repo1 = create_repo(&t, &admin, "aggregate-source-repo");
+    let (st, dup) = call(
+        t.addr,
+        "POST",
+        "/v1/repositories",
+        Some(&admin),
+        &Json::obj(vec![("name", Json::s("aggregate-source-repo"))]),
+    );
+    assert_eq!(st, 409, "{}", dup.dump());
+    assert_eq!(
+        dup.get("error").unwrap().get_str("code"),
+        Some("DUPLICATE_REPO")
+    );
+    let (st, got) = call(
+        t.addr,
+        "GET",
+        &format!("/v1/repositories/{repo1}"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", got.dump());
+    assert_eq!(got.get_str("name"), Some("aggregate-source-repo"));
+    let (st, listed) = call(t.addr, "GET", "/v1/repositories", Some(&admin), &Json::Null);
+    assert_eq!(st, 200, "{}", listed.dump());
+    assert!(listed
+        .get_arr("items")
+        .unwrap()
+        .iter()
+        .any(|r| r.get_str("repo_id") == Some(&repo1)));
+
+    // Inject an aggregate-only repository (no legacy control.repo entry) to prove
+    // the aggregate is the source of truth on read/list/conflict-session authz.
+    {
+        let mut store = lo_state_store::Store::open(dir.join("state.db")).unwrap();
+        store
+            .save_aggregate(
+                "repository",
+                "repo-agg-only",
+                0,
+                &Json::obj(vec![
+                    ("repo_id", Json::s("repo-agg-only")),
+                    ("name", Json::s("aggregate-only")),
+                    ("state", Json::s("ACTIVE")),
+                    ("generation", Json::Num(1)),
+                    ("origin", Json::s("NATIVE")),
+                    ("org_id", Json::s("org-default")),
+                    ("owner_subject", Json::s(admin.clone())),
+                    ("created_at", Json::Num(1)),
+                ])
+                .dump(),
+            )
+            .unwrap();
+    }
+    let srv2 = Arc::new(Server::new(cfg.clone()).unwrap());
+    let listener2 = srv2.bind().unwrap();
+    let addr2 = listener2.local_addr().unwrap();
+    let s2 = Arc::clone(&srv2);
+    thread::spawn(move || s2.serve(listener2));
+    let (st, got) = call(
+        addr2,
+        "GET",
+        "/v1/repositories/repo-agg-only",
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", got.dump());
+    assert_eq!(got.get_str("name"), Some("aggregate-only"));
+    let (st, listed) = call(addr2, "GET", "/v1/repositories", Some(&admin), &Json::Null);
+    assert_eq!(st, 200, "{}", listed.dump());
+    assert!(listed
+        .get_arr("items")
+        .unwrap()
+        .iter()
+        .any(|r| r.get_str("repo_id") == Some("repo-agg-only")));
+    let (st, branches) = call(
+        addr2,
+        "GET",
+        "/v1/repositories/repo-agg-only/branches",
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(st, 200, "{}", branches.dump());
+    let (st, conflict) = call(
+        addr2,
+        "POST",
+        "/v1/conflict-sessions",
+        Some(&admin),
+        &Json::obj(vec![
+            ("repository_id", Json::s("repo-agg-only")),
+            ("branch_id", Json::s("main")),
+            ("local", Json::s("rev-local")),
+            ("remote", Json::s("rev-remote")),
+        ]),
+    );
+    assert_eq!(st, 201, "{}", conflict.dump());
+    drop(t);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn partitioned_control_state_uses_versioned_aggregates_and_reloads() {
     let dir = tmpdir("partitioned");
     let cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());

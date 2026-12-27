@@ -315,6 +315,33 @@ pub trait CredentialProvider: Send + Sync {
     fn get(&self, key: &str) -> Result<String, ApiError>;
 }
 
+/// Durable repository/branch aggregate seam (P1-05). Aggregate snapshots are
+/// the source of truth; callers keep legacy control-state read paths for migration.
+pub trait RepositoryAggregateStore: Send + Sync {
+    fn get_repository_aggregate(&self, repo_id: &str) -> Result<Option<(u64, String)>, ApiError>;
+    fn list_repository_aggregates(&self) -> Result<Vec<(String, u64, String)>, ApiError>;
+    fn save_repository_aggregate(
+        &self,
+        repo_id: &str,
+        expected_version: u64,
+        state_json: &str,
+    ) -> Result<u64, ApiError>;
+    fn get_branch_aggregate(
+        &self,
+        repo_id: &str,
+        branch: &str,
+    ) -> Result<Option<(u64, String)>, ApiError>;
+    fn list_branch_aggregates(&self, repo_id: &str)
+        -> Result<Vec<(String, u64, String)>, ApiError>;
+    fn save_branch_aggregate(
+        &self,
+        repo_id: &str,
+        branch: &str,
+        expected_version: u64,
+        state_json: &str,
+    ) -> Result<u64, ApiError>;
+}
+
 #[derive(Debug)]
 pub struct ResourceBudget {
     limit: usize,

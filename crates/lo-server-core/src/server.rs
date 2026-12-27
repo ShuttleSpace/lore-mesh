@@ -1,7 +1,10 @@
 use crate::json::{self, Json};
 use crate::model::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use lo_api::{HostTaskExecutor, TaskHandle, Value};
+use lo_api::{
+    ApiError as LoApiError, ErrorCategory, HostTaskExecutor, RepositoryAggregateStore, TaskHandle,
+    Value,
+};
 use lo_domain::{
     ApprovalId, Branch, BranchId, BranchState, ConflictDecision, ConflictResolutionSession,
     ConflictSessionState, OperationId, RemoteId, ReplicaId, RepoId, Repository, RevisionId,
@@ -1258,6 +1261,162 @@ struct ConnectionGuard {
 impl Drop for ConnectionGuard {
     fn drop(&mut self) {
         self.active.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+impl RepositoryAggregateStore for Server {
+    fn get_repository_aggregate(&self, repo_id: &str) -> Result<Option<(u64, String)>, LoApiError> {
+        let store = self.store.lock().map_err(|_| {
+            LoApiError::new(
+                "PERSIST_FAILED",
+                ErrorCategory::Internal,
+                "control db lock poisoned",
+            )
+        })?;
+        let rec = store.get_aggregate("repository", repo_id).map_err(|e| {
+            LoApiError::new(
+                "PERSIST_FAILED",
+                ErrorCategory::Internal,
+                format!("read repository aggregate: {e}"),
+            )
+        })?;
+        Ok(rec.map(|r| (r.version, r.state_json)))
+    }
+
+    fn list_repository_aggregates(&self) -> Result<Vec<(String, u64, String)>, LoApiError> {
+        let store = self.store.lock().map_err(|_| {
+            LoApiError::new(
+                "PERSIST_FAILED",
+                ErrorCategory::Internal,
+                "control db lock poisoned",
+            )
+        })?;
+        let recs = store.list_aggregates("repository").map_err(|e| {
+            LoApiError::new(
+                "PERSIST_FAILED",
+                ErrorCategory::Internal,
+                format!("list repository aggregates: {e}"),
+            )
+        })?;
+        Ok(recs
+            .into_iter()
+            .map(|r| (r.aggregate_id, r.version, r.state_json))
+            .collect())
+    }
+
+    fn save_repository_aggregate(
+        &self,
+        repo_id: &str,
+        expected_version: u64,
+        state_json: &str,
+    ) -> Result<u64, LoApiError> {
+        let mut store = self.store.lock().map_err(|_| {
+            LoApiError::new(
+                "PERSIST_FAILED",
+                ErrorCategory::Internal,
+                "control db lock poisoned",
+            )
+        })?;
+        store
+            .save_aggregate("repository", repo_id, expected_version, state_json)
+            .map_err(|e| match e {
+                lo_state_store::StoreError::RevisionConflict { expected, actual } => {
+                    LoApiError::new(
+                        "CAS_CONFLICT",
+                        ErrorCategory::Conflict,
+                        format!(
+                            "repository aggregate conflict expected={expected} actual={actual}"
+                        ),
+                    )
+                }
+                other => LoApiError::new(
+                    "PERSIST_FAILED",
+                    ErrorCategory::Internal,
+                    format!("persist repository aggregate: {other}"),
+                ),
+            })
+    }
+
+    fn get_branch_aggregate(
+        &self,
+        repo_id: &str,
+        branch: &str,
+    ) -> Result<Option<(u64, String)>, LoApiError> {
+        let store = self.store.lock().map_err(|_| {
+            LoApiError::new(
+                "PERSIST_FAILED",
+                ErrorCategory::Internal,
+                "control db lock poisoned",
+            )
+        })?;
+        let key = format!("{repo_id}/{branch}");
+        let rec = store.get_aggregate("branch", &key).map_err(|e| {
+            LoApiError::new(
+                "PERSIST_FAILED",
+                ErrorCategory::Internal,
+                format!("read branch aggregate: {e}"),
+            )
+        })?;
+        Ok(rec.map(|r| (r.version, r.state_json)))
+    }
+
+    fn list_branch_aggregates(
+        &self,
+        repo_id: &str,
+    ) -> Result<Vec<(String, u64, String)>, LoApiError> {
+        let store = self.store.lock().map_err(|_| {
+            LoApiError::new(
+                "PERSIST_FAILED",
+                ErrorCategory::Internal,
+                "control db lock poisoned",
+            )
+        })?;
+        let recs = store.list_aggregates("branch").map_err(|e| {
+            LoApiError::new(
+                "PERSIST_FAILED",
+                ErrorCategory::Internal,
+                format!("list branch aggregates: {e}"),
+            )
+        })?;
+        let prefix = format!("{repo_id}/");
+        Ok(recs
+            .into_iter()
+            .filter(|r| r.aggregate_id.starts_with(&prefix))
+            .map(|r| (r.aggregate_id, r.version, r.state_json))
+            .collect())
+    }
+
+    fn save_branch_aggregate(
+        &self,
+        repo_id: &str,
+        branch: &str,
+        expected_version: u64,
+        state_json: &str,
+    ) -> Result<u64, LoApiError> {
+        let mut store = self.store.lock().map_err(|_| {
+            LoApiError::new(
+                "PERSIST_FAILED",
+                ErrorCategory::Internal,
+                "control db lock poisoned",
+            )
+        })?;
+        let key = format!("{repo_id}/{branch}");
+        store
+            .save_aggregate("branch", &key, expected_version, state_json)
+            .map_err(|e| match e {
+                lo_state_store::StoreError::RevisionConflict { expected, actual } => {
+                    LoApiError::new(
+                        "CAS_CONFLICT",
+                        ErrorCategory::Conflict,
+                        format!("branch aggregate conflict expected={expected} actual={actual}"),
+                    )
+                }
+                other => LoApiError::new(
+                    "PERSIST_FAILED",
+                    ErrorCategory::Internal,
+                    format!("persist branch aggregate: {other}"),
+                ),
+            })
     }
 }
 
@@ -2597,24 +2756,6 @@ fn store_api_error(e: lo_state_store::StoreError) -> ApiError {
     }
 }
 
-fn repo_access(st: &WebState, who: &Identity, repo_id: &str, write: bool) -> ApiResult<()> {
-    let repo = st
-        .repos
-        .get(repo_id)
-        .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "repository not found"))?;
-    let allowed = is_admin(who)
-        || repo.owner_subject == who.subject
-        || if write {
-            can_write_repo(who, repo_id)
-        } else {
-            can_read_repo(who, repo_id)
-        };
-    if !allowed {
-        return Err(ApiError::new(403, "FORBIDDEN", "repository access denied"));
-    }
-    Ok(())
-}
-
 fn need_version(body: &Json) -> ApiResult<u64> {
     match body.get_i64("expected_version") {
         Some(v) if v >= 0 => Ok(v as u64),
@@ -3536,7 +3677,26 @@ impl Server {
             ));
         }
         let name = need_str(&body, "name")?.to_string();
-        if st.repos.values().any(|r| r.name == name) {
+        let aggregate_names: Vec<String> = {
+            let store = self
+                .store
+                .lock()
+                .map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?;
+            store
+                .list_aggregates("repository")
+                .map_err(|e| {
+                    ApiError::new(
+                        500,
+                        "PERSIST_FAILED",
+                        format!("list repository aggregates: {e}"),
+                    )
+                })?
+                .into_iter()
+                .filter_map(|r| json::parse(&r.state_json).ok())
+                .filter_map(|v| v.get_str("name").map(str::to_string))
+                .collect()
+        };
+        if aggregate_names.iter().any(|n| n == &name) || st.repos.values().any(|r| r.name == name) {
             return Err(ApiError::new(
                 409,
                 "DUPLICATE_REPO",
@@ -3552,6 +3712,8 @@ impl Server {
             owner_subject: who.subject.clone(),
             created_at: now(),
         };
+        let repo_json = Self::repo_aggregate_json(&repo)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
         self.append_audit(
             &mut st,
             &who.subject,
@@ -3564,11 +3726,10 @@ impl Server {
             &repo_id,
         )
         .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+        RepositoryAggregateStore::save_repository_aggregate(self, &repo_id, 0, &repo_json)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e.message))?;
+        // Keep legacy in-memory/control-state projection for migration/read compat.
         st.repos.insert(repo_id.clone(), repo.clone());
-        if let Err(e) = self.ensure_repository_aggregate(&repo) {
-            st.repos.remove(&repo_id);
-            return Err(ApiError::new(500, "PERSIST_FAILED", e));
-        }
         self.add_event(
             &mut st,
             "repository.created",
@@ -3577,15 +3738,59 @@ impl Server {
             None,
             repo.to_json(),
         )
-        .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        .map_err(|e| {
+            st.repos.remove(&repo_id);
+            ApiError::new(500, "PERSIST_FAILED", e)
+        })?;
         Ok(HttpResponse::json(201, repo.to_json()))
+    }
+
+    fn repo_from_store_or_legacy(&self, st: &WebState, id: &str) -> ApiResult<Repo> {
+        if let Some((_v, json)) = RepositoryAggregateStore::get_repository_aggregate(self, id)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e.message))?
+        {
+            return Self::repo_from_aggregate_json(&json)
+                .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e));
+        }
+        st.repos
+            .get(id)
+            .cloned()
+            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "repository not found"))
+    }
+
+    fn repo_access(
+        &self,
+        st: &WebState,
+        who: &Identity,
+        repo_id: &str,
+        write: bool,
+    ) -> ApiResult<()> {
+        let repo = self.repo_from_store_or_legacy(st, repo_id)?;
+        let allowed = is_admin(who)
+            || repo.owner_subject == who.subject
+            || if write {
+                can_write_repo(who, &repo.repo_id)
+            } else {
+                can_read_repo(who, &repo.repo_id)
+            };
+        if !allowed {
+            return Err(ApiError::new(403, "FORBIDDEN", "repository access denied"));
+        }
+        Ok(())
     }
 
     fn list_repos(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
         let st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
-        let items: Vec<Json> = st
-            .repos
+        let mut by_id: BTreeMap<String, Repo> = st.repos.clone();
+        let aggregates = RepositoryAggregateStore::list_repository_aggregates(self)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e.message))?;
+        for (_, _ver, json) in aggregates {
+            if let Ok(repo) = Self::repo_from_aggregate_json(&json) {
+                by_id.insert(repo.repo_id.clone(), repo);
+            }
+        }
+        let items: Vec<Json> = by_id
             .values()
             .filter(|r| {
                 is_admin(&who) || r.owner_subject == who.subject || can_read_repo(&who, &r.repo_id)
@@ -3601,10 +3806,7 @@ impl Server {
     fn get_repo(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
         let st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
-        let repo = st
-            .repos
-            .get(id)
-            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "repository not found"))?;
+        let repo = self.repo_from_store_or_legacy(&st, id)?;
         if !(is_admin(&who) || repo.owner_subject == who.subject || can_read_repo(&who, id)) {
             return Err(ApiError::new(403, "FORBIDDEN", "repository read denied"));
         }
@@ -3614,17 +3816,8 @@ impl Server {
     fn list_branches(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
         let st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
-        if !st.repos.contains_key(id) {
-            return Err(ApiError::new(404, "NOT_FOUND", "repository not found"));
-        }
-        if !(is_admin(&who) || can_read_repo(&who, id)) {
-            return Err(ApiError::new(403, "FORBIDDEN", "repository read denied"));
-        }
+        self.repo_access(&st, &who, id, false)?;
         let prefix = format!("{id}\n");
-        let store = self
-            .store
-            .lock()
-            .map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?;
         let mut branches: BTreeMap<String, (String, String)> = st
             .refs
             .iter()
@@ -3633,19 +3826,13 @@ impl Server {
                     .map(|branch| (branch.to_string(), (head.clone(), "ACTIVE".to_string())))
             })
             .collect();
-        let aggregates = store.list_aggregates("branch").map_err(|e| {
-            ApiError::new(
-                500,
-                "PERSIST_FAILED",
-                format!("list branch aggregates: {e}"),
-            )
-        })?;
-        let aggregate_prefix = format!("{id}/");
-        for rec in aggregates {
-            let Some(raw_branch) = rec.aggregate_id.strip_prefix(&aggregate_prefix) else {
+        let aggregates = RepositoryAggregateStore::list_branch_aggregates(self, id)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e.message))?;
+        for (agg_id, _version, state_json) in aggregates {
+            let Some(raw_branch) = agg_id.strip_prefix(&format!("{id}/")) else {
                 continue;
             };
-            let Some(parsed) = json::parse(&rec.state_json).ok() else {
+            let Some(parsed) = json::parse(&state_json).ok() else {
                 continue;
             };
             if parsed
@@ -3693,14 +3880,7 @@ impl Server {
         let body = body_json(req)?;
         let mut st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
-        let repo = st
-            .repos
-            .get(id)
-            .cloned()
-            .ok_or_else(|| ApiError::new(404, "NOT_FOUND", "repository not found"))?;
-        if !(is_admin(&who) || repo.owner_subject == who.subject || can_write_repo(&who, id)) {
-            return Err(ApiError::new(403, "FORBIDDEN", "repository write denied"));
-        }
+        self.repo_access(&st, &who, id, true)?;
         let name = need_str(&body, "name")?.to_string();
         if name.trim().is_empty() || name.len() > 256 || name.contains(['\n', '\r']) {
             return Err(ApiError::new(
@@ -3714,19 +3894,9 @@ impl Server {
             return Err(ApiError::new(400, "VALIDATION", "head must be single-line"));
         }
         let key = ref_key(id, &name);
-        let agg_key = format!("{id}/{name}");
-        let existing = {
-            let store = self
-                .store
-                .lock()
-                .map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?;
-            store
-                .get_aggregate("branch", &agg_key)
-                .map_err(|e| {
-                    ApiError::new(500, "PERSIST_FAILED", format!("read branch aggregate: {e}"))
-                })?
-                .and_then(|rec| json::parse(&rec.state_json).ok())
-        };
+        let existing = RepositoryAggregateStore::get_branch_aggregate(self, id, &name)
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e.message))?
+            .and_then(|(_v, state_json)| json::parse(&state_json).ok());
         let existing_state = existing
             .as_ref()
             .and_then(|v| v.get_str("state").map(str::to_string));
@@ -3778,10 +3948,7 @@ impl Server {
         if !st.repos.contains_key(id) {
             return Err(ApiError::new(404, "NOT_FOUND", "repository not found"));
         }
-        let repo = st.repos.get(id).unwrap().clone();
-        if !(is_admin(&who) || repo.owner_subject == who.subject || can_write_repo(&who, id)) {
-            return Err(ApiError::new(403, "FORBIDDEN", "policy write denied"));
-        }
+        self.repo_access(&st, &who, id, true)?;
         let required = body.get_i64("required_approvals").unwrap_or(1);
         if !(0..=10).contains(&required) {
             return Err(ApiError::new(
@@ -3847,12 +4014,7 @@ impl Server {
         let body = body_json(req)?;
         let mut st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
-        if !st.repos.contains_key(id) {
-            return Err(ApiError::new(404, "NOT_FOUND", "repository not found"));
-        }
-        if !can_write_repo(&who, id) {
-            return Err(ApiError::new(403, "FORBIDDEN", "repository write denied"));
-        }
+        self.repo_access(&st, &who, id, true)?;
         let branch = need_str(&body, "branch")?.to_string();
         let revision = need_str(&body, "revision")?.to_string();
         let expires_at = body
@@ -4179,16 +4341,24 @@ impl Server {
                     let aggregate_head = self
                         .store
                         .lock()
-                        .map_err(|_| ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned"))?
+                        .map_err(|_| {
+                            ApiError::new(500, "PERSIST_FAILED", "control db lock poisoned")
+                        })?
                         .get_aggregate("branch", &key)
                         .map_err(|e| {
-                            ApiError::new(500, "PERSIST_FAILED", format!("read branch aggregate: {e}"))
+                            ApiError::new(
+                                500,
+                                "PERSIST_FAILED",
+                                format!("read branch aggregate: {e}"),
+                            )
                         })?
                         .and_then(|rec| json::parse(&rec.state_json).ok())
                         .and_then(|v| v.get_str("head").map(|h| h.to_string()));
                     let ref_head = st.refs.get(&key).cloned();
                     let observed_head = aggregate_head.or(ref_head);
-                    if status == "OUTCOME_UNKNOWN" && observed_head.as_deref() == Some(new_head.as_str()) {
+                    if status == "OUTCOME_UNKNOWN"
+                        && observed_head.as_deref() == Some(new_head.as_str())
+                    {
                         // Reconcile-by-probe: the ref/aggregate already reflects the publish.
                     } else {
                         return Err(ApiError::new(
@@ -4390,6 +4560,54 @@ impl Server {
         Ok(())
     }
 
+    fn repo_aggregate_json(repo: &Repo) -> Result<String, String> {
+        let id = RepoId::parse(repo.repo_id.clone())
+            .map_err(|e| format!("invalid repository id: {e}"))?;
+        let dom = Repository::new(id, repo.name.clone())
+            .map_err(|e| format!("invalid repository domain state: {e}"))?;
+        Ok(Json::obj(vec![
+            ("repo_id", Json::s(repo.repo_id.clone())),
+            ("name", Json::s(dom.name.clone())),
+            ("state", Json::s("ACTIVE")),
+            ("generation", Json::Num(dom.generation as i64)),
+            ("origin", Json::s("NATIVE")),
+            ("org_id", Json::s(repo.org_id.clone())),
+            ("owner_subject", Json::s(repo.owner_subject.clone())),
+            ("created_at", Json::Num(repo.created_at)),
+        ])
+        .dump())
+    }
+
+    fn repo_from_aggregate_json(state_json: &str) -> Result<Repo, String> {
+        let parsed =
+            json::parse(state_json).map_err(|e| format!("parse repository aggregate: {e}"))?;
+        let repo_id = parsed
+            .get_str("repo_id")
+            .ok_or("repository aggregate missing repo_id")?
+            .to_string();
+        let name = parsed
+            .get_str("name")
+            .ok_or("repository aggregate missing name")?
+            .to_string();
+        let org_id = parsed
+            .get_str("org_id")
+            .unwrap_or("org-default")
+            .to_string();
+        let owner_subject = parsed.get_str("owner_subject").unwrap_or("").to_string();
+        let created_at = parsed.get_i64("created_at").unwrap_or(0);
+        let id =
+            RepoId::parse(repo_id.clone()).map_err(|e| format!("invalid repository id: {e}"))?;
+        let _ = Repository::new(id, name.clone())
+            .map_err(|e| format!("invalid repository domain state: {e}"))?;
+        Ok(Repo {
+            repo_id,
+            name,
+            org_id,
+            owner_subject,
+            created_at,
+        })
+    }
+
     fn load_conflict_session(&self, id: &str) -> ApiResult<(ConflictResolutionSession, u64)> {
         let (v, rev) = self
             .load_aggregate_state("conflict_session", id)?
@@ -4435,7 +4653,7 @@ impl Server {
         let mut st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let repo_id = need_str(&body, "repository_id")?.to_string();
-        repo_access(&st, &who, &repo_id, true)?;
+        self.repo_access(&st, &who, &repo_id, true)?;
         let branch_id = BranchId::parse(need_str(&body, "branch_id")?)
             .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?;
         let local = RevisionId::parse(need_str(&body, "local")?)
@@ -4476,7 +4694,7 @@ impl Server {
         let st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let (session, _) = self.load_conflict_session(id)?;
-        repo_access(&st, &who, session.repository_id.as_str(), false)?;
+        self.repo_access(&st, &who, session.repository_id.as_str(), false)?;
         Ok(HttpResponse::json(200, conflict_session_json(&session)))
     }
 
@@ -4485,7 +4703,7 @@ impl Server {
         let mut st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let (mut session, agg_version) = self.load_conflict_session(id)?;
-        repo_access(&st, &who, session.repository_id.as_str(), true)?;
+        self.repo_access(&st, &who, session.repository_id.as_str(), true)?;
         let expected = need_version(&body)?;
         let decision_v = body
             .get("decision")
@@ -4524,7 +4742,7 @@ impl Server {
         let mut st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let (mut session, agg_version) = self.load_conflict_session(id)?;
-        repo_access(&st, &who, session.repository_id.as_str(), true)?;
+        self.repo_access(&st, &who, session.repository_id.as_str(), true)?;
         let expected = need_version(&body)?;
         let approval = ApprovalId::parse(need_str(&body, "approval")?)
             .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?;
@@ -4554,7 +4772,7 @@ impl Server {
         let mut st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let (mut session, agg_version) = self.load_conflict_session(id)?;
-        repo_access(&st, &who, session.repository_id.as_str(), true)?;
+        self.repo_access(&st, &who, session.repository_id.as_str(), true)?;
         let expected = need_version(&body)?;
         session.publish(expected).map_err(domain_api_error)?;
         self.save_conflict_session(&session, agg_version)?;
@@ -4580,7 +4798,7 @@ impl Server {
         let mut st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let (mut session, agg_version) = self.load_conflict_session(id)?;
-        repo_access(&st, &who, session.repository_id.as_str(), true)?;
+        self.repo_access(&st, &who, session.repository_id.as_str(), true)?;
         let expected = need_version(&body)?;
         session.cancel(expected).map_err(domain_api_error)?;
         self.save_conflict_session(&session, agg_version)?;
@@ -4606,7 +4824,7 @@ impl Server {
         let mut st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let repo_id = need_str(&body, "repository_id")?.to_string();
-        repo_access(&st, &who, &repo_id, true)?;
+        self.repo_access(&st, &who, &repo_id, true)?;
         let branch_id = BranchId::parse(need_str(&body, "branch_id")?)
             .map_err(|e| ApiError::new(400, "VALIDATION", e.to_string()))?;
         let remote_id = RemoteId::parse(need_str(&body, "remote_id")?)
@@ -4656,7 +4874,7 @@ impl Server {
         let st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let (session, _) = self.load_sync_session(id)?;
-        repo_access(&st, &who, session.plan.repository_id.as_str(), false)?;
+        self.repo_access(&st, &who, session.plan.repository_id.as_str(), false)?;
         Ok(HttpResponse::json(200, sync_session_json(&session)))
     }
 
@@ -4665,7 +4883,7 @@ impl Server {
         let mut st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let (mut session, agg_version) = self.load_sync_session(id)?;
-        repo_access(&st, &who, session.plan.repository_id.as_str(), true)?;
+        self.repo_access(&st, &who, session.plan.repository_id.as_str(), true)?;
         let expected = need_version(&body)?;
         let local_head = optional_revision(&body, "local_head")?;
         let remote_head = optional_revision(&body, "remote_head")?;
@@ -4705,7 +4923,7 @@ impl Server {
         let mut st = self.state.lock().unwrap();
         let who = authenticate(&st, req)?;
         let (mut session, agg_version) = self.load_sync_session(id)?;
-        repo_access(&st, &who, session.plan.repository_id.as_str(), true)?;
+        self.repo_access(&st, &who, session.plan.repository_id.as_str(), true)?;
         let expected = need_version(&body)?;
         let to = parse_sync_state(need_str(&body, "state")?)
             .map_err(|e| ApiError::new(400, "VALIDATION", e))?;
