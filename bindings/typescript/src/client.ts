@@ -1,7 +1,9 @@
 import type {
-  AuditVerify, Branch, BranchCreate, BranchList, Capability, CapabilityCreate, ConflictApproveRequest, ConflictResolveRequest,
-  ConflictSession, ConflictSessionCreate, Health, Identity, Repository, RepositoryCreate, SyncSession,
-  SyncSessionCreate, SyncStartRequest, SyncTransitionRequest, Task, TransferSession, Version,
+  Approval, ApprovalCreate, AuditVerify, Branch, BranchCreate, BranchList, Capability, CapabilityCreate,
+  ConflictApproveRequest, ConflictResolveRequest, ConflictSession, ConflictSessionCreate, Device, DeviceCreate,
+  Health, Identity, IdentityCreate, Operation, Org, OrgCreate, Policy, PublishRequest, Repository, RepositoryCreate,
+  SyncSession, SyncSessionCreate, SyncStartRequest, SyncTransitionRequest, Task, Team, TeamCreate, TransferFrame,
+  TransferSession, TransferSessionCreate, Version,
 } from './generated/openapi.js';
 import type { EventEnvelope } from './generated/events.js';
 import type { TokenProvider } from './auth.js';
@@ -105,4 +107,98 @@ export class LoClient {
     return streamEvents(this.transport, options);
   }
   verifyAudit(signal?: AbortSignal): Promise<AuditVerify> { return this.call('verifyAuditChain', { signal }); }
+
+  getOpenApi(signal?: AbortSignal): Promise<Record<string, unknown>> { return this.call('getOpenApi', { signal }); }
+  getOpenApiV1(signal?: AbortSignal): Promise<Record<string, unknown>> { return this.call('getOpenApiV1', { signal }); }
+  getOperation(operationId: string, signal?: AbortSignal): Promise<Operation> {
+    return this.call('getOperation', { path: { operation_id: operationId }, signal });
+  }
+
+  createIdentity(input: IdentityCreate, signal?: AbortSignal): Promise<Identity> {
+    return this.call('createIdentity', { body: input, signal });
+  }
+  listIdentities(signal?: AbortSignal): Promise<Record<string, unknown>> { return this.call('listIdentities', { signal }); }
+  revokeIdentity(id: string, signal?: AbortSignal): Promise<Identity> {
+    return this.call('revokeIdentity', { path: { id }, signal });
+  }
+  createDevice(input: DeviceCreate, signal?: AbortSignal): Promise<Device> {
+    return this.call('createDevice', { body: input, signal });
+  }
+  listDevices(signal?: AbortSignal): Promise<Record<string, unknown>> { return this.call('listDevices', { signal }); }
+  revokeDevice(id: string, signal?: AbortSignal): Promise<Device> {
+    return this.call('revokeDevice', { path: { id }, signal });
+  }
+
+  createOrg(input: OrgCreate, signal?: AbortSignal): Promise<Org> {
+    return this.call('createOrg', { body: input, signal });
+  }
+  listOrgs(signal?: AbortSignal): Promise<Record<string, unknown>> { return this.call('listOrgs', { signal }); }
+  recoverOrganizationKey(orgId: string, input: { recovery_key?: string; subject?: string } = {}, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    return this.call('recoverOrganizationKey', { path: { org_id: orgId }, body: input, signal });
+  }
+  rotateOrganizationRecoveryKey(orgId: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    return this.call('rotateOrganizationRecoveryKey', { path: { org_id: orgId }, signal });
+  }
+  createTeam(input: TeamCreate, signal?: AbortSignal): Promise<Team> {
+    return this.call('createTeam', { body: input, signal });
+  }
+  listTeams(signal?: AbortSignal): Promise<Record<string, unknown>> { return this.call('listTeams', { signal }); }
+
+  listRepositories(signal?: AbortSignal): Promise<Record<string, unknown>> { return this.call('listRepositories', { signal }); }
+  createApproval(repoId: string, input: ApprovalCreate, signal?: AbortSignal): Promise<Approval> {
+    return this.call('createApproval', { path: { repo_id: repoId }, body: input, signal });
+  }
+  revokeApproval(id: string, signal?: AbortSignal): Promise<Approval> {
+    return this.call('revokeApproval', { path: { id }, signal });
+  }
+  publishBranch(repoId: string, input: PublishRequest, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    return this.call('publishBranch', { path: { repo_id: repoId }, body: input, signal });
+  }
+  getPolicy(repoId: string, branch: string, signal?: AbortSignal): Promise<Policy> {
+    return this.call('getPolicy', { path: { repo_id: repoId, branch }, signal });
+  }
+  putPolicy(repoId: string, branch: string, input: Policy, signal?: AbortSignal): Promise<Policy> {
+    return this.call('putPolicy', { path: { repo_id: repoId, branch }, body: input, signal });
+  }
+
+  createTransferSession(input: TransferSessionCreate, signal?: AbortSignal): Promise<TransferSession> {
+    return this.call('createTransferSession', { body: input, signal });
+  }
+  getTransferSession(id: string, signal?: AbortSignal): Promise<TransferSession> {
+    return this.call('getTransferSession', { path: { id }, signal });
+  }
+  postTransferFrame(id: string, input: TransferFrame, signal?: AbortSignal): Promise<TransferSession> {
+    return this.call('postTransferFrame', { path: { id }, body: input, signal });
+  }
+  completeTransferSession(id: string, signal?: AbortSignal): Promise<TransferSession> {
+    return this.call('completeTransferSession', { path: { id }, signal });
+  }
+
+  executeBatch(input: {
+    operation_id: string; request_hash: string; allow_partial?: boolean;
+    items: Array<{ key: string; payload: string }>;
+  }, signal?: AbortSignal): Promise<{
+    operation_id?: string; partial?: boolean; results?: Array<{ kind?: string; value?: unknown }>;
+  }> {
+    return this.call('executeBatch', { body: input, signal });
+  }
+
+  listAuditEvents(signal?: AbortSignal): Promise<Record<string, unknown>> { return this.call('listAuditEvents', { signal }); }
+  rotateAuditKey(signal?: AbortSignal): Promise<Record<string, unknown>> { return this.call('rotateAuditKey', { signal }); }
+
+  approveDeviceAuthorization(input: { user_code?: string } = {}, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    return this.call('approveDeviceAuthorization', { body: input, signal });
+  }
+  startDeviceAuthorization(input: { client_id?: string; scope?: string } = {}, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    return this.call('startDeviceAuthorization', { body: input, signal });
+  }
+  authorizeOAuthCode(input: {
+    client_id?: string; redirect_uri?: string; state?: string; scope?: string;
+    code_challenge?: string; code_challenge_method?: string;
+  } = {}, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    return this.call('authorizeOAuthCode', { body: input, signal });
+  }
+  exchangeOAuthToken(input: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    return this.call('exchangeOAuthToken', { body: input, signal });
+  }
 }

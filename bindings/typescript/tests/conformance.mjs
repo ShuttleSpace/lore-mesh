@@ -26,6 +26,14 @@ function run(args) {
   return execFileSync(lo, args, { cwd: root, encoding: 'utf8', timeout: 30000 });
 }
 function jsonRun(args) { return JSON.parse(run(['--json', ...args])).data; }
+const clientSource = fs.readFileSync(path.join(here, '..', 'src', 'client.ts'), 'utf8');
+const openapiSource = fs.readFileSync(path.join(here, '..', 'src', 'generated', 'openapi.ts'), 'utf8');
+const wrapped = new Set([...clientSource.matchAll(/this\.call(?:<[^>]+>)?\('([^']+)'/g)].map((m) => m[1]));
+// streamEvents is implemented directly over SSE rather than this.call.
+wrapped.add('streamEvents');
+const declared = [...openapiSource.matchAll(/^  "(\w+)": \{ method:/gm)].map((m) => m[1]);
+assert.deepEqual([...wrapped].sort(), declared.sort(), 'every generated operation needs a client method');
+log('PASS client method parity for all 56 operations');
 async function waitHealth(base, timeoutMs = 8000) {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
