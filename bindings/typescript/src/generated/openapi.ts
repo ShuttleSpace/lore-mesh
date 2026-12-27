@@ -1,7 +1,7 @@
 // Generated from contracts/openapi/lo-control-plane-v1.yaml. Do not edit.
 export const contractVersion = "1.0.0";
 export const openapiVersion = "3.0.3";
-export const schemaNames = ["Operation","Health","Version","Error","IdentityCreate","Identity","DeviceCreate","Device","OrgCreate","Org","TeamCreate","Team","RepositoryCreate","Repository","Branch","BranchList","Policy","ApprovalCreate","Approval","PublishRequest","CapabilityCreate","Capability","TransferSessionCreate","TransferSession","TransferFrame","Event","EventList","AuditVerify","Task"] as const;
+export const schemaNames = ["Operation","Health","Version","Error","IdentityCreate","Identity","DeviceCreate","Device","OrgCreate","Org","TeamCreate","Team","RepositoryCreate","Repository","Branch","BranchList","Policy","ApprovalCreate","Approval","PublishRequest","CapabilityCreate","Capability","TransferSessionCreate","TransferSession","TransferFrame","Event","EventList","AuditVerify","Task","ConflictSessionCreate","ConflictResolveRequest","ConflictApproveRequest","VersionRequest","ConflictSession","SyncSessionCreate","SyncStartRequest","SyncTransitionRequest","SyncSession"] as const;
 
 export interface Operation {
   "operation_id": string;
@@ -197,29 +197,116 @@ export interface Task {
   "correlation_id"?: string;
 }
 
-export type OperationId = "approveDeviceAuthorization" | "authorizeOAuthCode" | "completeTransferSession" | "createApproval" | "createDevice" | "createIdentity" | "createOrg" | "createRepository" | "createTask" | "createTeam" | "createTransferCapability" | "createTransferSession" | "exchangeOAuthToken" | "executeBatch" | "getHealth" | "getOpenApi" | "getOpenApiV1" | "getOperation" | "getPolicy" | "getRepository" | "getTask" | "getTransferSession" | "getVersion" | "listAuditEvents" | "listBranches" | "listDevices" | "listEvents" | "listIdentities" | "listOrgs" | "listRepositories" | "listTeams" | "postTransferFrame" | "publishBranch" | "putPolicy" | "recoverOrganizationKey" | "revokeApproval" | "revokeDevice" | "revokeIdentity" | "rotateAuditKey" | "rotateOrganizationRecoveryKey" | "runTask" | "startDeviceAuthorization" | "streamEvents" | "verifyAuditChain" | "whoAmI";
+export interface ConflictSessionCreate {
+  "repository_id": string;
+  "branch_id": string;
+  "base"?: string;
+  "local": string;
+  "remote": string;
+}
+
+export interface ConflictResolveRequest {
+  "expected_version": number;
+  "decision": { "kind": "KEEP_LOCAL" | "KEEP_REMOTE" | "MERGED"; "revision"?: string; };
+  "rule_hash"?: string;
+  "validator"?: { "name": string; "version": string; "config_hash": string; };
+}
+
+export interface ConflictApproveRequest {
+  "expected_version": number;
+  "approval": string;
+}
+
+export interface VersionRequest {
+  "expected_version": number;
+}
+
+export interface ConflictSession {
+  "session_id": string;
+  "repository_id": string;
+  "branch_id": string;
+  "base"?: string;
+  "local": string;
+  "remote": string;
+  "state": "OPEN" | "RESOLVED" | "PUBLISHED" | "CANCELLED";
+  "version": number;
+  "decision"?: Record<string, unknown>;
+  "rule_hash"?: string;
+  "validator"?: Record<string, unknown>;
+  "approval"?: string;
+  "published_revision"?: string;
+}
+
+export interface SyncSessionCreate {
+  "repository_id": string;
+  "branch_id": string;
+  "remote_id": string;
+  "replica_id": string;
+  "local_head"?: string;
+  "remote_head"?: string;
+  "capabilities_hash": string;
+  "policy_hash": string;
+  "dependency_snapshot": string;
+}
+
+export interface SyncStartRequest {
+  "expected_version": number;
+  "local_head"?: string;
+  "remote_head"?: string;
+  "capabilities_hash": string;
+  "policy_hash": string;
+  "dependency_snapshot": string;
+}
+
+export interface SyncTransitionRequest {
+  "expected_version": number;
+  "state": "PLANNED" | "TRANSFERRING" | "VERIFYING" | "APPLYING" | "COMPLETED" | "PARTIAL_SUCCESS" | "FAILED" | "CANCELLED" | "OUTCOME_UNKNOWN";
+}
+
+export interface SyncSession {
+  "session_id": string;
+  "repository_id": string;
+  "branch_id": string;
+  "remote_id": string;
+  "replica_id": string;
+  "local_head"?: string;
+  "remote_head"?: string;
+  "capabilities_hash": string;
+  "policy_hash": string;
+  "dependency_snapshot": string;
+  "state": string;
+  "version": number;
+}
+
+export type OperationId = "approveConflictSession" | "approveDeviceAuthorization" | "authorizeOAuthCode" | "cancelConflictSession" | "completeTransferSession" | "createApproval" | "createConflictSession" | "createDevice" | "createIdentity" | "createOrg" | "createRepository" | "createSyncSession" | "createTask" | "createTeam" | "createTransferCapability" | "createTransferSession" | "exchangeOAuthToken" | "executeBatch" | "getConflictSession" | "getHealth" | "getOpenApi" | "getOpenApiV1" | "getOperation" | "getPolicy" | "getRepository" | "getSyncSession" | "getTask" | "getTransferSession" | "getVersion" | "listAuditEvents" | "listBranches" | "listDevices" | "listEvents" | "listIdentities" | "listOrgs" | "listRepositories" | "listTeams" | "postTransferFrame" | "publishBranch" | "publishConflictSession" | "putPolicy" | "recoverOrganizationKey" | "resolveConflictSession" | "revokeApproval" | "revokeDevice" | "revokeIdentity" | "rotateAuditKey" | "rotateOrganizationRecoveryKey" | "runTask" | "startDeviceAuthorization" | "startSyncSession" | "streamEvents" | "transitionSyncSession" | "verifyAuditChain" | "whoAmI";
 export interface OperationSpec { method: string; path: string; pathParams: readonly string[]; queryParams: readonly { name: string; type: string }[]; body: string | null; response: string }
 export const operations: Record<OperationId, OperationSpec> = {
+  "approveConflictSession": { method: "POST", path: "/v1/conflict-sessions/{session_id}/approve", pathParams: ["session_id"], queryParams: [], body: "ConflictApproveRequest", response: "ConflictSession" },
   "approveDeviceAuthorization": { method: "POST", path: "/v1/oauth/device/approve", pathParams: [], queryParams: [], body: "{ \"user_code\"?: string; }", response: "Record<string, unknown>" },
   "authorizeOAuthCode": { method: "POST", path: "/v1/oauth/authorize", pathParams: [], queryParams: [], body: "{ \"client_id\"?: string; \"redirect_uri\"?: string; \"state\"?: string; \"scope\"?: string; \"code_challenge\"?: string; \"code_challenge_method\"?: string; }", response: "Record<string, unknown>" },
+  "cancelConflictSession": { method: "POST", path: "/v1/conflict-sessions/{session_id}/cancel", pathParams: ["session_id"], queryParams: [], body: "VersionRequest", response: "ConflictSession" },
   "completeTransferSession": { method: "POST", path: "/v1/transfer/sessions/{id}/complete", pathParams: ["id"], queryParams: [], body: null, response: "TransferSession" },
   "createApproval": { method: "POST", path: "/v1/repositories/{repo_id}/approvals", pathParams: ["repo_id"], queryParams: [], body: "ApprovalCreate", response: "Approval" },
+  "createConflictSession": { method: "POST", path: "/v1/conflict-sessions", pathParams: [], queryParams: [], body: "ConflictSessionCreate", response: "ConflictSession" },
   "createDevice": { method: "POST", path: "/v1/devices", pathParams: [], queryParams: [], body: "DeviceCreate", response: "Device" },
   "createIdentity": { method: "POST", path: "/v1/identities", pathParams: [], queryParams: [], body: "IdentityCreate", response: "Identity" },
   "createOrg": { method: "POST", path: "/v1/orgs", pathParams: [], queryParams: [], body: "OrgCreate", response: "Org" },
   "createRepository": { method: "POST", path: "/v1/repositories", pathParams: [], queryParams: [], body: "RepositoryCreate", response: "Repository" },
+  "createSyncSession": { method: "POST", path: "/v1/sync-sessions", pathParams: [], queryParams: [], body: "SyncSessionCreate", response: "SyncSession" },
   "createTask": { method: "POST", path: "/v1/tasks", pathParams: [], queryParams: [], body: "{ \"correlation_id\"?: string; }", response: "Task" },
   "createTeam": { method: "POST", path: "/v1/teams", pathParams: [], queryParams: [], body: "TeamCreate", response: "Team" },
   "createTransferCapability": { method: "POST", path: "/v1/repositories/{repo_id}/capabilities", pathParams: ["repo_id"], queryParams: [], body: "CapabilityCreate", response: "Capability" },
   "createTransferSession": { method: "POST", path: "/v1/transfer/sessions", pathParams: [], queryParams: [], body: "TransferSessionCreate", response: "TransferSession" },
   "exchangeOAuthToken": { method: "POST", path: "/v1/oauth/token", pathParams: [], queryParams: [], body: "Record<string, unknown>", response: "Record<string, unknown>" },
   "executeBatch": { method: "POST", path: "/v1/batch", pathParams: [], queryParams: [], body: "{ \"operation_id\": string; \"request_hash\": string; \"allow_partial\"?: boolean; \"items\": Array<{ \"key\": string; \"payload\": string; }>; }", response: "{ \"operation_id\"?: string; \"partial\"?: boolean; \"results\"?: Array<{ \"kind\"?: string; \"value\"?: unknown; }>; }" },
+  "getConflictSession": { method: "GET", path: "/v1/conflict-sessions/{session_id}", pathParams: ["session_id"], queryParams: [], body: null, response: "ConflictSession" },
   "getHealth": { method: "GET", path: "/health", pathParams: [], queryParams: [], body: null, response: "Health" },
   "getOpenApi": { method: "GET", path: "/openapi.json", pathParams: [], queryParams: [], body: null, response: "Record<string, unknown>" },
   "getOpenApiV1": { method: "GET", path: "/v1/openapi.json", pathParams: [], queryParams: [], body: null, response: "Record<string, unknown>" },
   "getOperation": { method: "GET", path: "/v1/operations/{operation_id}", pathParams: ["operation_id"], queryParams: [], body: null, response: "Operation" },
   "getPolicy": { method: "GET", path: "/v1/repositories/{repo_id}/policies/{branch}", pathParams: ["repo_id","branch"], queryParams: [], body: null, response: "Policy" },
   "getRepository": { method: "GET", path: "/v1/repositories/{repo_id}", pathParams: ["repo_id"], queryParams: [], body: null, response: "Repository" },
+  "getSyncSession": { method: "GET", path: "/v1/sync-sessions/{session_id}", pathParams: ["session_id"], queryParams: [], body: null, response: "SyncSession" },
   "getTask": { method: "GET", path: "/v1/tasks/{task_id}", pathParams: ["task_id"], queryParams: [], body: null, response: "Task" },
   "getTransferSession": { method: "GET", path: "/v1/transfer/sessions/{id}", pathParams: ["id"], queryParams: [], body: null, response: "TransferSession" },
   "getVersion": { method: "GET", path: "/version", pathParams: [], queryParams: [], body: null, response: "Version" },
@@ -233,8 +320,10 @@ export const operations: Record<OperationId, OperationSpec> = {
   "listTeams": { method: "GET", path: "/v1/teams", pathParams: [], queryParams: [], body: null, response: "Record<string, unknown>" },
   "postTransferFrame": { method: "POST", path: "/v1/transfer/sessions/{id}/frames", pathParams: ["id"], queryParams: [], body: "TransferFrame", response: "TransferSession" },
   "publishBranch": { method: "POST", path: "/v1/repositories/{repo_id}/publish", pathParams: ["repo_id"], queryParams: [], body: "PublishRequest", response: "Record<string, unknown>" },
+  "publishConflictSession": { method: "POST", path: "/v1/conflict-sessions/{session_id}/publish", pathParams: ["session_id"], queryParams: [], body: "VersionRequest", response: "ConflictSession" },
   "putPolicy": { method: "PUT", path: "/v1/repositories/{repo_id}/policies/{branch}", pathParams: ["repo_id","branch"], queryParams: [], body: "Policy", response: "Policy" },
   "recoverOrganizationKey": { method: "POST", path: "/v1/orgs/{org_id}/recovery", pathParams: ["org_id"], queryParams: [], body: "{ \"recovery_key\"?: string; \"subject\"?: string; }", response: "Record<string, unknown>" },
+  "resolveConflictSession": { method: "POST", path: "/v1/conflict-sessions/{session_id}/resolve", pathParams: ["session_id"], queryParams: [], body: "ConflictResolveRequest", response: "ConflictSession" },
   "revokeApproval": { method: "POST", path: "/v1/approvals/{id}/revoke", pathParams: ["id"], queryParams: [], body: null, response: "Approval" },
   "revokeDevice": { method: "POST", path: "/v1/devices/{id}/revoke", pathParams: ["id"], queryParams: [], body: null, response: "Device" },
   "revokeIdentity": { method: "POST", path: "/v1/identities/{id}/revoke", pathParams: ["id"], queryParams: [], body: null, response: "Identity" },
@@ -242,7 +331,9 @@ export const operations: Record<OperationId, OperationSpec> = {
   "rotateOrganizationRecoveryKey": { method: "POST", path: "/v1/orgs/{org_id}/recovery/rotate", pathParams: ["org_id"], queryParams: [], body: null, response: "Record<string, unknown>" },
   "runTask": { method: "POST", path: "/v1/tasks/{task_id}/run", pathParams: ["task_id"], queryParams: [], body: "{ \"job\"?: \"echo\" | \"fail\" | \"unknown\"; }", response: "Task" },
   "startDeviceAuthorization": { method: "POST", path: "/v1/oauth/device_authorization", pathParams: [], queryParams: [], body: "{ \"client_id\"?: string; \"scope\"?: string; }", response: "Record<string, unknown>" },
+  "startSyncSession": { method: "POST", path: "/v1/sync-sessions/{session_id}/start", pathParams: ["session_id"], queryParams: [], body: "SyncStartRequest", response: "SyncSession" },
   "streamEvents": { method: "GET", path: "/v1/events/stream", pathParams: [], queryParams: [{ name: "ticket", type: "string" }, { name: "since", type: "number" }], body: null, response: "string" },
+  "transitionSyncSession": { method: "POST", path: "/v1/sync-sessions/{session_id}/transition", pathParams: ["session_id"], queryParams: [], body: "SyncTransitionRequest", response: "SyncSession" },
   "verifyAuditChain": { method: "GET", path: "/v1/audit/verify", pathParams: [], queryParams: [], body: null, response: "AuditVerify" },
   "whoAmI": { method: "GET", path: "/v1/whoami", pathParams: [], queryParams: [], body: null, response: "Identity" },
 };

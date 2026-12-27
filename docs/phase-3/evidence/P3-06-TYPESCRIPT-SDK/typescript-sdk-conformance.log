@@ -6,6 +6,8 @@ PASS structured validation error (400, code parsed from Error schema)
 PASS durable task create/get task-2 state=CREATED
 PASS durable task run echo and terminal 409 rejection
 PASS create repository repo-4, list branches 0
+PASS conflict session lifecycle through typed SDK methods
+PASS sync session lifecycle through typed SDK methods
 PASS capability query/guard (direction/object/max_bytes/expiry metadata)
 PASS data-plane boundary checks and protocol version negotiation
 PASS controlled transfer capability upload: 70000 bytes in 2 frames, state=REGISTERED

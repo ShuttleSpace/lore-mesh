@@ -93,6 +93,46 @@ try {
   assert.ok(Array.isArray(branches.items));
   log(`PASS create repository ${repo.repo_id}, list branches ${branches.items.length}`);
 
+  const conflict = await client.createConflictSession({
+    repository_id: repo.repo_id, branch_id: 'main', base: 'rev-base', local: 'rev-local', remote: 'rev-remote',
+  });
+  assert.equal(conflict.state, 'OPEN');
+  assert.equal((await client.getConflictSession(conflict.session_id)).session_id, conflict.session_id);
+  const resolved = await client.resolveConflictSession(conflict.session_id, {
+    expected_version: 1,
+    decision: { kind: 'KEEP_LOCAL', revision: 'rev-local' },
+    rule_hash: 'rule-sdk', validator: { name: 'merge', version: '1', config_hash: 'cfg-1' },
+  });
+  assert.equal(resolved.state, 'RESOLVED');
+  assert.equal(resolved.version, 2);
+  const approved = await client.approveConflictSession(conflict.session_id, { expected_version: 2, approval: 'apr-sdk' });
+  assert.equal(approved.state, 'RESOLVED');
+  assert.equal(approved.version, 3);
+  const published = await client.publishConflictSession(conflict.session_id, 3);
+  assert.equal(published.state, 'PUBLISHED');
+  assert.equal(published.published_revision, 'rev-local');
+  const cancellable = await client.createConflictSession({
+    repository_id: repo.repo_id, branch_id: 'main', local: 'rev-a', remote: 'rev-b',
+  });
+  assert.equal((await client.cancelConflictSession(cancellable.session_id, 1)).state, 'CANCELLED');
+  log('PASS conflict session lifecycle through typed SDK methods');
+
+  const sync = await client.createSyncSession({
+    repository_id: repo.repo_id, branch_id: 'main', remote_id: 'remote-sdk', replica_id: 'replica-sdk',
+    local_head: 'rev-local', remote_head: 'rev-remote', capabilities_hash: 'caps-1', policy_hash: 'policy-1',
+    dependency_snapshot: 'deps-1',
+  });
+  assert.equal(sync.state, 'PLANNED');
+  assert.equal((await client.getSyncSession(sync.session_id)).session_id, sync.session_id);
+  const syncStarted = await client.startSyncSession(sync.session_id, {
+    expected_version: 1, local_head: 'rev-local', remote_head: 'rev-remote',
+    capabilities_hash: 'caps-1', policy_hash: 'policy-1', dependency_snapshot: 'deps-1',
+  });
+  assert.equal(syncStarted.state, 'TRANSFERRING');
+  const verifying = await client.transitionSyncSession(sync.session_id, { expected_version: 2, state: 'VERIFYING' });
+  assert.equal(verifying.state, 'VERIFYING');
+  log('PASS sync session lifecycle through typed SDK methods');
+
   const payload = new Uint8Array(MAX_FRAME_PAYLOAD + 4464);
   for (let i = 0; i < payload.length; i++) payload[i] = i % 251;
   const cap = await client.createTransferCapability(repo.repo_id, {

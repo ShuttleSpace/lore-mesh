@@ -1,6 +1,7 @@
 import type {
-  AuditVerify, BranchList, Capability, CapabilityCreate, Health, Identity, Repository, RepositoryCreate,
-  Task, TransferSession, Version,
+  AuditVerify, BranchList, Capability, CapabilityCreate, ConflictApproveRequest, ConflictResolveRequest,
+  ConflictSession, ConflictSessionCreate, Health, Identity, Repository, RepositoryCreate, SyncSession,
+  SyncSessionCreate, SyncStartRequest, SyncTransitionRequest, Task, TransferSession, Version,
 } from './generated/openapi.js';
 import type { EventEnvelope } from './generated/events.js';
 import type { TokenProvider } from './auth.js';
@@ -39,6 +40,38 @@ export class LoClient {
   }
   listBranches(repoId: string, signal?: AbortSignal): Promise<BranchList> {
     return this.call('listBranches', { path: { repo_id: repoId }, signal });
+  }
+
+  createConflictSession(input: ConflictSessionCreate, signal?: AbortSignal): Promise<ConflictSession> {
+    return this.call('createConflictSession', { body: input, signal });
+  }
+  getConflictSession(sessionId: string, signal?: AbortSignal): Promise<ConflictSession> {
+    return this.call('getConflictSession', { path: { session_id: sessionId }, signal });
+  }
+  resolveConflictSession(sessionId: string, input: ConflictResolveRequest, signal?: AbortSignal): Promise<ConflictSession> {
+    return this.call('resolveConflictSession', { path: { session_id: sessionId }, body: input, signal });
+  }
+  approveConflictSession(sessionId: string, input: ConflictApproveRequest, signal?: AbortSignal): Promise<ConflictSession> {
+    return this.call('approveConflictSession', { path: { session_id: sessionId }, body: input, signal });
+  }
+  publishConflictSession(sessionId: string, expectedVersion: number, signal?: AbortSignal): Promise<ConflictSession> {
+    return this.call('publishConflictSession', { path: { session_id: sessionId }, body: { expected_version: expectedVersion }, signal });
+  }
+  cancelConflictSession(sessionId: string, expectedVersion: number, signal?: AbortSignal): Promise<ConflictSession> {
+    return this.call('cancelConflictSession', { path: { session_id: sessionId }, body: { expected_version: expectedVersion }, signal });
+  }
+
+  createSyncSession(input: SyncSessionCreate, signal?: AbortSignal): Promise<SyncSession> {
+    return this.call('createSyncSession', { body: input, signal });
+  }
+  getSyncSession(sessionId: string, signal?: AbortSignal): Promise<SyncSession> {
+    return this.call('getSyncSession', { path: { session_id: sessionId }, signal });
+  }
+  startSyncSession(sessionId: string, input: SyncStartRequest, signal?: AbortSignal): Promise<SyncSession> {
+    return this.call('startSyncSession', { path: { session_id: sessionId }, body: input, signal });
+  }
+  transitionSyncSession(sessionId: string, input: SyncTransitionRequest, signal?: AbortSignal): Promise<SyncSession> {
+    return this.call('transitionSyncSession', { path: { session_id: sessionId }, body: input, signal });
   }
 
   createTransferCapability(repoId: string, input: CapabilityCreate, signal?: AbortSignal): Promise<CapabilityHandle> {
