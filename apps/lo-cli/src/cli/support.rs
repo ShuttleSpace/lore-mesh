@@ -365,13 +365,6 @@ pub(crate) fn json_str(s: &str) -> String {
     format!("\"{}\"", escape(s))
 }
 
-pub(crate) fn optional_str(s: &Option<String>) -> String {
-    match s {
-        Some(v) => json_str(v),
-        None => "null".to_string(),
-    }
-}
-
 pub(crate) fn emit_progress(p: &Parsed, op: &str, e: &ProgressEvent) {
     if p.jsonl {
         eprintln!(
@@ -526,10 +519,6 @@ pub(crate) fn vcs_data(stdout: &str, stderr: &str, exit_code: i32) -> String {
         escape(stderr),
         exit_code
     )
-}
-
-pub(crate) fn map_path(err: impl std::fmt::Display) -> ApiError {
-    ApiError::new("INVALID_PATH", ErrorCategory::Validation, err.to_string())
 }
 
 pub(crate) fn path_from_arg(s: &str) -> PathBuf {

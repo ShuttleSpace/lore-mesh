@@ -62,7 +62,7 @@ pub(crate) fn recovery_cmd(p: &Parsed) -> Result<String, ApiError> {
             )
         })?;
         let live = default_db(p);
-        let mut check = Store::open(backup).map_err(map_store_error)?;
+        let check = Store::open(backup).map_err(map_store_error)?;
         let ok = check.integrity_check().map_err(map_store_error)?;
         if !ok {
             return Err(ApiError::new(
