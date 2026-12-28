@@ -33,6 +33,9 @@ pub(crate) fn workflow_cmd(p: &Parsed) -> Result<String, ApiError> {
         if child.db.is_none() {
             child.db = p.db.clone();
         }
+        if child.branch.is_none() {
+            child.branch = p.branch.clone();
+        }
         child.offline |= p.offline;
         child.non_interactive |= p.non_interactive;
         child.confirm |= p.confirm;

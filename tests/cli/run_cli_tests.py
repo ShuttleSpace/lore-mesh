@@ -224,6 +224,21 @@ def main():
     p = run(["--json", "--repo", str(ws), "workflow", str(bad_workflow)], 3, env=env)
     check(parse_envelope(p, "stderr")["error"]["code"] == "WORKFLOW_STEP_FAILED", "workflow stops at first failing step")
 
+    aggregate_workflow = tmp / "workflow-aggregates.json"
+    aggregate_workflow.write_text(json.dumps({"steps": [
+        {"argv": ["conflict", "create", "cfs-wf", "rev-a", "rev-b"]},
+        {"argv": ["sync-session", "create", "ss-wf", "remote-1", "replica-1", "caps-1", "policy-1", "deps-1"]},
+        {"argv": ["conflict", "show", "cfs-wf"]},
+    ]}))
+    p = run(["--json", "--repo", str(ws), "--branch", "feature-test", "workflow", str(aggregate_workflow)], 0, env=env)
+    obj = parse_envelope(p)
+    wsteps = obj["data"]["steps"]
+    check(wsteps[0]["result"]["state"] == "OPEN" and wsteps[1]["result"]["state"] == "PLANNED" and wsteps[2]["result"]["state"] == "OPEN", "workflow DSL persists conflict and sync aggregates")
+    check(wsteps[0]["result"]["branch_id"].endswith("-feature-test") and wsteps[1]["result"]["branch_id"].endswith("-feature-test"), "workflow DSL inherits branch selection")
+    with sqlite3.connect(tmp / "state" / "state.sqlite") as db:
+        wrows = db.execute("SELECT kind FROM domain_aggregates WHERE aggregate_id IN ('cfs-wf','ss-wf')").fetchall()
+    check(sorted(k for (k,) in wrows) == ["conflict_session", "sync_session"], "workflow DSL aggregates persist in state store")
+
     batch_file = tmp / "batch.json"
     batch_file.write_text(json.dumps({
         "operation_id": "batch-cli",
@@ -291,11 +306,12 @@ def main():
     p = run(["--json", "--repo", str(ws), "conflict", "cancel", "cfs-cli-cancel"], 0, env=env); obj = parse_envelope(p)
     check(obj["data"]["state"] == "CANCELLED" and obj["data"]["version"] == 2, "conflict cancel closes open session")
     p = run(["--json", "--repo", str(ws), "conflict", "list"], 0, env=env); obj = parse_envelope(p)
-    check(len(obj["data"]["sessions"]) == 2, "conflict list returns repository sessions")
+    listed = sorted(s["session_id"] for s in obj["data"]["sessions"])
+    check(listed == ["cfs-cli-cancel", "cfs-cli-test", "cfs-wf"], "conflict list returns repository sessions")
     record("conflict list", obj, "conflict_list", p)
     with sqlite3.connect(tmp / "state" / "state.sqlite") as db:
         crows = db.execute("SELECT aggregate_id, version, state_json FROM domain_aggregates WHERE kind='conflict_session'").fetchall()
-    check(len(crows) == 2 and any(r[0] == "cfs-cli-test" and r[1] == 4 and '"state":"PUBLISHED"' in r[2] for r in crows), "conflict lifecycle persists through conflict_session aggregate")
+    check(len(crows) == 3 and any(r[0] == "cfs-cli-test" and r[1] == 4 and '"state":"PUBLISHED"' in r[2] for r in crows), "conflict lifecycle persists through conflict_session aggregate")
 
     p = run(["--json", "--repo", str(ws), "--branch", "feature-test", "sync-session", "create", "ss-cli-test", "remote-1", "replica-1", "caps-1", "policy-1", "deps-1", "rev-local", "rev-remote"], 0, env=env); obj = parse_envelope(p)
     check(obj["data"]["state"] == "PLANNED" and obj["data"]["version"] == 1 and obj["data"]["local_head"] == "rev-local" and obj["data"]["branch_id"].endswith("-feature-test"), "sync-session create persists planned session")
@@ -311,7 +327,7 @@ def main():
     record("sync-session show", obj, "sync_session", p)
     with sqlite3.connect(tmp / "state" / "state.sqlite") as db:
         srows = db.execute("SELECT aggregate_id, version, state_json FROM domain_aggregates WHERE kind='sync_session'").fetchall()
-    check(len(srows) == 1 and srows[0][0] == "ss-cli-test" and srows[0][1] == 5 and '"state":"COMPLETED"' in srows[0][2], "sync lifecycle persists through sync_session aggregate")
+    check(len(srows) == 2 and any(r[0] == "ss-cli-test" and r[1] == 5 and '"state":"COMPLETED"' in r[2] for r in srows), "sync lifecycle persists through sync_session aggregate")
 
     # JSONL: same envelope shape, single line on stdout.
     p = run(["--jsonl", "version"], 0); check(p.stdout.count("\n") == 1, "jsonl stdout is one line")
