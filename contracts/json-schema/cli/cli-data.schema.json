@@ -513,6 +513,61 @@
           }
         }
       }
+    },
+    "conflict_session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["session_id", "repository_id", "branch_id", "base", "local", "remote", "version", "state", "decision", "rule_hash", "validator", "approval", "published_revision"],
+      "properties": {
+        "session_id": {"type": "string", "minLength": 1},
+        "repository_id": {"type": "string", "minLength": 1},
+        "branch_id": {"type": "string", "minLength": 1},
+        "base": {"type": ["string", "null"]},
+        "local": {"type": "string", "minLength": 1},
+        "remote": {"type": "string", "minLength": 1},
+        "version": {"type": "integer", "minimum": 1},
+        "state": {"type": "string", "enum": ["OPEN", "RESOLVED", "PUBLISHED", "CANCELLED"]},
+        "decision": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "revision"],
+              "properties": {
+                "kind": {"type": "string", "enum": ["KEEP_LOCAL", "KEEP_REMOTE", "MERGED"]},
+                "revision": {"type": "string", "minLength": 1}
+              }
+            }
+          ]
+        },
+        "rule_hash": {"type": ["string", "null"]},
+        "validator": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "version", "config_hash"],
+              "properties": {
+                "name": {"type": "string", "minLength": 1},
+                "version": {"type": "string", "minLength": 1},
+                "config_hash": {"type": "string", "minLength": 1}
+              }
+            }
+          ]
+        },
+        "approval": {"type": ["string", "null"]},
+        "published_revision": {"type": ["string", "null"]}
+      }
+    },
+    "conflict_list": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sessions"],
+      "properties": {
+        "sessions": {"type": "array", "items": {"$ref": "#/definitions/conflict_session"}}
+      }
     }
   },
   "oneOf": [
@@ -563,6 +618,12 @@
     },
     {
       "$ref": "#/definitions/workflow"
+    },
+    {
+      "$ref": "#/definitions/conflict_session"
+    },
+    {
+      "$ref": "#/definitions/conflict_list"
     }
   ]
 }

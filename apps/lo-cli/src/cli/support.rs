@@ -274,14 +274,8 @@ pub(crate) fn json_field<'a>(json: &'a str, key: &str) -> Option<&'a str> {
     }
 }
 
-pub(crate) fn record_branch_aggregate(
-    p: &Parsed,
-    name: &str,
-    target: BranchState,
-) -> Result<(), ApiError> {
-    let repo_id = record_repository_aggregate(p, &default_repo(p))?;
-    let repo_key = repo_id.as_str().to_string();
-    let safe_id: String = format!("{repo_key}-{name}")
+pub(crate) fn local_branch_id(repo_id: &RepoId, name: &str) -> Result<BranchId, ApiError> {
+    let safe_id: String = format!("{}-{name}", repo_id.as_str())
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '@') {
@@ -292,8 +286,18 @@ pub(crate) fn record_branch_aggregate(
         })
         .take(120)
         .collect();
-    let branch_id = BranchId::parse(safe_id)
-        .map_err(|e| ApiError::new("BRANCH_STATE", ErrorCategory::Internal, e.to_string()))?;
+    BranchId::parse(safe_id)
+        .map_err(|e| ApiError::new("BRANCH_STATE", ErrorCategory::Internal, e.to_string()))
+}
+
+pub(crate) fn record_branch_aggregate(
+    p: &Parsed,
+    name: &str,
+    target: BranchState,
+) -> Result<(), ApiError> {
+    let repo_id = record_repository_aggregate(p, &default_repo(p))?;
+    let repo_key = repo_id.as_str().to_string();
+    let branch_id = local_branch_id(&repo_id, name)?;
     let key = format!("{repo_key}/{name}");
     let mut store = crate::cli::operation_commands::open_store(p)?;
     let existing = store

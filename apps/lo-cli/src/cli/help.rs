@@ -163,6 +163,13 @@ const HELP_COMMANDS: &[HelpCommand] = &[
         usage: "lo verify",
     },
     HelpCommand {
+        name: "conflict",
+        group: HelpGroup::Collaborate,
+        en: "Create and resolve durable conflict sessions",
+        zh: "创建并解决持久化冲突会话",
+        usage: "lo conflict <command> [args...]",
+    },
+    HelpCommand {
         name: "fragment",
         group: HelpGroup::Collaborate,
         en: "Query metadata for a fragment",
@@ -725,6 +732,16 @@ const BUNDLE_CHILDREN: &[HelpNode] = &[
     HelpNode { name: "clone", group_en: "inspect and import", group_zh: "检查与导入", en: "Clone from a Bundle (deferred)", zh: "从 Bundle 克隆（暂缓）", usage: "lo bundle clone", options: &[], children: &[] },
 ];
 
+const CONFLICT_CHILDREN: &[HelpNode] = &[
+    HelpNode { name: "create", group_en: "session", group_zh: "会话", en: "Create an open conflict session", zh: "创建开放的冲突会话", usage: "lo conflict create <session-id> <local-rev> <remote-rev> [base] [--branch <name>]", options: &[OPT_BRANCH, OPT_REPO], children: &[] },
+    HelpNode { name: "show", group_en: "session", group_zh: "会话", en: "Show a conflict session", zh: "查看冲突会话", usage: "lo conflict show <session-id>", options: &[OPT_REPO], children: &[] },
+    HelpNode { name: "list", group_en: "session", group_zh: "会话", en: "List conflict sessions for this repository", zh: "列出当前仓库的冲突会话", usage: "lo conflict list", options: &[OPT_REPO], children: &[] },
+    HelpNode { name: "resolve", group_en: "resolution", group_zh: "解决", en: "Record a resolution decision and validator", zh: "记录解决决策与校验器", usage: "lo conflict resolve <session-id> <keep-local|keep-remote|merged> <revision> <rule-hash> <validator-name> <validator-version> <validator-config-hash>", options: &[OPT_REPO], children: &[] },
+    HelpNode { name: "approve", group_en: "resolution", group_zh: "解决", en: "Attach an approval to a resolved session", zh: "为已解决会话添加审批", usage: "lo conflict approve <session-id> <approval-id>", options: &[OPT_REPO], children: &[] },
+    HelpNode { name: "publish", group_en: "resolution", group_zh: "解决", en: "Publish a resolved session", zh: "发布已解决的会话", usage: "lo conflict publish <session-id>", options: &[OPT_REPO], children: &[] },
+    HelpNode { name: "cancel", group_en: "resolution", group_zh: "解决", en: "Cancel an open session", zh: "取消开放会话", usage: "lo conflict cancel <session-id>", options: &[OPT_REPO], children: &[] },
+];
+
 fn top_children(name: &str) -> &'static [HelpNode] {
     match name {
         "branch" => BRANCH_CHILDREN,
@@ -735,6 +752,7 @@ fn top_children(name: &str) -> &'static [HelpNode] {
         "operation" => OPERATION_CHILDREN,
         "server" => SERVER_CHILDREN,
         "bundle" => BUNDLE_CHILDREN,
+        "conflict" => CONFLICT_CHILDREN,
         _ => &[],
     }
 }
@@ -756,6 +774,7 @@ fn top_option_sets(name: &str) -> &'static [&'static [HelpOpt]] {
         "recovery" => &[OPT_DB, OPT_REPO],
         "server" => &[OPT_DATA_DIR, OPT_CONFIG_PATH, OPT_LISTEN],
         "bundle" => &[OPT_REPO],
+        "conflict" => &[OPT_REPO],
         "workflow" => &[OPT_DB, OPT_REPO],
         _ => &[],
     }

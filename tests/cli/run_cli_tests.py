@@ -274,6 +274,29 @@ def main():
     check(row is not None and row[1] == 2 and '"state":"ARCHIVED"' in row[2], "branch lifecycle persists through domain branch aggregate")
     check(repo_row is not None and '"state":"ACTIVE"' in repo_row[0], "branch lifecycle ensures repository aggregate exists")
 
+    p = run(["--json", "--repo", str(ws), "--branch", "feature-test", "conflict", "create", "cfs-cli-test", "rev-local", "rev-remote", "rev-base"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["state"] == "OPEN" and obj["data"]["branch_id"].endswith("-feature-test") and obj["data"]["version"] == 1, "conflict create persists open session")
+    p = run(["--json", "--repo", str(ws), "conflict", "resolve", "cfs-cli-test", "merged", "rev-merged", "rule-1", "validator", "1.0", "cfg-1"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["state"] == "RESOLVED" and obj["data"]["decision"]["kind"] == "MERGED" and obj["data"]["version"] == 2, "conflict resolve records decision and validator")
+    p = run(["--json", "--repo", str(ws), "conflict", "publish", "cfs-cli-test"], 5, env=env); obj = parse_envelope(p, "stderr")
+    check(obj["error"]["code"] == "CONFLICT_STATE", "merged conflict publish requires approval")
+    p = run(["--json", "--repo", str(ws), "conflict", "approve", "cfs-cli-test", "approval-1"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["approval"] == "approval-1" and obj["data"]["version"] == 3, "conflict approve records approval")
+    p = run(["--json", "--repo", str(ws), "conflict", "publish", "cfs-cli-test"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["state"] == "PUBLISHED" and obj["data"]["published_revision"] == "rev-merged" and obj["data"]["version"] == 4, "conflict publish records published revision")
+    p = run(["--json", "--repo", str(ws), "conflict", "show", "cfs-cli-test"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["state"] == "PUBLISHED" and len(obj["data"]["validator"]) == 3, "conflict show reloads durable session")
+    record("conflict show", obj, "conflict_session", p)
+    p = run(["--json", "--repo", str(ws), "conflict", "create", "cfs-cli-cancel", "rev-local-2", "rev-remote-2"], 0, env=env); parse_envelope(p)
+    p = run(["--json", "--repo", str(ws), "conflict", "cancel", "cfs-cli-cancel"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["state"] == "CANCELLED" and obj["data"]["version"] == 2, "conflict cancel closes open session")
+    p = run(["--json", "--repo", str(ws), "conflict", "list"], 0, env=env); obj = parse_envelope(p)
+    check(len(obj["data"]["sessions"]) == 2, "conflict list returns repository sessions")
+    record("conflict list", obj, "conflict_list", p)
+    with sqlite3.connect(tmp / "state" / "state.sqlite") as db:
+        crows = db.execute("SELECT aggregate_id, version, state_json FROM domain_aggregates WHERE kind='conflict_session'").fetchall()
+    check(len(crows) == 2 and any(r[0] == "cfs-cli-test" and r[1] == 4 and '"state":"PUBLISHED"' in r[2] for r in crows), "conflict lifecycle persists through conflict_session aggregate")
+
     # JSONL: same envelope shape, single line on stdout.
     p = run(["--jsonl", "version"], 0); check(p.stdout.count("\n") == 1, "jsonl stdout is one line")
     obj = parse_envelope(p); record("jsonl version", obj, "version", p)
@@ -343,6 +366,7 @@ def main():
         ("operation", "Request cancellation"),
         ("server", "Start the local Lo Server"),
         ("bundle", "Import a Bundle"),
+        ("conflict", "Create an open conflict session"),
     ]:
         p = run([parent, "--help"], 0, env={"LO_LANG": "en"})
         check("usage: lo " + parent in p.stdout and "Subcommands are:" in p.stdout and expected in p.stdout,
