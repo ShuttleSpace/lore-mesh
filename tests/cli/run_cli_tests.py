@@ -297,6 +297,22 @@ def main():
         crows = db.execute("SELECT aggregate_id, version, state_json FROM domain_aggregates WHERE kind='conflict_session'").fetchall()
     check(len(crows) == 2 and any(r[0] == "cfs-cli-test" and r[1] == 4 and '"state":"PUBLISHED"' in r[2] for r in crows), "conflict lifecycle persists through conflict_session aggregate")
 
+    p = run(["--json", "--repo", str(ws), "--branch", "feature-test", "sync-session", "create", "ss-cli-test", "remote-1", "replica-1", "caps-1", "policy-1", "deps-1", "rev-local", "rev-remote"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["state"] == "PLANNED" and obj["data"]["version"] == 1 and obj["data"]["local_head"] == "rev-local" and obj["data"]["branch_id"].endswith("-feature-test"), "sync-session create persists planned session")
+    p = run(["--json", "--repo", str(ws), "sync-session", "start", "ss-cli-test"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["state"] == "TRANSFERRING" and obj["data"]["version"] == 2, "sync-session start enters transferring")
+    for expected, state in [(3, "VERIFYING"), (4, "APPLYING"), (5, "COMPLETED")]:
+        p = run(["--json", "--repo", str(ws), "sync-session", "transition", "ss-cli-test", state.lower()], 0, env=env); obj = parse_envelope(p)
+        check(obj["data"]["state"] == state and obj["data"]["version"] == expected, f"sync-session transition reaches {state}")
+    p = run(["--json", "--repo", str(ws), "sync-session", "transition", "ss-cli-test", "APPLYING"], 5, env=env); obj = parse_envelope(p, "stderr")
+    check(obj["error"]["code"] == "SYNC_STATE", "sync-session rejects invalid transition")
+    p = run(["--json", "--repo", str(ws), "sync-session", "show", "ss-cli-test"], 0, env=env); obj = parse_envelope(p)
+    check(obj["data"]["state"] == "COMPLETED" and obj["data"]["version"] == 5, "sync-session show reloads durable session")
+    record("sync-session show", obj, "sync_session", p)
+    with sqlite3.connect(tmp / "state" / "state.sqlite") as db:
+        srows = db.execute("SELECT aggregate_id, version, state_json FROM domain_aggregates WHERE kind='sync_session'").fetchall()
+    check(len(srows) == 1 and srows[0][0] == "ss-cli-test" and srows[0][1] == 5 and '"state":"COMPLETED"' in srows[0][2], "sync lifecycle persists through sync_session aggregate")
+
     # JSONL: same envelope shape, single line on stdout.
     p = run(["--jsonl", "version"], 0); check(p.stdout.count("\n") == 1, "jsonl stdout is one line")
     obj = parse_envelope(p); record("jsonl version", obj, "version", p)
@@ -367,6 +383,7 @@ def main():
         ("server", "Start the local Lo Server"),
         ("bundle", "Import a Bundle"),
         ("conflict", "Create an open conflict session"),
+        ("sync-session", "Create a planned sync session"),
     ]:
         p = run([parent, "--help"], 0, env={"LO_LANG": "en"})
         check("usage: lo " + parent in p.stdout and "Subcommands are:" in p.stdout and expected in p.stdout,

@@ -15,7 +15,7 @@
     "contracts/c/lo_public.h": "6d6ea2c1cb91735ef6c44efcffc273e0c19ce59b490ebd3869258e8cd6e30a30",
     "contracts/events/event-envelope.schema.json": "700cd6ae4d6c735abc99280ec0b2019c350c12d50854171e427b4d7d3e3814b7",
     "contracts/frames/transfer-frame.schema.json": "95911a0c5536e3bda543530e4956fa1310f3fcf0ef856d5aec786276bd43fcfd",
-    "contracts/json-schema/cli/cli-data.schema.json": "67d00e6f1b9d340e31cb02384a12aa22d4e894720d04c0fe77d35a40796253f1",
+    "contracts/json-schema/cli/cli-data.schema.json": "046984cd42f9179de31eef502e9b76b9cc5e576dab2c71d23cd065e796d9136d",
     "contracts/json-schema/errors/api-error.schema.json": "37ec758fb3a8e4581e2200dac5ae65323522df130b43d3c355f49c74f10312f1",
     "contracts/json-schema/errors/cli-envelope.schema.json": "640e2e2f1846806877b1907fbe5a525fb6806c75afb1e4955c492532b1e38603",
     "contracts/json-schema/errors/exit-codes.json": "353f14d8b9a1d4b10d5a6fb3fe679db4a59bf26813b92f06583e6e216252ed3e",

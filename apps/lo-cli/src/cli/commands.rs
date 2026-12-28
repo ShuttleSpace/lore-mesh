@@ -379,6 +379,7 @@ pub(crate) fn execute(p: &Parsed) -> Result<String, ApiError> {
             let out = vcs.sync(&default_repo(p))?;
             Ok(vcs_data(&out.stdout, &out.stderr, out.exit_code))
         }
+        "sync-session" => crate::cli::sync_commands::sync_cmd(p),
         "verify" => {
             let out = vcs.verify(&default_repo(p))?;
             Ok(vcs_data(&out.stdout, &out.stderr, out.exit_code))

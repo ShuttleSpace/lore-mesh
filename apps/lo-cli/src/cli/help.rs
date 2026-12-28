@@ -156,6 +156,13 @@ const HELP_COMMANDS: &[HelpCommand] = &[
         usage: "lo sync",
     },
     HelpCommand {
+        name: "sync-session",
+        group: HelpGroup::Collaborate,
+        en: "Create and advance durable sync sessions",
+        zh: "创建并推进持久化同步会话",
+        usage: "lo sync-session <command> [args...]",
+    },
+    HelpCommand {
         name: "verify",
         group: HelpGroup::Collaborate,
         en: "Verify repository integrity",
@@ -742,6 +749,13 @@ const CONFLICT_CHILDREN: &[HelpNode] = &[
     HelpNode { name: "cancel", group_en: "resolution", group_zh: "解决", en: "Cancel an open session", zh: "取消开放会话", usage: "lo conflict cancel <session-id>", options: &[OPT_REPO], children: &[] },
 ];
 
+const SYNC_SESSION_CHILDREN: &[HelpNode] = &[
+    HelpNode { name: "create", group_en: "session", group_zh: "会话", en: "Create a planned sync session", zh: "创建计划中的同步会话", usage: "lo sync-session create <session-id> <remote-id> <replica-id> <capabilities-hash> <policy-hash> <dependency-snapshot> [local-head] [remote-head]", options: &[OPT_BRANCH, OPT_REPO], children: &[] },
+    HelpNode { name: "show", group_en: "session", group_zh: "会话", en: "Show a sync session", zh: "查看同步会话", usage: "lo sync-session show <session-id>", options: &[OPT_REPO], children: &[] },
+    HelpNode { name: "start", group_en: "lifecycle", group_zh: "生命周期", en: "Start a planned sync session", zh: "启动计划中的同步会话", usage: "lo sync-session start <session-id>", options: &[OPT_REPO], children: &[] },
+    HelpNode { name: "transition", group_en: "lifecycle", group_zh: "生命周期", en: "Transition a sync session state", zh: "转换同步会话状态", usage: "lo sync-session transition <session-id> <state>", options: &[OPT_REPO], children: &[] },
+];
+
 fn top_children(name: &str) -> &'static [HelpNode] {
     match name {
         "branch" => BRANCH_CHILDREN,
@@ -753,6 +767,7 @@ fn top_children(name: &str) -> &'static [HelpNode] {
         "server" => SERVER_CHILDREN,
         "bundle" => BUNDLE_CHILDREN,
         "conflict" => CONFLICT_CHILDREN,
+        "sync-session" => SYNC_SESSION_CHILDREN,
         _ => &[],
     }
 }
@@ -775,6 +790,7 @@ fn top_option_sets(name: &str) -> &'static [&'static [HelpOpt]] {
         "server" => &[OPT_DATA_DIR, OPT_CONFIG_PATH, OPT_LISTEN],
         "bundle" => &[OPT_REPO],
         "conflict" => &[OPT_REPO],
+        "sync-session" => &[OPT_REPO],
         "workflow" => &[OPT_DB, OPT_REPO],
         _ => &[],
     }

@@ -568,6 +568,25 @@
       "properties": {
         "sessions": {"type": "array", "items": {"$ref": "#/definitions/conflict_session"}}
       }
+    },
+    "sync_session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["session_id", "repository_id", "branch_id", "remote_id", "replica_id", "local_head", "remote_head", "capabilities_hash", "policy_hash", "dependency_snapshot", "state", "version"],
+      "properties": {
+        "session_id": {"type": "string", "minLength": 1},
+        "repository_id": {"type": "string", "minLength": 1},
+        "branch_id": {"type": "string", "minLength": 1},
+        "remote_id": {"type": "string", "minLength": 1},
+        "replica_id": {"type": "string", "minLength": 1},
+        "local_head": {"type": ["string", "null"]},
+        "remote_head": {"type": ["string", "null"]},
+        "capabilities_hash": {"type": "string", "minLength": 1},
+        "policy_hash": {"type": "string", "minLength": 1},
+        "dependency_snapshot": {"type": "string", "minLength": 1},
+        "state": {"type": "string", "enum": ["PLANNED", "TRANSFERRING", "VERIFYING", "APPLYING", "COMPLETED", "PARTIAL_SUCCESS", "FAILED", "CANCELLED", "OUTCOME_UNKNOWN"]},
+        "version": {"type": "integer", "minimum": 1}
+      }
     }
   },
   "oneOf": [
@@ -624,6 +643,9 @@
     },
     {
       "$ref": "#/definitions/conflict_list"
+    },
+    {
+      "$ref": "#/definitions/sync_session"
     }
   ]
 }
