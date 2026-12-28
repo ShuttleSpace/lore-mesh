@@ -454,7 +454,7 @@ type RepositoryVerifyFn = unsafe extern "C" fn(
 type ShutdownFn = unsafe extern "C" fn() -> i32;
 
 pub struct CapiLore {
-    lib: libloading::Library,
+    _lib: libloading::Library,
     create_repository: RepositoryCreateFn,
     file_stage: FileStageFn,
     revision_commit: RevisionCommitFn,
@@ -552,7 +552,7 @@ impl CapiLore {
                 .map_err(|e| CapiError(format!("symbol lore_shutdown: {e}")))?
         };
         Ok(Self {
-            lib,
+            _lib: lib,
             create_repository,
             file_stage,
             revision_commit,

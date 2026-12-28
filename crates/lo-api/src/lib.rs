@@ -531,12 +531,7 @@ impl JsonValue {
             _ => Err(format!("missing string field {key}")),
         }
     }
-    fn int_field(&self, key: &str) -> Result<i64, String> {
-        match self.get(key) {
-            Some(JsonValue::Int(v)) => Ok(*v),
-            _ => Err(format!("missing integer field {key}")),
-        }
-    }
+
     fn bool_field(&self, key: &str) -> Result<bool, String> {
         match self.get(key) {
             Some(JsonValue::Bool(v)) => Ok(*v),

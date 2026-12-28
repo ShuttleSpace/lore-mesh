@@ -522,7 +522,7 @@ impl WorkspaceIndex {
                 .create_new(true)
                 .open(&candidate)
             {
-                Ok(mut f) => {
+                Ok(f) => {
                     tmp = Some((candidate, f));
                     break;
                 }

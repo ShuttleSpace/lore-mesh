@@ -1486,7 +1486,7 @@ impl BundleWriter {
         let (tmp, mut f) = create_temp(path)?;
         let _tmp_guard = TempFilesGuard::from_path(&tmp);
         let mut hasher = Sha256::new();
-        let mut write_all =
+        let write_all =
             |bytes: &[u8], f: &mut File, hasher: &mut Sha256| -> Result<(), BundleError> {
                 f.write_all(bytes)
                     .map_err(|e| BundleError::Io(e.to_string()))?;
@@ -2162,7 +2162,6 @@ fn hash_slices(slices: &[VolumeSlice], start: u64, end: u64) -> Result<[u8; 32],
 
 #[derive(Debug)]
 pub struct BundleReader {
-    path: PathBuf,
     pub slices: Vec<VolumeSlice>,
     limits: BundleLimits,
     pub manifest: BundleManifest,
@@ -2246,10 +2245,10 @@ impl BundleReader {
         let base = (HEADER_LEN + manifest_len) as u64;
         let mut slices: Vec<VolumeSlice> = Vec::new();
         let mut footer = [0u8; FOOTER_LEN];
-        let mut index_offset;
-        let mut index_len;
-        let mut index_count;
-        let mut bundle_hash: [u8; 32];
+        let index_offset;
+        let index_len;
+        let index_count;
+        let bundle_hash: [u8; 32];
         if manifest.volumes.is_empty() {
             if paths.len() != 1 || !allow_multi && false {
                 return Err(BundleError::InvalidContainer(
@@ -2451,7 +2450,6 @@ impl BundleReader {
             }
         }
         Ok(Self {
-            path: path.to_path_buf(),
             slices,
             limits,
             manifest,

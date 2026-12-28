@@ -115,7 +115,7 @@ pub(crate) fn recovery_cmd(p: &Parsed) -> Result<String, ApiError> {
 
 pub(crate) fn operation_cmd(p: &Parsed) -> Result<String, ApiError> {
     let sub = p.args.first().map(|s| s.as_str()).unwrap_or("");
-    let mut store = open_store(p)?;
+    let store = open_store(p)?;
     match sub {
         "query" | "status" => {
             if let Some(id) = &p.operation {
