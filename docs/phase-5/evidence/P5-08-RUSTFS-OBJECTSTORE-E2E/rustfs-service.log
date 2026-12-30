@@ -1,0 +1,21 @@
+== docker ps ==
+loremesh-rustfs Up 12 minutes rustfs/rustfs:latest 127.0.0.1:19000->9000/tcp, 127.0.0.1:19001->9001/tcp
+== docker inspect ==
+image=rustfs/rustfs:latest status=running started=2026-12-30T16:28:40.217009737Z
+== rustfs logs tail ==
+Initializing data directories: /data
+Initializing log directory: /logs
+Starting: /usr/bin/rustfs  /data
+== bucket cors ==
+<?xml version="1.0" encoding="UTF-8"?>
+<CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><CORSRule><AllowedHeader>*</AllowedHeader><AllowedMethod>GET</AllowedMethod><AllowedMethod>PUT</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedOrigin>*</AllowedOrigin><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>600</MaxAgeSeconds></CORSRule></CORSConfiguration>
+
+== bucket objects ==
+[2026-12-31 00:34:23 CST]   648B STANDARD p5-08-e2e/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/demo.lbundle
+[2026-12-31 00:34:23 CST]   648B STANDARD p5-08-e2e/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/presigned.lbundle
+[2026-12-31 00:34:23 CST]   648B STANDARD p5-08-e2e/lore-mesh/v1/repos/repo-2/replicas/replica-a/bundles/demo.lbundle
+[2026-12-31 00:34:23 CST]    15B STANDARD p5-08-e2e/lore-mesh/v1/wasm-repos/repo-1/replicas/replica-a/bundles/snap-1.lmb
+[2026-12-31 00:30:28 CST]   648B STANDARD prefix/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/demo.lbundle
+[2026-12-31 00:30:28 CST]   648B STANDARD prefix/lore-mesh/v1/repos/repo-2/replicas/replica-a/bundles/demo.lbundle
+[2026-12-31 00:40:55 CST] 4.1KiB STANDARD prefix/lore-mesh/v1/wasm-repos/repo-browser-sync/replicas/replica-a/bundles/base.lmb
+[2026-12-31 00:40:55 CST] 5.0KiB STANDARD prefix/lore-mesh/v1/wasm-repos/repo-browser-sync/replicas/replica-a/bundles/origin-change.lmb

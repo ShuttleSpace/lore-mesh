@@ -1,0 +1,37 @@
+== rustfs container ==
+loremesh-rustfs Up 5 minutes rustfs/rustfs:latest 127.0.0.1:19000->9000/tcp, 127.0.0.1:19001->9001/tcp
+== export bundle ==
+{"exported":true,"output":"demo.lbundle","bundle_id":"demo","objects":1,"index_entries":1,"job_state":"COMPLETED"}
+local sha256: d5de7d1344b495b4cf207b181c288d36af74059d5d9d588dbe8b0d5ae0241ee9
+== push same bundle to repo-1 and repo-2 ==
+{"published":true,"repo_id":"repo-1","replica":"replica-a","name":"demo.lbundle","key":"p5-08-e2e/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/demo.lbundle","size":648,"content_sha256":"d5de7d1344b495b4cf207b181c288d36af74059d5d9d588dbe8b0d5ae0241ee9"}
+{"published":true,"repo_id":"repo-2","replica":"replica-a","name":"demo.lbundle","key":"p5-08-e2e/lore-mesh/v1/repos/repo-2/replicas/replica-a/bundles/demo.lbundle","size":648,"content_sha256":"d5de7d1344b495b4cf207b181c288d36af74059d5d9d588dbe8b0d5ae0241ee9"}
+== list repo-1 / repo-2 ==
+{"repo_id":"repo-1","replica":"replica-a","count":1,"objects":[{"key":"p5-08-e2e/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/demo.lbundle","size":648}]}
+{"repo_id":"repo-2","replica":"replica-a","count":1,"objects":[{"key":"p5-08-e2e/lore-mesh/v1/repos/repo-2/replicas/replica-a/bundles/demo.lbundle","size":648}]}
+== pull repo-1 via list ==
+{"pulled":1,"repo_id":"repo-1","replica":"replica-a","files":[{"name":"demo.lbundle","path":"pulled/demo.lbundle","size":648,"content_sha256":"d5de7d1344b495b4cf207b181c288d36af74059d5d9d588dbe8b0d5ae0241ee9","bundle_verified":true}]}
+pulled sha256: d5de7d1344b495b4cf207b181c288d36af74059d5d9d588dbe8b0d5ae0241ee9
+== pull missing bundle (expect NOT_FOUND with message) ==
+OBJECT_STORE_ERROR: The specified key does not exist.
+exit=8
+== list missing bucket (expect NoSuchBucket message) ==
+OBJECT_STORE_ERROR: object store returned HTTP 404 (NoSuchBucket): The specified bucket does not exist
+exit=8
+== presign bundle PUT/GET + curl roundtrip ==
+presign PUT: {"method":"PUT","kind":"bundle","repo_id":"repo-1","replica":"replica-a","name":"presigned.lbundle","key":"lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/presigned.lbundle","expires_in":900,"url":"http://127.0.0.1:19000/lore-mesh-test/p5-08-e2e/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/presigned.lbundle?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=test-access-key-id%2F20261230%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261230T163423Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=21604658c17c1efbc9de1f825e23ea8877883cfd3d0ea574e7fec5a4cabd9743"}
+curl presigned PUT HTTP 200
+presign GET: {"method":"GET","kind":"bundle","repo_id":"repo-1","replica":"replica-a","name":"presigned.lbundle","key":"lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/presigned.lbundle","expires_in":900,"url":"http://127.0.0.1:19000/lore-mesh-test/p5-08-e2e/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/presigned.lbundle?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=test-access-key-id%2F20261230%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261230T163423Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=6e4171b448a30d11b2b22012891fafda98cef1fda7b881ec17f4c95a7b010b97"}
+curl presigned GET HTTP 200
+fetched sha256: d5de7d1344b495b4cf207b181c288d36af74059d5d9d588dbe8b0d5ae0241ee9
+== presign wasm PUT and verify namespace isolation ==
+presign wasm PUT: {"method":"PUT","kind":"wasm","repo_id":"repo-1","replica":"replica-a","name":"snap-1.lmb","key":"lore-mesh/v1/wasm-repos/repo-1/replicas/replica-a/bundles/snap-1.lmb","expires_in":900,"url":"http://127.0.0.1:19000/lore-mesh-test/p5-08-e2e/lore-mesh/v1/wasm-repos/repo-1/replicas/replica-a/bundles/snap-1.lmb?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=test-access-key-id%2F20261230%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261230T163423Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=ad6666a14085e134e42b5f956cc30613ba06292f063e9734b021f817c5887d35"}
+curl wasm PUT HTTP 200
+== list repo-1 after presigned bundle (must be 2, wasm namespace excluded) ==
+{"repo_id":"repo-1","replica":"replica-a","count":2,"objects":[{"key":"p5-08-e2e/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/demo.lbundle","size":648},{"key":"p5-08-e2e/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/presigned.lbundle","size":648}]}
+== mc ls objects under prefix ==
+[2026-12-31 00:34:23 CST]   648B STANDARD lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/demo.lbundle
+[2026-12-31 00:34:23 CST]   648B STANDARD lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/presigned.lbundle
+[2026-12-31 00:34:23 CST]   648B STANDARD lore-mesh/v1/repos/repo-2/replicas/replica-a/bundles/demo.lbundle
+[2026-12-31 00:34:23 CST]    15B STANDARD lore-mesh/v1/wasm-repos/repo-1/replicas/replica-a/bundles/snap-1.lmb
+== done ==

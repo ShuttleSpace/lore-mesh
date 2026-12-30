@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0",
+  "id": "P5-08-RUSTFS-OBJECTSTORE-E2E",
+  "title": "本地 RustFS 对象存储多端验证（CLI/Web）与 list 路径修复",
+  "phase": "Phase 5",
+  "status": "REVIEW",
+  "priority": "P2",
+  "risk_level": "MEDIUM",
+  "owner_role": "Platform Lead",
+  "depends_on": [
+    "P5-04-OBJECT-STORE-PEER",
+    "P5-07-WEB-OBJECTSTORE-URL-SYNC"
+  ],
+  "parallel_group": null,
+  "objective": "用本地 Docker RustFS 作为真实 S3 兼容服务，验证 CLI（头签名与预签名）和 Web（headless Chromium + WASM）两端对象存储能力，并修复真实 S3 语义下暴露的 list 请求路径与 404 映射缺陷。",
+  "scope": [
+    "修复 lo-remote-objectstore 的 ListObjectsV2 请求路径：path-style 必须请求 /bucket?list-type=2&prefix=...，不能把 key_prefix 拼入路径；同步修正 404 NoSuchKey/NoSuchBucket 映射与 head_object 缺失对象语义。",
+    "为 bindings/web/tests/browser.mjs 增加可选真实对象存储模式（CLI 生成预签名 URL），默认假 S3 行为保持不变。",
+    "本地 Docker 启动 rustfs/rustfs:latest，配置测试桶与 CORS，运行 CLI push/list/pull/presign 以及 Chromium 预签名 PUT/GET/import/sync 端到端验证。",
+    "记录证据并刷新受影响的 P5-04/P5-07 证据日志。"
+  ],
+  "allowed_paths": [
+    "crates/lo-remote-objectstore/**",
+    "bindings/web/**",
+    "docs/phase-5/evidence/P5-08-RUSTFS-OBJECTSTORE-E2E/**",
+    "docs/phase-5/evidence/P5-04-OBJECT-STORE-PEER/**",
+    "docs/phase-5/evidence/P5-07-WEB-OBJECTSTORE-URL-SYNC/**",
+    "work-packages/phase-5/**"
+  ],
+  "forbidden_paths": [],
+  "assumptions": [
+    "RustFS 运行在 127.0.0.1:19000（API）与 127.0.0.1:19001（控制台），使用本地合成测试凭证与 /tmp 数据卷。",
+    "真实 S3 兼容服务与本地假 S3 的差异以 S3 协议为准：虚拟主机与路径风格均需先生成合法桶级路径，列表前缀只放在 query 的 prefix 参数中。",
+    "浏览器不持有长期凭据，只使用 CLI 生成的短时 SigV4 预签名 URL。"
+  ],
+  "acceptance_criteria": [
+    "ListObjectsV2 在 path-style 和 virtual-hosted 模式下均请求桶级路径，前缀只通过 query 传递；单元与集成测试覆盖 RustFS 响应 XML。",
+    "404 NoSuchKey 映射为 NotFound（带消息），NoSuchBucket/NoSuchVersion 保留 Status 错误码与消息；head_object 对缺失对象返回 None。",
+    "本地 RustFS 上 CLI 完成多仓库 push/list 隔离、pull 校验与 sha256 一致、预签名 PUT/GET 往返及 wasm 命名空间隔离。",
+    "本地 RustFS 上 headless Chromium 通过真实预签名 URL 完成 publishBundle、importBundleFromUrl 与 syncBundleFromUrl，且默认假 S3 浏览器测试保持通过。",
+    "lo-dev check/test/test-conformance、证据 schema、work package 校验全部通过。"
+  ],
+  "verification": [
+    "cargo test -p lo-remote-objectstore --offline",
+    "docker run RustFS + mc bucket/cors setup",
+    "lo objectstore push/list/pull/presign + curl against RustFS",
+    "LORE_MESH_E2E_TARGET=... LORE_MESH_E2E_ENDPOINT=... node bindings/web/tests/browser.mjs",
+    "node bindings/web/tests/browser.mjs",
+    "python3 tools/lo-dev check",
+    "python3 tools/lo-dev test",
+    "python3 tools/lo-dev test-conformance",
+    "python3 tests/conformance/test_evidence_schema.py",
+    "python3 tools/agent/wp_validate.py work-packages/phase-5/*.json"
+  ],
+  "expected_evidence": [
+    "rustfs-service.log",
+    "cli-rustfs-e2e.log",
+    "browser-rustfs.log",
+    "objectstore-tests.log",
+    "lo-dev-check.log",
+    "lo-dev-test.log",
+    "lo-dev-test-conformance.log",
+    "evidence-schema-tests.log",
+    "wp-validate.log",
+    "summary.json",
+    "README.md"
+  ],
+  "resource_budget": {
+    "network": "loopback only (Docker RustFS on 127.0.0.1:19000/19001; Chromium local)",
+    "credentials": "synthetic local test values only",
+    "destructive_actions": "none (fresh p5-08-e2e prefix in dedicated test bucket)",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "测试对象位于本地 RustFS 测试桶 lore-mesh-test 的 p5-08-e2e/prefix 前缀，删除容器与 /tmp 数据卷即可清理；代码改动为 list 路径/错误映射修复与浏览器测试参数化，回滚即可恢复。",
+  "blocker_policy": "真实 AWS S3/R2/OSS/COS 账号、TLS 端点以及 Android/iOS/macOS/OHOS 原生对象存储封装不在本次范围；如未提供真实云凭据，仅报告本地 RustFS 与 CLI/Web 证据。",
+  "forbidden_actions": [
+    "把本地合成凭据或测试桶当作真实云厂商验证",
+    "把 RustFS 验证结果宣称为 AWS/R2/OSS/COS 生产验证",
+    "仅靠模型声明标记 PASSED"
+  ]
+}

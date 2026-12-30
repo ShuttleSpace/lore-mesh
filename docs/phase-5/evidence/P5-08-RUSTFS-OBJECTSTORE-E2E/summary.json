@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P5-08-RUSTFS-OBJECTSTORE-E2E",
+  "status": "REVIEW",
+  "generated_at": "2026-12-30T16:41:15Z",
+  "scope": "Local Docker RustFS S3-compatible end-to-end verification for CLI and Web/WASM object-store peer",
+  "granularity": {
+    "backend": "multi-repository (one bucket/prefix hosts many repositories)",
+    "bundle_namespace": "<prefix>/lore-mesh/v1/repos/<repo_id>/replicas/<replica_id>/bundles/<name>",
+    "browser_namespace": "<prefix>/lore-mesh/v1/wasm-repos/<repo_id>/replicas/<replica_id>/bundles/<name>",
+    "publish_unit": "one immutable bundle object per (repo_id, replica_id, name)"
+  },
+  "bug_fixes": [
+    "ListObjectsV2 now targets the bucket path (/bucket?list-type=2&prefix=...) instead of /bucket/prefix/?...",
+    "404 NoSuchKey maps to NotFound; NoSuchBucket/NoSuchVersion remain Status errors with code and message",
+    "head_object returns Ok(None) for missing objects, including bodyless HTTP 404 HEAD responses"
+  ],
+  "checks": [
+    { "name": "rustfs_docker_service_and_bucket_cors", "status": "PASS", "log": "rustfs-service.log" },
+    { "name": "objectstore_unit_and_integration_tests", "status": "PASS", "log": "objectstore-tests.log" },
+    { "name": "cli_signed_push_list_pull_rustfs", "status": "PASS", "log": "cli-rustfs-e2e.log" },
+    { "name": "cli_presigned_curl_put_get_rustfs", "status": "PASS", "log": "cli-rustfs-e2e.log" },
+    { "name": "cli_wasm_namespace_isolation_rustfs", "status": "PASS", "log": "cli-rustfs-e2e.log" },
+    { "name": "browser_presigned_put_import_sync_rustfs", "status": "PASS", "log": "browser-rustfs.log" },
+    { "name": "browser_default_fake_s3_regression", "status": "PASS", "log": "../P5-07-WEB-OBJECTSTORE-URL-SYNC/browser-wasm.log" },
+    { "name": "lo_dev_check", "status": "PASS", "log": "lo-dev-check.log" },
+    { "name": "lo_dev_test", "status": "PASS", "log": "lo-dev-test.log" },
+    { "name": "lo_dev_test_conformance", "status": "PASS", "log": "lo-dev-test-conformance.log" },
+    { "name": "evidence_schema_tests", "status": "PASS", "log": "evidence-schema-tests.log" },
+    { "name": "work_package_validation", "status": "PASS", "log": "wp-validate.log" }
+  ],
+  "not_verified": [
+    "real AWS S3 / Cloudflare R2 / Alibaba OSS / Tencent COS accounts, TLS endpoints and provider-specific quirks",
+    "Android/iOS/macOS/OHOS native binding object-store APIs (only CLI and Web/WASM expose object-store sync)",
+    "ListObjectsV2 pagination beyond 1000 objects and presigned URL clock skew on real providers",
+    "Safari/Firefox and OPFS/IndexedDB quota stress"
+  ]
+}
