@@ -254,6 +254,13 @@ const HELP_COMMANDS: &[HelpCommand] = &[
         usage: "lo bundle <command> [args...]",
     },
     HelpCommand {
+        name: "objectstore",
+        group: HelpGroup::Server,
+        en: "Publish, fetch or presign Lo/Browser bundles through an S3-compatible object store",
+        zh: "通过 S3 兼容对象存储发布、获取或预签名 Lo/浏览器 Bundle",
+        usage: "lo objectstore <push|list|pull|presign> --target s3://bucket/prefix --repo-id <id> --replica <id>",
+    },
+    HelpCommand {
         name: "workflow",
         group: HelpGroup::Inspect,
         en: "Run an ordered JSON workflow of CLI commands",

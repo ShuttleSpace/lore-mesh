@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P5-04-OBJECT-STORE-PEER",
+  "status": "REVIEW",
+  "generated_at": "2026-12-30T15:30:00Z",
+  "scope": "S3-compatible object-storage peer for Bundle V1 exchange",
+  "granularity": {
+    "backend": "multi-repository (one bucket/prefix hosts many repositories)",
+    "namespace": "<prefix>/lore-mesh/v1/repos/<repo_id>/replicas/<replica_id>/bundles/<name>",
+    "publish_unit": "one immutable Bundle V1 object per (repo_id, replica_id)"
+  },
+  "crate": "lo-remote-objectstore",
+  "commands": [
+    {
+      "name": "cargo test -p lo-remote-objectstore",
+      "exit_code": 0,
+      "log": "rfc4231-sigv4-tests.log"
+    },
+    {
+      "name": "python tools/lo-dev check",
+      "exit_code": 0
+    },
+    {
+      "name": "python tools/lo-dev test (with loopback sockets allowed)",
+      "exit_code": 0
+    },
+    {
+      "name": "python tools/lo-dev test-conformance",
+      "exit_code": 0
+    },
+    {
+      "name": "lo bundle export + lo objectstore push|list|pull against local fake S3",
+      "exit_code": 0,
+      "log": "object-store-peer-e2e.log"
+    }
+  ],
+  "checks": [
+    { "name": "sigv4_rfc4231_hmac_vectors", "status": "PASS" },
+    { "name": "sigv4_documented_aws_canonical_request", "status": "PASS" },
+    { "name": "peer_publish_list_fetch_roundtrip", "status": "PASS" },
+    { "name": "peer_integrity_and_path_traversal_guards", "status": "PASS" },
+    { "name": "cli_real_http_roundtrip_bundle_verified", "status": "PASS" },
+    { "name": "cli_real_rustfs_push_list_pull_verified", "status": "PASS", "log": "../P5-08-RUSTFS-OBJECTSTORE-E2E/cli-rustfs-e2e.log" }
+  ],
+  "not_verified": [
+    "real AWS S3 / Cloudflare R2 / Alibaba OSS / Tencent COS accounts (no credentials provided)",
+    "HTTPS/TLS path against a real provider endpoint"
+  ]
+}

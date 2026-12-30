@@ -1,0 +1,19 @@
+== lo bundle export
+{"exported":true,"output":"/tmp/ospeer-e2e/demo.lbundle","bundle_id":"demo","objects":1,"index_entries":1,"job_state":"COMPLETED"}
+== lo objectstore push (repo-1)
+{"published":true,"repo_id":"repo-1","replica":"replica-a","name":"demo.lbundle","key":"prefix/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/demo.lbundle","size":664,"content_sha256":"f84ab1bd8dce00af54a6e16bd823be842af392d8da7c6b7815af0c3babc8b463"}
+== lo objectstore push (repo-2, same name)
+{"published":true,"repo_id":"repo-2","replica":"replica-a","name":"demo.lbundle","key":"prefix/lore-mesh/v1/repos/repo-2/replicas/replica-a/bundles/demo.lbundle","size":664,"content_sha256":"f84ab1bd8dce00af54a6e16bd823be842af392d8da7c6b7815af0c3babc8b463"}
+== lo objectstore list repo-1
+{"repo_id":"repo-1","replica":"replica-a","count":1,"objects":[{"key":"prefix/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/demo.lbundle","size":664}]}
+== lo objectstore pull repo-1
+{"pulled":1,"repo_id":"repo-1","replica":"replica-a","files":[{"name":"demo.lbundle","path":"/tmp/ospeer-e2e/pulled/demo.lbundle","size":664,"content_sha256":"f84ab1bd8dce00af54a6e16bd823be842af392d8da7c6b7815af0c3babc8b463","bundle_verified":true}]}
+== sha256 compare
+f84ab1bd8dce00af54a6e16bd823be842af392d8da7c6b7815af0c3babc8b463  /tmp/ospeer-e2e/demo.lbundle
+f84ab1bd8dce00af54a6e16bd823be842af392d8da7c6b7815af0c3babc8b463  /tmp/ospeer-e2e/pulled/demo.lbundle
+== fake server requests
+REQ PUT /test-bucket/prefix/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/demo.lbundle
+REQ PUT /test-bucket/prefix/lore-mesh/v1/repos/repo-2/replicas/replica-a/bundles/demo.lbundle
+REQ GET /test-bucket/prefix/?list-type=2&max-keys=1000&prefix=prefix%2Flore-mesh%2Fv1%2Frepos%2Frepo-1%2Freplicas%2Freplica-a%2Fbundles%2F
+REQ GET /test-bucket/prefix/?list-type=2&max-keys=1000&prefix=prefix%2Flore-mesh%2Fv1%2Frepos%2Frepo-1%2Freplicas%2Freplica-a%2Fbundles%2F
+REQ GET /test-bucket/prefix/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/demo.lbundle

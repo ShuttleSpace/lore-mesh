@@ -20,6 +20,7 @@ members = [
   "crates/lo-server-core",
   "crates/lo-sync-engine",
   "crates/lo-bundle",
+  "crates/lo-remote-objectstore",
   "crates/lo-diff-core",
   "crates/lo-extension-api",
   "crates/lo-extension-runtime",

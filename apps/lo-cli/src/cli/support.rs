@@ -116,6 +116,17 @@ pub(crate) struct Parsed {
     pub(crate) objects: Vec<String>,
     pub(crate) expected_head: Option<String>,
     pub(crate) new_head: Option<String>,
+    pub(crate) target: Option<String>,
+    pub(crate) endpoint: Option<String>,
+    pub(crate) region: Option<String>,
+    pub(crate) provider: Option<String>,
+    pub(crate) replica: Option<String>,
+    pub(crate) repo_id: Option<String>,
+    pub(crate) name: Option<String>,
+    pub(crate) method: Option<String>,
+    pub(crate) expires: Option<String>,
+    pub(crate) kind: Option<String>,
+    pub(crate) path_style: Option<bool>,
     pub(crate) command: String,
     pub(crate) args: Vec<String>,
 }
@@ -159,6 +170,17 @@ where
         objects: Vec::new(),
         expected_head: None,
         new_head: None,
+        target: None,
+        endpoint: None,
+        region: None,
+        provider: None,
+        replica: None,
+        repo_id: None,
+        name: None,
+        method: None,
+        expires: None,
+        kind: None,
+        path_style: None,
         command: String::new(),
         args: Vec::new(),
     };
@@ -210,6 +232,20 @@ where
                 p.expected_head = Some(iter.next().ok_or("--expected-head requires a revision")?)
             }
             "--new-head" => p.new_head = Some(iter.next().ok_or("--new-head requires a revision")?),
+            "--target" => p.target = Some(iter.next().ok_or("--target requires a URL")?),
+            "--endpoint" => p.endpoint = Some(iter.next().ok_or("--endpoint requires a URL")?),
+            "--region" => p.region = Some(iter.next().ok_or("--region requires a name")?),
+            "--provider" => p.provider = Some(iter.next().ok_or("--provider requires a name")?),
+            "--replica" => p.replica = Some(iter.next().ok_or("--replica requires an id")?),
+            "--repo-id" => p.repo_id = Some(iter.next().ok_or("--repo-id requires an id")?),
+            "--name" => p.name = Some(iter.next().ok_or("--name requires a value")?),
+            "--method" => p.method = Some(iter.next().ok_or("--method requires GET or PUT")?),
+            "--expires" => {
+                p.expires = Some(iter.next().ok_or("--expires requires a number of seconds")?)
+            }
+            "--kind" => p.kind = Some(iter.next().ok_or("--kind requires wasm or bundle")?),
+            "--path-style" => p.path_style = Some(true),
+            "--virtual-host" => p.path_style = Some(false),
             "--lang" => {
                 let value = iter.next().ok_or("--lang requires auto|en|zh")?;
                 validate_lang(&value)?;

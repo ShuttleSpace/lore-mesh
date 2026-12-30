@@ -14,3 +14,4 @@ lo-host = { path = "../../crates/lo-host" }
 lo-state-store = { path = "../../crates/lo-state-store" }
 lo-lore-adapter = { path = "../../crates/lo-lore-adapter" }
 lo-bundle = { path = "../../crates/lo-bundle" }
+lo-remote-objectstore = { path = "../../crates/lo-remote-objectstore" }

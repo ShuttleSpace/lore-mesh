@@ -672,6 +672,7 @@ dependencies = [
  "lo-domain",
  "lo-host",
  "lo-lore-adapter",
+ "lo-remote-objectstore",
  "lo-state-store",
 ]
 
@@ -778,6 +779,15 @@ version = "0.1.0"
 dependencies = [
  "lo-host",
  "lo-host-ohos",
+]
+
+[[package]]
+name = "lo-remote-objectstore"
+version = "0.1.0"
+dependencies = [
+ "rustls",
+ "sha2",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]

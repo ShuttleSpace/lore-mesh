@@ -1,0 +1,9 @@
+[package]
+name = "lo-remote-objectstore"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sha2 = "0.10.9"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26.11"

@@ -3,6 +3,7 @@ pub(crate) mod commands;
 pub(crate) mod conflict_commands;
 pub(crate) mod help;
 pub(crate) mod operation_commands;
+pub(crate) mod objectstore_commands;
 pub(crate) mod server_commands;
 pub(crate) mod support;
 mod sync_commands;

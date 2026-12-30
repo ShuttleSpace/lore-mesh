@@ -22,6 +22,7 @@ pub(crate) fn execute(p: &Parsed) -> Result<String, ApiError> {
             escape(&default_lore_binary())
         )),
         "task" => crate::cli::task_commands::task_cmd(p),
+        "objectstore" => crate::cli::objectstore_commands::objectstore_cmd(p),
         "conflict" => crate::cli::conflict_commands::conflict_cmd(p),
         "batch" => crate::cli::task_commands::batch_cmd(p),
         "task-status" => match p.args.first().and_then(|s| TaskState::parse(s)) {

@@ -1,0 +1,62 @@
+{
+  "schema_version": "1.0",
+  "id": "P5-04-OBJECT-STORE-PEER",
+  "title": "S3 兼容对象存储作为 lore-mesh 离线 Bundle Peer",
+  "phase": "Phase 5",
+  "status": "REVIEW",
+  "priority": "P2",
+  "risk_level": "MEDIUM",
+  "owner_role": "Platform Lead",
+  "depends_on": [],
+  "parallel_group": null,
+  "objective": "在 lore-server 或局域网不可达时，将已校验的 Bundle V1 发布到 S3/COS/OSS/R2 等 S3 兼容对象存储，条件恢复后由其他端拉取并导入。",
+  "scope": [
+    "新增 lo-remote-objectstore crate（SigV4、HTTPS、put/get/head/list）。",
+    "实现 replica 命名空间下的不可变 bundle 对象协议与内容哈希校验。",
+    "CLI 增加 lo objectstore push|list|pull。"
+  ],
+  "allowed_paths": [
+    "crates/lo-remote-objectstore/**",
+    "apps/lo-cli/**",
+    "Cargo.toml",
+    "Cargo.lock",
+    "tools/architecture-check/crate-admission-policy.json",
+    "docs/adr/ADR-016-object-storage-peer.md",
+    "docs/phase-5/evidence/P5-04-OBJECT-STORE-PEER/**",
+    "work-packages/phase-5/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [],
+  "assumptions": [
+    "仅支持 S3 兼容的对象操作（PUT/GET/HEAD/LIST），不依赖 DynamoDB。",
+    "通过 lo bundle import 导入到既有 Replica；clone 语义保持 ADR-015 的 deferred 状态。"
+  ],
+  "acceptance_criteria": [
+    "lo-remote-objectstore 通过 SigV4 规范向量与传输层单元测试。",
+    "lo objectstore push/list/pull 能通过真实 HTTP 往返发布、发现并拉取 bundle，且字节一致、bundle 校验通过。",
+    "架构检查与 crate 准入策略通过（新 crate 经 ADR-016 准入）。"
+  ],
+  "verification": [
+    "cargo test -p lo-remote-objectstore",
+    "python tools/architecture-check/check_arch.py",
+    "本地假 S3 HTTP 服务的 lo objectstore push/list/pull 端到端往返"
+  ],
+  "expected_evidence": [
+    "rfc4231-sigv4-tests.log",
+    "object-store-peer-e2e.log",
+    "summary.json"
+  ],
+  "resource_budget": {
+    "network": "loopback only",
+    "credentials": "none (synthetic env values for local fake server)",
+    "destructive_actions": "none",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "对象存储仅存放不可变 bundle，删除 crate 与 CLI 子命令即可回滚；不改动 Lore 生产数据或 control state。",
+  "blocker_policy": "真实 S3/R2/OSS/COS 账号与凭证属于外部输入；未提供时仅完成本地假实现与 SigV4 向量验证，并如实标注。",
+  "forbidden_actions": [
+    "在无用户凭证时访问真实对象存储账号",
+    "把 Experimental 平台标为 Stable",
+    "仅靠模型声明标记 PASSED"
+  ]
+}

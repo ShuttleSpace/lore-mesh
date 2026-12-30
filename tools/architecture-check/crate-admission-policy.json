@@ -91,6 +91,11 @@
       "phase": "Phase 2",
       "admission_adr": "ADR-002"
     },
+    "lo-remote-objectstore": {
+      "owner": "Platform Lead",
+      "phase": "Phase 5",
+      "admission_adr": "ADR-016"
+    },
     "lo-diff-core": {
       "owner": "Merge Lead",
       "phase": "Phase 2",
@@ -177,7 +182,8 @@
       "lo-state-store",
       "lo-lore-adapter",
       "lo-sync-engine",
-      "lo-bundle"
+      "lo-bundle",
+      "lo-remote-objectstore"
     ],
     "host-matrix": [
       "lo-host",
@@ -232,6 +238,11 @@
       "pbkdf2",
       "getrandom",
       "zstd"
+    ],
+    "lo-remote-objectstore": [
+      "sha2",
+      "rustls",
+      "webpki-roots"
     ],
     "lo-diff-core": [],
     "lo-extension-api": [],
