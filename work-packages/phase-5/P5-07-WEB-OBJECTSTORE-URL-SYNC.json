@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0",
+  "id": "P5-07-WEB-OBJECTSTORE-URL-SYNC",
+  "title": "Web 端多端同步：预签名对象存储 URL（S3/R2/OSS/COS）上传与拉取",
+  "phase": "Phase 5",
+  "status": "REVIEW",
+  "priority": "P2",
+  "risk_level": "MEDIUM",
+  "owner_role": "Platform Lead",
+  "depends_on": [],
+  "parallel_group": null,
+  "objective": "在不把长期对象存储密钥放入浏览器的前提下，通过 CLI 生成的 SigV4 预签名 URL 将 Web 端 LMWB1 仓库 bundle 发布到 S3 兼容对象存储，并在其他端拉取后执行合并同步。",
+  "scope": [
+    "lo-remote-objectstore 增加 SigV4 查询参数预签名（GET/PUT、过期校验、路径/虚拟主机、key prefix、session token）。",
+    "新增浏览器 LMWB1 兄弟命名空间 wasm-repos/<repo_id>/replicas/<replica_id>/bundles/<name>，不干扰 Lore Bundle V1 的 list/pull 校验。",
+    "lo objectstore presign 子命令（--kind wasm|bundle、--method、--expires、--name）。",
+    "LocalRepo.publishBundle / syncBundleFromUrl / importBundleFromUrl 与 capabilities().presignedUrlSync。",
+    "修正 OSS/COS 默认 endpoint 的重复 bucket 主机构造。"
+  ],
+  "allowed_paths": [
+    "crates/lo-remote-objectstore/**",
+    "apps/lo-cli/**",
+    "bindings/web/**",
+    "docs/adr/ADR-018-browser-presigned-objectstore-sync.md",
+    "docs/phase-5/evidence/P5-07-WEB-OBJECTSTORE-URL-SYNC/**",
+    "work-packages/phase-5/**"
+  ],
+  "forbidden_paths": [],
+  "assumptions": [
+    "浏览器不持有长期云凭证；预签名 URL 由 CLI/可信方生成并带过期时间。",
+    "跨域对象存储桶需配置允许页面 origin 的 PUT/GET CORS。"
+  ],
+  "acceptance_criteria": [
+    "预签名 GET 结果匹配独立计算的 SigV4 参考签名，PUT/路径风格/虚拟主机/session token/过期校验由测试覆盖。",
+    "CLI presign 生成的 URL 可用于本地假 S3 的真实 PUT/GET 往返且字节哈希一致。",
+    "headless Chromium 中跨域预签名 PUT 上传、importBundleFromUrl 与 syncBundleFromUrl 通过。",
+    "原有 browser merge/sync/worker/bundle 场景保持通过；架构检查与 work package 校验通过。"
+  ],
+  "verification": [
+    "cargo test -p lo-remote-objectstore --offline",
+    "cargo test -p lo-wasm --offline",
+    "CARGO_NET_OFFLINE=true python3 tools/wasm/build_wasm.py",
+    "node bindings/web/tests/host_bridge.mjs",
+    "node bindings/web/tests/browser.mjs",
+    "python3 tools/lo-dev check",
+    "python3 tools/lo-dev test",
+    "python3 tools/lo-dev test-conformance",
+    "python3 tests/conformance/test_evidence_schema.py",
+    "python3 tools/agent/wp_validate.py work-packages/phase-5/*.json"
+  ],
+  "expected_evidence": [
+    "objectstore-tests.log",
+    "cli-presign-e2e.log",
+    "wasm-build.log",
+    "browser-wasm.log",
+    "host-bridge-tests.log",
+    "lo-dev-check.log",
+    "lo-dev-test.log",
+    "lo-dev-test-conformance.log",
+    "evidence-schema-tests.log",
+    "wp-validate.log",
+    "summary.json",
+    "README.md"
+  ],
+  "resource_budget": {
+    "network": "loopback only",
+    "credentials": "synthetic test values only",
+    "destructive_actions": "none",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "预签名是对象存储协议的增量能力，原有 push/list/pull 与头签名不受影响；浏览器新增方法为可选增量，旧 bundle/state 保持兼容；回滚代码即可恢复到仅文件 bundle 交换。",
+  "blocker_policy": "真实 AWS S3/R2/OSS/COS 账号、真实桶 CORS 与 TLS 端点属于外部输入；未提供时仅记录本地假 S3 与跨域浏览器证据，不虚构真实 provider 验证。",
+  "forbidden_actions": [
+    "把长期访问密钥写入浏览器或 bundle",
+    "把 Experimental 的 Web 能力标为 Stable",
+    "在无真实 provider 凭证时宣称真实云厂商端到端验证通过",
+    "仅靠模型声明标记 PASSED"
+  ]
+}

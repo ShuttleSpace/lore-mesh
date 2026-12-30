@@ -1,0 +1,4 @@
+write: WRITE_PASS {"caps":"experimental-lore-free-local-vcs","objects":4,"bundleBytes":1903,"fileMethod":"download"}
+read: READ_PASS
+worker: {"ok":true,"text":"hello\n","message":"first commit"}
+BROWSER_LOCAL_VCS PASS

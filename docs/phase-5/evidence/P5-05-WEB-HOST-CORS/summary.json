@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P5-05-WEB-HOST-CORS",
+  "status": "REVIEW",
+  "generated_at": "2026-12-30T16:10:00Z",
+  "scope": "typed Rust/WASM OPFS host bridge and Lo Server CORS allowlist",
+  "checks": [
+    { "name": "cors_default_off_allowlist_preflight", "status": "PASS", "log": "cors-server-tests.log" },
+    { "name": "cors_wildcard_and_invalid_config", "status": "PASS", "log": "cors-server-tests.log" },
+    { "name": "host_bridge_node_protocol", "status": "PASS", "log": "host-bridge-tests.log" },
+    { "name": "wasm_build", "status": "PASS", "log": "wasm-build.log" },
+    { "name": "headless_chromium_typed_opfs_bridge_and_local_vcs", "status": "PASS", "log": "browser-wasm.log" }
+  ],
+  "not_verified": [
+    "Safari remote automation and Firefox",
+    "OPFS/IndexedDB quota, eviction and large-repo stress",
+    "cross-origin fetch/SSE against a deployed HTTPS Lo Server origin"
+  ]
+}

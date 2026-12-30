@@ -3554,3 +3554,77 @@ fn conflict_and_sync_session_endpoints_use_domain_aggregates() {
     );
     assert_eq!(st, 409, "{}", stale.dump());
 }
+
+#[test]
+fn cors_is_disabled_by_default_and_allowlisted_per_origin() {
+    use lo_server_core::HttpRequest;
+    let dir = tmpdir("cors");
+    let srv = Server::new(ServerConfig::loopback("127.0.0.1:0", dir)).unwrap();
+    let req = HttpRequest::new("GET", "/health").with_header("origin", "https://app.example");
+    let resp = srv.handle(&req);
+    assert_eq!(resp.status, 200);
+    assert!(resp
+        .headers
+        .iter()
+        .all(|(name, _)| name != "access-control-allow-origin"));
+
+    let dir = tmpdir("cors-allow");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir);
+    cfg.cors_allow_origins = vec!["https://app.example".to_string()];
+    let srv = Server::new(cfg).unwrap();
+    let allowed = srv.handle(&req);
+    assert_eq!(allowed.status, 200);
+    assert!(allowed
+        .headers
+        .iter()
+        .any(|(name, value)| name == "access-control-allow-origin" && value == "https://app.example"));
+    assert!(allowed
+        .headers
+        .iter()
+        .any(|(name, value)| name == "vary" && value.contains("Origin")));
+
+    let denied = srv.handle(&HttpRequest::new("GET", "/health").with_header("origin", "https://evil.example"));
+    assert!(denied
+        .headers
+        .iter()
+        .all(|(name, _)| name != "access-control-allow-origin"));
+
+    let preflight = srv.handle(
+        &HttpRequest::new("OPTIONS", "/v1/sync-sessions")
+            .with_header("origin", "https://app.example")
+            .with_header("access-control-request-method", "POST")
+            .with_header("access-control-request-headers", "authorization, content-type"),
+    );
+    assert_eq!(preflight.status, 204);
+    assert!(preflight
+        .headers
+        .iter()
+        .any(|(name, value)| name == "access-control-allow-origin" && value == "https://app.example"));
+    assert!(preflight
+        .headers
+        .iter()
+        .any(|(name, value)| name == "access-control-allow-methods" && value.contains("POST")));
+    assert!(preflight
+        .headers
+        .iter()
+        .any(|(name, value)| name == "access-control-allow-headers" && value.contains("authorization")));
+}
+
+#[test]
+fn cors_wildcard_echoes_origin_and_rejects_invalid_config() {
+    use lo_server_core::HttpRequest;
+    let dir = tmpdir("cors-wildcard");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir);
+    cfg.cors_allow_origins = vec!["*".to_string()];
+    cfg.validate().unwrap();
+    let srv = Server::new(cfg).unwrap();
+    let resp = srv.handle(&HttpRequest::new("GET", "/health").with_header("origin", "https://any.example"));
+    assert!(resp
+        .headers
+        .iter()
+        .any(|(name, value)| name == "access-control-allow-origin" && value == "https://any.example"));
+
+    let mut bad = ServerConfig::loopback("127.0.0.1:0", tmpdir("cors-bad"));
+    bad.cors_allow_origins = vec!["https://app.example/path".to_string()];
+    assert!(bad.validate().is_err());
+}

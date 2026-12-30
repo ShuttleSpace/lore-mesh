@@ -542,6 +542,15 @@ fn serve(args: &[String]) {
     let mut oidc_issuer = None;
     let mut oidc_audience = None;
     let mut oidc_jwks = None;
+    let mut cors_allow_origins: Vec<String> = std::env::var("LO_SERVER_CORS_ORIGINS")
+        .map(|value| {
+            value
+                .split(',')
+                .map(|origin| origin.trim().to_string())
+                .filter(|origin| !origin.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -626,6 +635,10 @@ fn serve(args: &[String]) {
                     args.get(i).cloned().unwrap_or_else(|| usage()),
                 ));
             }
+            "--cors-origin" => {
+                i += 1;
+                cors_allow_origins.push(args.get(i).cloned().unwrap_or_else(|| usage()));
+            }
             other => {
                 eprintln!("unknown argument {other}");
                 usage();
@@ -649,6 +662,7 @@ fn serve(args: &[String]) {
     cfg.oidc_issuer = oidc_issuer;
     cfg.oidc_audience = oidc_audience;
     cfg.oidc_jwks = oidc_jwks;
+    cfg.cors_allow_origins = cors_allow_origins;
     let server = match lo_server_core::Server::new(cfg) {
         Ok(s) => Arc::new(s),
         Err(e) => {

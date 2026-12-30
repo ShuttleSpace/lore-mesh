@@ -42,10 +42,61 @@ function bytesEqual(a, b) {
   return true;
 }
 
+function normalizeCoreError(err) {
+  const message = err instanceof Error ? err.message : String(err);
+  const prefix = 'merge conflict: ';
+  if (message.startsWith(prefix)) {
+    const error = new Error(message);
+    error.code = 'MERGE_CONFLICT';
+    error.conflicts = message
+      .slice(prefix.length)
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+    return error;
+  }
+  return err instanceof Error ? err : new Error(message);
+}
+
+function normalizeRemoteUrl(url) {
+  if (typeof url !== 'string' || !url.trim()) throw new Error('bundle URL is required');
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('invalid bundle URL');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('bundle URL must use http or https');
+  }
+  return parsed.toString();
+}
+
+async function fetchRemote(url, init, action) {
+  if (typeof globalThis.fetch !== 'function') throw new Error('fetch is unavailable in this context');
+  let response;
+  try {
+    response = await globalThis.fetch(url, init);
+  } catch (err) {
+    throw new Error(`${action} failed: ${err && err.message ? err.message : err}`);
+  }
+  if (!response.ok) {
+    let detail = '';
+    try {
+      detail = (await response.text()).slice(0, 200);
+    } catch {
+      // Ignore unreadable error bodies.
+    }
+    throw new Error(`${action} failed: HTTP ${response.status}${detail ? ` ${detail}` : ''}`);
+  }
+  return response;
+}
+
 export class LocalRepo {
-  constructor({ name, repoId, stateJson, author, base, objectStore, worktreeStore }) {
+  constructor({ name, repoId, storeId, stateJson, author, base, objectStore, worktreeStore }) {
     this.name = name;
     this.repoId = repoId;
+    this.storeId = storeId;
     this.stateJson = stateJson;
     this.data = JSON.parse(stateJson);
     this.author = author || 'browser@local';
@@ -74,6 +125,8 @@ export class LocalRepo {
       bundleFormat: BUNDLE_FORMAT,
       filePicker: picker ? 'file-system-access' : 'download-input-fallback',
       remoteSync: 'UNSUPPORTED_NO_BROWSER_GATEWAY',
+      bundleSync: true,
+      presignedUrlSync: true,
       nativeServer: false,
       arbitraryPathAccess: false,
       backgroundExecution: false,
@@ -93,12 +146,13 @@ export class LocalRepo {
     if (typeof name !== 'string' || !name.trim()) throw new Error('repository name is required');
     if (await getMetadata(name)) throw new Error(`repository ${name} already exists`);
     const repoId = options.repoId || `repo-${crypto.randomUUID().replace(/-/g, '')}`;
+    const storeId = `store-${crypto.randomUUID().replace(/-/g, '')}`;
     const stateJson = core.init(name, repoId);
     const base = await OpfsStore.open();
-    const objectStore = await base.repoStore(repoId, 'objects');
-    const worktreeStore = await base.repoStore(repoId, 'worktree');
-    await putMetadata({ name, repo_id: repoId, state_json: stateJson, updated_at: Date.now() });
-    return new LocalRepo({ name, repoId, stateJson, author: options.author, base, objectStore, worktreeStore });
+    const objectStore = await base.repoStore(storeId, 'objects');
+    const worktreeStore = await base.repoStore(storeId, 'worktree');
+    await putMetadata({ name, repo_id: repoId, store_id: storeId, state_json: stateJson, updated_at: Date.now() });
+    return new LocalRepo({ name, repoId, storeId, stateJson, author: options.author, base, objectStore, worktreeStore });
   }
 
   static async open(name, options = {}) {
@@ -107,11 +161,13 @@ export class LocalRepo {
     if (!meta) throw new Error(`repository ${name} not found`);
     core.validate_state(meta.state_json);
     const base = await OpfsStore.open();
-    const objectStore = await base.repoStore(meta.repo_id, 'objects');
-    const worktreeStore = await base.repoStore(meta.repo_id, 'worktree');
+    const storeId = meta.store_id || meta.repo_id;
+    const objectStore = await base.repoStore(storeId, 'objects');
+    const worktreeStore = await base.repoStore(storeId, 'worktree');
     const repo = new LocalRepo({
       name,
       repoId: meta.repo_id,
+      storeId,
       stateJson: meta.state_json,
       author: options.author || meta.author,
       base,
@@ -130,7 +186,7 @@ export class LocalRepo {
     const meta = await getMetadata(name);
     if (!meta) return false;
     const base = await OpfsStore.open();
-    await base.removeRepo(meta.repo_id);
+    await base.removeRepo(meta.store_id || meta.repo_id);
     await deleteMetadata(name);
     return true;
   }
@@ -140,6 +196,7 @@ export class LocalRepo {
     await putMetadata({
       name: this.name,
       repo_id: parsed.repo_id,
+      store_id: this.storeId,
       state_json: nextStateJson,
       author: this.author,
       updated_at: Date.now(),
@@ -186,6 +243,35 @@ export class LocalRepo {
       if (!present.has(path)) next = core.remove_worktree(next, path);
     }
     if (next !== this.stateJson) await this._persist(next);
+  }
+
+  async _materializeTree(tree) {
+    const blobs = new Map();
+    for (const hash of new Set(Object.values(tree))) blobs.set(hash, await this._readObject(hash));
+    for (const [path, hash] of Object.entries(tree)) {
+      await this.worktreeStore.writeFile(path, blobs.get(hash));
+    }
+    const stale = await this.worktreeStore.listFiles();
+    for (const path of stale) {
+      if (!Object.prototype.hasOwnProperty.call(tree, path)) await this.worktreeStore.deleteFile(path);
+    }
+  }
+
+  async _prepareResolutions(resolutions) {
+    if (!resolutions) return '{}';
+    const prepared = {};
+    for (const [path, content] of Object.entries(resolutions)) {
+      if (content === null) {
+        prepared[path] = null;
+        continue;
+      }
+      if (content === undefined) throw new Error(`resolution for ${path} must be content or null`);
+      const bytes = utf8Encode(content);
+      const hash = core.hash_bytes(bytes);
+      await this._writeObject(hash, bytes);
+      prepared[path] = hash;
+    }
+    return JSON.stringify(prepared);
   }
 
   status() {
@@ -290,19 +376,120 @@ export class LocalRepo {
   }
 
   async checkout(branch) {
-    const tree = JSON.parse(core.tree_for_rev(this.stateJson, branch));
-    const blobs = new Map();
-    for (const hash of new Set(Object.values(tree))) blobs.set(hash, await this._readObject(hash));
     const next = core.checkout(this.stateJson, branch);
-    for (const [path, hash] of Object.entries(tree)) {
-      await this.worktreeStore.writeFile(path, blobs.get(hash));
+    if (next === this.stateJson || branch === this.data.head) {
+      return { branch, files: Object.keys(this.data.worktree).length, changed: false };
     }
-    const stale = await this.worktreeStore.listFiles();
-    for (const path of stale) {
-      if (!Object.prototype.hasOwnProperty.call(tree, path)) await this.worktreeStore.deleteFile(path);
-    }
+    const nextData = JSON.parse(next);
+    const tip = nextData.branches[branch];
+    const tree = tip ? nextData.commits[tip].tree : {};
+    await this._materializeTree(tree);
     await this._persist(next);
-    return { branch, files: Object.keys(tree).length };
+    return { branch, files: Object.keys(tree).length, changed: true };
+  }
+
+  async merge(rev, message, options = {}) {
+    if (!this.status().clean) {
+      throw new Error('working tree has uncommitted changes; commit before merging');
+    }
+    const author = options.author || this.author;
+    const timestamp = BigInt(options.timestamp ?? Math.floor(Date.now() / 1000));
+    const resolutionsJson = await this._prepareResolutions(options.resolutions);
+    let next;
+    try {
+      next = core.merge(this.stateJson, rev, message, author, timestamp, resolutionsJson);
+    } catch (err) {
+      throw normalizeCoreError(err);
+    }
+    const previousHead = this.data.branches[this.data.head] ?? null;
+    const nextData = JSON.parse(next);
+    const nextHead = nextData.branches[nextData.head] ?? null;
+    if (nextHead === previousHead) {
+      return { status: 'up_to_date', branch: nextData.head, previousHead, head: nextHead, commit: null };
+    }
+    const createdCommit = nextHead !== null
+      && !Object.prototype.hasOwnProperty.call(this.data.commits, nextHead);
+    const tree = nextHead ? nextData.commits[nextHead].tree : {};
+    await this._materializeTree(tree);
+    await this._persist(next);
+    return {
+      status: createdCommit ? 'merged' : 'fast_forward',
+      branch: nextData.head,
+      previousHead,
+      head: nextHead,
+      commit: createdCommit ? nextData.commits[nextHead] : null,
+    };
+  }
+
+  async deleteBranch(name) {
+    const next = core.delete_branch(this.stateJson, name);
+    await this._persist(next);
+    return this.branches();
+  }
+
+  async syncBundle(input, options = {}) {
+    const { manifest, stateJson, objects } = await LocalRepo.parseBundle(input);
+    if (manifest.state.repo_id !== this.data.repo_id) {
+      throw new Error(`repository id mismatch: bundle ${manifest.state.repo_id} != local ${this.data.repo_id}`);
+    }
+    if (!this.status().clean) {
+      throw new Error('working tree has uncommitted changes; commit or discard before sync');
+    }
+    for (const [hash, bytes] of objects) {
+      await this._writeObject(hash, bytes);
+    }
+    const author = options.author || this.author;
+    const timestamp = BigInt(options.timestamp ?? Math.floor(Date.now() / 1000));
+    const message = options.message || 'sync merge';
+    const resolutionsJson = await this._prepareResolutions(options.resolutions);
+    let result;
+    try {
+      result = JSON.parse(core.import_bundle_state(
+        this.stateJson,
+        stateJson,
+        message,
+        author,
+        timestamp,
+        resolutionsJson,
+      ));
+    } catch (err) {
+      throw normalizeCoreError(err);
+    }
+    const previousHead = this.data.branches[this.data.head] ?? null;
+    const nextHead = result.state.branches[result.state.head] ?? null;
+    if (nextHead !== previousHead) {
+      const tree = nextHead ? result.state.commits[nextHead].tree : {};
+      await this._materializeTree(tree);
+    }
+    await this._persist(JSON.stringify(result.state));
+    return result.report;
+  }
+
+  async syncFromFile(file, options = {}) {
+    if (!file || typeof file.arrayBuffer !== 'function') throw new Error('a File/Blob is required');
+    return this.syncBundle(new Uint8Array(await file.arrayBuffer()), options);
+  }
+
+  async publishBundle(url) {
+    const target = normalizeRemoteUrl(url);
+    const bytes = await this.exportBundle();
+    await fetchRemote(target, { method: 'PUT', body: bytes }, 'bundle upload');
+    return { bytes: bytes.length, sha256: core.hash_bytes(bytes), uploaded: true };
+  }
+
+  async syncBundleFromUrl(url, options = {}) {
+    const target = normalizeRemoteUrl(url);
+    const response = await fetchRemote(target, { method: 'GET', cache: 'no-store' }, 'bundle download');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const report = await this.syncBundle(bytes, options);
+    return { ...report, bytes: bytes.length, sha256: core.hash_bytes(bytes) };
+  }
+
+  static async importBundleFromUrl(url, options = {}) {
+    const target = normalizeRemoteUrl(url);
+    const response = await fetchRemote(target, { method: 'GET', cache: 'no-store' }, 'bundle download');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return LocalRepo.importBundle(bytes, options);
   }
 
   async show(rev, path) {
@@ -397,13 +584,17 @@ export class LocalRepo {
     const { manifest, stateJson, objects } = await LocalRepo.parseBundle(input);
     const name = options.name || manifest.state.name;
     if (await getMetadata(name)) throw new Error(`repository ${name} already exists`);
-    const repoId = options.repoId || `repo-${crypto.randomUUID().replace(/-/g, '')}`;
+    const repoId = options.repoId
+      || (options.preserveRepoId === false
+        ? `repo-${crypto.randomUUID().replace(/-/g, '')}`
+        : manifest.state.repo_id);
+    const storeId = `store-${crypto.randomUUID().replace(/-/g, '')}`;
     const nextState = core.rename_state(stateJson, repoId, name);
     core.validate_state(nextState);
     const data = JSON.parse(nextState);
     const base = await OpfsStore.open();
-    const objectStore = await base.repoStore(repoId, 'objects');
-    const worktreeStore = await base.repoStore(repoId, 'worktree');
+    const objectStore = await base.repoStore(storeId, 'objects');
+    const worktreeStore = await base.repoStore(storeId, 'worktree');
     for (const [hash, bytes] of objects) {
       await objectStore.writeFile(hash, bytes);
     }
@@ -415,6 +606,7 @@ export class LocalRepo {
     await putMetadata({
       name,
       repo_id: repoId,
+      store_id: storeId,
       state_json: nextState,
       author: options.author,
       updated_at: Date.now(),
@@ -422,6 +614,7 @@ export class LocalRepo {
     return new LocalRepo({
       name,
       repoId,
+      storeId,
       stateJson: nextState,
       author: options.author,
       base,

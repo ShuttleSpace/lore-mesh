@@ -65,6 +65,9 @@ pub struct ServerConfig {
     pub oidc_issuer: Option<String>,
     pub oidc_audience: Option<String>,
     pub oidc_jwks: Option<PathBuf>,
+    /// Browser origins allowed to call the HTTP API. Empty keeps the server
+    /// browser-hostile by default; `*` allows any origin.
+    pub cors_allow_origins: Vec<String>,
 }
 impl ServerConfig {
     pub fn loopback(bind: &str, state_dir: PathBuf) -> Self {
@@ -88,6 +91,7 @@ impl ServerConfig {
             oidc_issuer: None,
             oidc_audience: None,
             oidc_jwks: None,
+            cors_allow_origins: vec![],
         }
     }
     /// Default listen safety: loopback unless public binding is explicit, and a
@@ -111,6 +115,27 @@ impl ServerConfig {
         }
         if self.max_connections == 0 {
             return Err("max_connections must be greater than zero".into());
+        }
+        for origin in &self.cors_allow_origins {
+            if origin == "*" {
+                continue;
+            }
+            let host = origin
+                .strip_prefix("https://")
+                .or_else(|| origin.strip_prefix("http://"));
+            let valid = match host {
+                Some(host) => {
+                    !host.is_empty()
+                        && !host.contains('/')
+                        && !origin.chars().any(|c| c.is_whitespace())
+                }
+                None => false,
+            };
+            if !valid {
+                return Err(format!(
+                    "invalid CORS origin {origin}: expected http(s)://host[:port] or *"
+                ));
+            }
         }
         if let Some(grpc) = &self.grpc_bind {
             let addr: SocketAddr = grpc
@@ -3108,10 +3133,76 @@ impl Server {
             .cloned()
             .unwrap_or_default();
         let op = if op.is_empty() { "".to_string() } else { op };
-        match self.route(req) {
+        if req.method == "OPTIONS" {
+            if let Some(preflight) = self.cors_preflight(req) {
+                return preflight;
+            }
+        }
+        let mut resp = match self.route(req) {
             Ok(r) => r,
             Err(e) => e.to_response(&op),
+        };
+        self.apply_cors(req, &mut resp);
+        resp
+    }
+
+    fn cors_origin(&self, req: &HttpRequest) -> Option<String> {
+        let origin = req.headers.get("origin")?;
+        let allowed = self
+            .config
+            .cors_allow_origins
+            .iter()
+            .any(|entry| entry == "*" || entry == origin);
+        if allowed {
+            Some(origin.clone())
+        } else {
+            None
         }
+    }
+
+    fn apply_cors(&self, req: &HttpRequest, resp: &mut HttpResponse) {
+        if self.config.cors_allow_origins.is_empty() {
+            return;
+        }
+        resp.headers.push(("vary".into(), "Origin".into()));
+        if let Some(origin) = self.cors_origin(req) {
+            resp.headers
+                .push(("access-control-allow-origin".into(), origin));
+            resp.headers
+                .push(("access-control-expose-headers".into(), "x-operation-id".into()));
+        }
+    }
+
+    fn cors_preflight(&self, req: &HttpRequest) -> Option<HttpResponse> {
+        if self.config.cors_allow_origins.is_empty()
+            || !req.headers.contains_key("access-control-request-method")
+        {
+            return None;
+        }
+        let origin = self.cors_origin(req)?;
+        let allow_headers = req
+            .headers
+            .get("access-control-request-headers")
+            .cloned()
+            .unwrap_or_else(|| "authorization, content-type, x-operation-id".to_string());
+        Some(HttpResponse {
+            status: 204,
+            headers: vec![
+                ("access-control-allow-origin".into(), origin),
+                (
+                    "access-control-allow-methods".into(),
+                    "GET, POST, PUT, PATCH, DELETE, OPTIONS".into(),
+                ),
+                ("access-control-allow-headers".into(), allow_headers),
+                ("access-control-max-age".into(), "600".into()),
+                (
+                    "vary".into(),
+                    "Origin, Access-Control-Request-Method, Access-Control-Request-Headers".into(),
+                ),
+            ],
+            body: vec![],
+            sse_since: None,
+        })
     }
 
     fn route(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {

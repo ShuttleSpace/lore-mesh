@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P5-07-WEB-OBJECTSTORE-URL-SYNC",
+  "status": "REVIEW",
+  "generated_at": "2026-12-31T00:30:00Z",
+  "scope": "SigV4 presigned object-store URLs and browser LMWB1 upload/import/sync",
+  "granularity": {
+    "backend": "multi-repository (one bucket/prefix hosts many repositories)",
+    "browser_namespace": "<prefix>/lore-mesh/v1/wasm-repos/<repo_id>/replicas/<replica_id>/bundles/<name>",
+    "publish_unit": "one immutable LMWB1 object per (repo_id, replica_id)"
+  },
+  "checks": [
+    { "name": "objectstore_presign_unit_and_integration_tests", "status": "PASS", "log": "objectstore-tests.log" },
+    { "name": "cli_presign_fake_s3_put_get_roundtrip", "status": "PASS", "log": "cli-presign-e2e.log" },
+    { "name": "wasm_build", "status": "PASS", "log": "wasm-build.log" },
+    { "name": "host_bridge_node_protocol", "status": "PASS", "log": "host-bridge-tests.log" },
+    { "name": "headless_chromium_presigned_url_sync", "status": "PASS", "log": "browser-wasm.log" },
+    { "name": "headless_chromium_presigned_sync_real_rustfs", "status": "PASS", "log": "../P5-08-RUSTFS-OBJECTSTORE-E2E/browser-rustfs.log" },
+    { "name": "lo_dev_check", "status": "PASS", "log": "lo-dev-check.log" },
+    { "name": "lo_dev_test", "status": "PASS", "log": "lo-dev-test.log" },
+    { "name": "lo_dev_test_conformance", "status": "PASS", "log": "lo-dev-test-conformance.log" },
+    { "name": "evidence_schema_tests", "status": "PASS", "log": "evidence-schema-tests.log" },
+    { "name": "work_package_validation", "status": "PASS", "log": "wp-validate.log" }
+  ],
+  "not_verified": [
+    "real AWS S3 / Cloudflare R2 / Alibaba OSS / Tencent COS accounts, bucket CORS and TLS endpoints",
+    "browser token refresh, bucket listing/latest discovery and background upload",
+    "Safari/Firefox and OPFS/IndexedDB quota stress",
+    "line-level conflict markers and binary/asset-group merge policy"
+  ]
+}

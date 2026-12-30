@@ -1,0 +1,7 @@
+PUT_URL: http://127.0.0.1:9103/test-bucket/offline/lore-mesh/v1/wasm-repos/repo-1/replicas/replica-a/bundles/snap.lmb has_signature=1
+GET_URL: http://127.0.0.1:9103/test-bucket/offline/lore-mesh/v1/wasm-repos/repo-1/replicas/replica-a/bundles/snap.lmb has_signature=1
+PUT HTTP 200
+GET HTTP 200
+493518058b40dfe562fcd8142883a9f980fc359b62c083ab6888570bb748da35  /tmp/presign_payload.bin
+493518058b40dfe562fcd8142883a9f980fc359b62c083ab6888570bb748da35  /tmp/presign_download.bin
+ROUNDTRIP PASS bytes_identical=true

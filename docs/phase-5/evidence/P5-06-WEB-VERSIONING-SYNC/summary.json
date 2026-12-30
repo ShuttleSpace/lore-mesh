@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P5-06-WEB-VERSIONING-SYNC",
+  "status": "REVIEW",
+  "generated_at": "2026-12-30T15:55:45Z",
+  "scope": "browser WASM merge/conflicts/branch lifecycle and offline bundle multi-device sync",
+  "checks": [
+    { "name": "lo_wasm_unit_tests", "status": "PASS", "log": "cargo-wasm-tests.log" },
+    { "name": "wasm_build", "status": "PASS", "log": "wasm-build.log" },
+    { "name": "host_bridge_node_protocol", "status": "PASS", "log": "host-bridge-tests.log" },
+    { "name": "headless_chromium_merge_conflict_sync", "status": "PASS", "log": "browser-wasm.log" },
+    { "name": "lo_dev_check", "status": "PASS", "log": "lo-dev-check.log" },
+    { "name": "lo_dev_test", "status": "PASS", "log": "lo-dev-test.log" },
+    { "name": "lo_dev_test_conformance", "status": "PASS", "log": "lo-dev-test-conformance.log" },
+    { "name": "evidence_schema_tests", "status": "PASS", "log": "evidence-schema-tests.log" },
+    { "name": "work_package_validation", "status": "PASS", "log": "wp-validate.log" }
+  ],
+  "not_verified": [
+    "Safari and Firefox real-engine behavior",
+    "OPFS/IndexedDB quota, eviction and large-repository stress",
+    "direct browser Lo Server / object-storage gateway sync",
+    "line-level conflict markers and binary/asset-group merge policy"
+  ]
+}

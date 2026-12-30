@@ -2,6 +2,7 @@ use lo_host::{
     AdapterStatus, Capability, CapabilityLevel, Host, HostCapabilities, HostError, ResourceHandle,
     UriHandle,
 };
+pub use lo_host::FileHandle;
 
 pub struct WebHost {
     caps: HostCapabilities,
@@ -24,12 +25,12 @@ impl WebHost {
     }
 
     pub fn open_opfs(&self, name: &str) -> Result<ResourceHandle, HostError> {
-        self.caps.require(Capability::Opfs)?;
         let _ = name;
-        // shortcut: OPFS is implemented in the JS/WASM layer, not via this Rust Host bridge yet; upgrade when the browser host bridge exposes handles.
+        // The synchronous Host trait cannot await the browser OPFS promise;
+        // use `wasm_bridge::WebAsyncHost::open_opfs` from WASM callers.
         Err(HostError::new(
             "CAPABILITY_UNAVAILABLE",
-            "OPFS handle bridge is not implemented in the Rust WebHost",
+            "OPFS handles are async; use WebAsyncHost::open_opfs from the WASM bridge",
         ))
     }
 }
@@ -128,7 +129,17 @@ pub mod wasm_bridge {
             read: bool,
             write: bool,
         ) -> Result<ResourceHandle, HostError> {
-            self.capabilities().require(lo_host::Capability::Opfs)?;
+            // OPFS is declared Partial (experimental) rather than Stable, so the
+            // async bridge accepts Partial while still refusing Unavailable/Unknown.
+            match self.capabilities().level(lo_host::Capability::Opfs) {
+                lo_host::CapabilityLevel::Stable | lo_host::CapabilityLevel::Partial => {}
+                level => {
+                    return Err(HostError::new(
+                        "CAPABILITY_UNAVAILABLE",
+                        format!("opfs is {}", level.as_str()),
+                    ))
+                }
+            }
             let args = Array::new();
             args.push(&JsValue::from_str(uri));
             args.push(&JsValue::from_bool(read));
@@ -138,6 +149,18 @@ pub mod wasm_bridge {
                 .as_string()
                 .ok_or_else(|| HostError::new("INVALID_RESPONSE", "missing opaque_id"))?;
             Ok(ResourceHandle::File(FileHandle { opaque_id: id }))
+        }
+
+        pub async fn open_opfs(&self, name: &str) -> Result<ResourceHandle, HostError> {
+            let uri = format!("opfs://{name}");
+            self.open(&uri, true, true).await
+        }
+
+        pub async fn open_opfs_id(&self, name: &str) -> Result<String, HostError> {
+            match self.open_opfs(name).await? {
+                ResourceHandle::File(handle) => Ok(handle.opaque_id),
+                _ => Err(HostError::new("INVALID_RESPONSE", "unexpected handle kind")),
+            }
         }
 
         pub async fn read(

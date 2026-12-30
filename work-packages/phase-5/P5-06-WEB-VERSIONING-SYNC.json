@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "id": "P5-06-WEB-VERSIONING-SYNC",
+  "title": "Web 端推进：WASM 版本管理（合并/冲突/分支）与离线 Bundle 多端同步",
+  "phase": "Phase 5",
+  "status": "REVIEW",
+  "priority": "P2",
+  "risk_level": "MEDIUM",
+  "owner_role": "Platform Lead",
+  "depends_on": [],
+  "parallel_group": null,
+  "objective": "补齐浏览器本地 VCS 的版本管理与多端同步：DAG 合并（快进/三方/显式冲突解决）、分支删除、脏工作区保护，以及同仓库离线 bundle 同步与仓库身份保持。",
+  "scope": [
+    "lo-wasm 增加可选 second_parent、merge_core、delete_branch_core、log DAG 遍历与 import_bundle_state_core。",
+    "LocalRepo 增加 merge/deleteBranch/syncBundle/syncFromFile、冲突 resolution、工作区物化与脏工作区拒绝。",
+    "bundle import 默认保持 repo_id；OPFS 使用每 origin 独立 store_id，避免同一仓库多副本冲突。",
+    "headless Chromium 端到端覆盖合并、冲突解决、双副本同步、分支增删与重开校验。"
+  ],
+  "allowed_paths": [
+    "crates/lo-wasm/**",
+    "bindings/web/**",
+    "docs/adr/ADR-017-web-merge-and-bundle-sync.md",
+    "docs/phase-5/evidence/P5-06-WEB-VERSIONING-SYNC/**",
+    "work-packages/phase-5/**"
+  ],
+  "forbidden_paths": [],
+  "assumptions": [
+    "浏览器端不直接访问 Lo Server 或对象存储；离线 bundle 是当前唯一多端传输格式。",
+    "合并在文件粒度进行，冲突需显式 resolution，不生成行级冲突标记。"
+  ],
+  "acceptance_criteria": [
+    "cargo test -p lo-wasm 覆盖快进、三方合并、冲突/删除冲突、显式 resolution、脏工作区拒绝、分支删除、DAG log 与同仓库 bundle 状态同步。",
+    "headless Chromium 中 LocalRepo 完成合并、冲突解决、双副本同步、分支增删与重开 verify。",
+    "capabilities 如实报告 bundleSync=true 且 remoteSync 仍为 UNSUPPORTED_NO_BROWSER_GATEWAY。",
+    "架构检查与 work package 校验通过。"
+  ],
+  "verification": [
+    "cargo test -p lo-wasm --offline",
+    "CARGO_NET_OFFLINE=true python3 tools/wasm/build_wasm.py",
+    "node bindings/web/tests/host_bridge.mjs",
+    "node bindings/web/tests/browser.mjs",
+    "python tools/lo-dev check",
+    "python tools/lo-dev test",
+    "python tools/lo-dev test-conformance",
+    "python tests/conformance/test_evidence_schema.py",
+    "python tools/agent/wp_validate.py work-packages/phase-5/*.json"
+  ],
+  "expected_evidence": [
+    "cargo-wasm-tests.log",
+    "wasm-build.log",
+    "host-bridge-tests.log",
+    "browser-wasm.log",
+    "summary.json",
+    "README.md"
+  ],
+  "resource_budget": {
+    "network": "loopback only",
+    "credentials": "none",
+    "destructive_actions": "none",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "合并/同步均为增量函数，旧线性 state 与 LMWB1 bundle 保持可读；回滚代码即可回到无 merge/sync 的本地 VCS。冲突与脏工作区均 fail-closed，不破坏既有工作区。",
+  "blocker_policy": "Safari/Firefox 真机、OPFS 配额压力、真实 Lo Server/对象存储浏览器网关属于外部输入；未提供时如实标注 NOT_VERIFIED，不阻断本地 Chromium 证据。",
+  "forbidden_actions": [
+    "把 Experimental 的 Web 能力标为 Stable",
+    "在无真实网关时宣称浏览器端支持 Lo Server 或对象存储直连同步",
+    "仅靠模型声明标记 PASSED"
+  ]
+}

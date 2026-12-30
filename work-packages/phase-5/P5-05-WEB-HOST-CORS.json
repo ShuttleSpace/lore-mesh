@@ -1,0 +1,62 @@
+{
+  "schema_version": "1.0",
+  "id": "P5-05-WEB-HOST-CORS",
+  "title": "Web 端推进：Rust/WASM OPFS 类型化 Host 桥与 Lo Server CORS 白名单",
+  "phase": "Phase 5",
+  "status": "REVIEW",
+  "priority": "P2",
+  "risk_level": "MEDIUM",
+  "owner_role": "Platform Lead",
+  "depends_on": [],
+  "parallel_group": null,
+  "objective": "消除 Web 端两个具体阻塞：Rust/WASM 类型化 OPFS Host 桥未接入、Lo Server 缺少浏览器跨域所需 CORS 头。",
+  "scope": [
+    "lo-host-web WebAsyncHost 接入 OPFS open/read/write/size/fsync/close，并在 lo-wasm 暴露类型化导出。",
+    "lo-server-core 增加默认关闭的 CORS 白名单（含预检 OPTIONS），lo-server 暴露 --cors-origin 与环境变量。",
+    "重建 bindings/web/pkg 并在 headless Chromium 中验证。"
+  ],
+  "allowed_paths": [
+    "crates/lo-host-web/**",
+    "crates/lo-wasm/**",
+    "crates/lo-server-core/**",
+    "apps/lo-server/**",
+    "bindings/web/**",
+    "docs/phase-5/evidence/P5-05-WEB-HOST-CORS/**",
+    "work-packages/phase-5/**"
+  ],
+  "forbidden_paths": [],
+  "requirements": [],
+  "assumptions": [
+    "OPFS 仍为 Partial（Experimental）；仅允许 headless Chromium 作为已证环境。"
+  ],
+  "acceptance_criteria": [
+    "类型化 OPFS 桥在 headless Chromium 中通过 open/write/fsync/size/read/close。",
+    "CORS 默认关闭，白名单与预检行为由单元/集成测试覆盖。",
+    "原有 LocalRepo browser 写/读/worker/bundle 场景保持通过。"
+  ],
+  "verification": [
+    "cargo test -p lo-server-core --test server_conformance cors",
+    "node bindings/web/tests/host_bridge.mjs",
+    "python tools/wasm/build_wasm.py && node bindings/web/tests/browser.mjs"
+  ],
+  "expected_evidence": [
+    "cors-server-tests.log",
+    "host-bridge-tests.log",
+    "wasm-build.log",
+    "browser-wasm.log",
+    "summary.json"
+  ],
+  "resource_budget": {
+    "network": "loopback only",
+    "credentials": "none",
+    "destructive_actions": "none",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "CORS 默认空列表保持旧行为；类型化桥为增量导出，可回退 lo-wasm 导出与 bindings/web/pkg 重建。",
+  "blocker_policy": "Safari/Firefox 真机浏览器属外部输入；未提供时仅记录 Chromium 证据并把剩余项写入 NOT_VERIFIED。",
+  "forbidden_actions": [
+    "把 Experimental 的 Web 能力标为 Stable",
+    "在无用户输入时伪造 Safari/Firefox 验证结果",
+    "仅靠模型声明标记 PASSED"
+  ]
+}

@@ -1,0 +1,661 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:36:1
+   |
+36 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+warning: use of deprecated associated function `rustls::ServerConfig::builder`: use `builder_with_provider()` instead
+   --> crates/lo-server-core/src/server.rs:213:22
+    |
+213 |     TlsServerConfig::builder()
+    |                      ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::ClientConfig::builder`: use `builder_with_provider()` instead
+    --> crates/lo-server-core/src/server.rs:2289:41
+     |
+2289 |         let cfg = rustls::ClientConfig::builder()
+     |                                         ^^^^^^^
+
+warning: variable does not need to be mutable
+    --> crates/lo-server-core/src/server.rs:1557:13
+     |
+1557 |         let mut full_events = if has_event_files {
+     |             ----^^^^^^^^^^^
+     |             |
+     |             help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `to_json` is never used
+   --> crates/lo-server-core/src/server.rs:453:8
+    |
+422 | impl WebState {
+    | ------------- method in this implementation
+...
+453 |     fn to_json(&self) -> Json {
+    |        ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `ensure_repository_aggregate` is never used
+    --> crates/lo-server-core/src/server.rs:1721:8
+     |
+1448 | impl Server {
+     | ----------- method in this implementation
+...
+1721 |     fn ensure_repository_aggregate(&self, repo: &Repo) -> Result<(), String> {
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `suite_source` is never used
+   --> crates/lo-testkit/src/lib.rs:702:8
+    |
+701 | impl EvidenceRecord {
+    | ------------------- method in this implementation
+702 |     fn suite_source(&self) -> &str {
+    |        ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `lo-server-core` (lib) generated 5 warnings (run `cargo fix --lib -p lo-server-core` to apply 1 suggestion)
+warning: `lo-testkit` (lib) generated 1 warning
+warning: use of deprecated associated function `rustls::ClientConfig::builder`: use `builder_with_provider()` instead
+    --> crates/lo-server-core/tests/server_conformance.rs:1978:36
+     |
+1978 |     let client_cfg = ClientConfig::builder()
+     |                                    ^^^^^^^
+     |
+     = note: `#[warn(deprecated)]` on by default
+
+warning: unused variable: `head`
+   --> crates/lo-server-core/tests/server_conformance.rs:471:10
+    |
+471 |         |head: &str, expected: &str, new_head: &str, ids: Vec<&str>, tok: &str| -> (u16, Json) {
+    |          ^^^^ help: if this is intentional, prefix it with an underscore: `_head`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `c1`
+   --> crates/lo-server-core/tests/server_conformance.rs:469:9
+    |
+469 |     let c1 = mk(&charlie, "rev-1");
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_c1`
+
+warning: field `srv` is never read
+  --> crates/lo-server-core/tests/server_conformance.rs:79:5
+   |
+78 | struct TestServer {
+   |        ---------- field in this struct
+79 |     srv: Arc<Server>,
+   |     ^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `lo-server-core` (test "server_conformance") generated 4 warnings (run `cargo fix --test "server_conformance" -p lo-server-core` to apply 2 suggestions)
+   Compiling lo-wasm v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-wasm)
+warning: `lo-server-core` (lib test) generated 5 warnings (5 duplicates)
+warning: unused import: `TransportFault`
+   --> crates/lo-sync-engine/src/persist.rs:318:48
+    |
+318 |     use crate::sync::{RemoteStore, SyncEngine, TransportFault};
+    |                                                ^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `lo-sync-engine` (lib test) generated 1 warning (run `cargo fix --lib -p lo-sync-engine --tests` to apply 1 suggestion)
+warning: unused dependency `sha2`
+ --> crates/lo-extension-runtime/Cargo.toml:8:1
+  |
+8 | sha2 = "0.10.9"
+  | ^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `sha2`
+warning: `lo-extension-runtime` (manifest) generated 1 warning
+warning: unused dependency `lo-domain`
+ --> crates/lo-host/Cargo.toml:7:1
+  |
+7 | lo-domain = { path = "../lo-domain" }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `lo-domain`
+warning: `lo-host` (manifest) generated 1 warning
+warning: unused dependency `lo-host-ohos`
+  --> crates/lo-napi-ohos/Cargo.toml:11:1
+   |
+11 | lo-host-ohos = { path = "../lo-host-ohos" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `lo-host-ohos`
+warning: `lo-napi-ohos` (manifest) generated 1 warning
+warning: unused dependency `lo-domain`
+ --> crates/lo-state-store/Cargo.toml:7:1
+  |
+7 | lo-domain = { path = "../lo-domain" }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `lo-domain`
+warning: `lo-state-store` (manifest) generated 1 warning
+warning: unused dependency `lo-host-web`
+  --> crates/lo-wasm/Cargo.toml:10:1
+   |
+10 | lo-host-web = { path = "../lo-host-web" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `lo-host-web`
+warning: unused dependency `wasm-bindgen-futures`
+  --> crates/lo-wasm/Cargo.toml:15:1
+   |
+15 | wasm-bindgen-futures = "0.4.80"
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the dependency on `wasm-bindgen-futures`
+warning: `lo-wasm` (manifest) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.45s
+     Running unittests src/main.rs (target/debug/build/host-matrix/4ceb2db9ea71cde4/out/host_matrix-4ceb2db9ea71cde4)
+     Running unittests src/lib.rs (target/debug/build/lo-api/7c77109610c4b307/out/lo_api-7c77109610c4b307)
+     Running unittests src/lib.rs (target/debug/build/lo-bundle/ad9fbd8d76d34579/out/lo_bundle-ad9fbd8d76d34579)
+     Running unittests src/main.rs (target/debug/build/lo-cli/c9eda1baffa9ec3d/out/lo-c9eda1baffa9ec3d)
+     Running unittests src/lib.rs (target/debug/build/lo-contracts-generated/7fc0476b7ac540c4/out/lo_contracts_generated-7fc0476b7ac540c4)
+     Running tests/data_plane_roundtrip.rs (target/debug/build/lo-contracts-generated/5760b3d93ef31d05/out/data_plane_roundtrip-5760b3d93ef31d05)
+     Running unittests src/lib.rs (target/debug/build/lo-diff-core/126ea6046d76a2e6/out/lo_diff_core-126ea6046d76a2e6)
+     Running unittests src/lib.rs (target/debug/build/lo-domain/a9ab65731cde8e04/out/lo_domain-a9ab65731cde8e04)
+     Running unittests src/lib.rs (target/debug/build/lo-extension-api/72295bf56c9ece33/out/lo_extension_api-72295bf56c9ece33)
+     Running unittests src/lib.rs (target/debug/build/lo-extension-runtime/d6c6257ff1ebff75/out/lo_extension_runtime-d6c6257ff1ebff75)
+     Running unittests src/lib.rs (target/debug/build/lo-ffi/0012527486612321/out/lo_ffi-0012527486612321)
+     Running tests/durable_task.rs (target/debug/build/lo-ffi/447071daa42981d0/out/durable_task-447071daa42981d0)
+     Running unittests src/lib.rs (target/debug/build/lo-host/9403b8228052790f/out/lo_host-9403b8228052790f)
+     Running unittests src/lib.rs (target/debug/build/lo-host-android/5a6b98b8b394036d/out/lo_host_android-5a6b98b8b394036d)
+     Running unittests src/lib.rs (target/debug/build/lo-host-apple/b84dc1e57f75950b/out/lo_host_apple-b84dc1e57f75950b)
+     Running unittests src/lib.rs (target/debug/build/lo-host-native/0cfcbf08a543bdc7/out/lo_host_native-0cfcbf08a543bdc7)
+     Running unittests src/lib.rs (target/debug/build/lo-host-ohos/ad5f5297ca437d35/out/lo_host_ohos-ad5f5297ca437d35)
+     Running unittests src/lib.rs (target/debug/build/lo-host-web/0e723e9085d53612/out/lo_host_web-0e723e9085d53612)
+     Running unittests src/lib.rs (target/debug/build/lo-lore-adapter/d21064f09b69dca3/out/lo_lore_adapter-d21064f09b69dca3)
+     Running unittests src/lib.rs (target/debug/build/lo-merge-core/0b8fecebbbe3b76f/out/lo_merge_core-0b8fecebbbe3b76f)
+     Running unittests src/lib.rs (target/debug/build/lo-napi-ohos/85acf2e0d3bc425a/out/lo_napi_ohos-85acf2e0d3bc425a)
+     Running unittests src/lib.rs (target/debug/build/lo-remote-objectstore/04d8f4dce9ceddb8/out/lo_remote_objectstore-04d8f4dce9ceddb8)
+     Running tests/object_store_peer.rs (target/debug/build/lo-remote-objectstore/60bc1520f042ef8d/out/object_store_peer-60bc1520f042ef8d)
+     Running unittests src/main.rs (target/debug/build/lo-server/4d594d2e3154a915/out/lo_server-4d594d2e3154a915)
+     Running unittests src/lib.rs (target/debug/build/lo-server-core/95c059002a5abe3f/out/lo_server_core-95c059002a5abe3f)
+     Running tests/server_conformance.rs (target/debug/build/lo-server-core/cebfd5a6898f4210/out/server_conformance-cebfd5a6898f4210)
+     Running unittests src/lib.rs (target/debug/build/lo-state-store/17623a37c9ea3cf3/out/lo_state_store-17623a37c9ea3cf3)
+     Running unittests src/lib.rs (target/debug/build/lo-sync-engine/44698d3e6b41f15b/out/lo_sync_engine-44698d3e6b41f15b)
+     Running tests/two_client_e2e.rs (target/debug/build/lo-sync-engine/b80ca4e0429717fd/out/two_client_e2e-b80ca4e0429717fd)
+     Running unittests src/lib.rs (target/debug/build/lo-testkit/6d7adbfb228bbdcb/out/lo_testkit-6d7adbfb228bbdcb)
+     Running unittests src/main.rs (target/debug/build/lo-testkit/0aeaf16829433348/out/lo_conformance-0aeaf16829433348)
+     Running unittests src/lib.rs (target/debug/build/lo-wasm/2ff6c7aa14f8c22a/out/lo_wasm-2ff6c7aa14f8c22a)
+   Doc-tests lo_api
+   Doc-tests lo_bundle
+   Doc-tests lo_contracts_generated
+   Doc-tests lo_diff_core
+   Doc-tests lo_domain
+   Doc-tests lo_extension_api
+   Doc-tests lo_extension_runtime
+   Doc-tests lo_ffi
+   Doc-tests lo_host
+   Doc-tests lo_host_android
+   Doc-tests lo_host_apple
+   Doc-tests lo_host_native
+   Doc-tests lo_host_ohos
+   Doc-tests lo_host_web
+   Doc-tests lo_lore_adapter
+   Doc-tests lo_merge_core
+   Doc-tests lo_napi_ohos
+   Doc-tests lo_remote_objectstore
+   Doc-tests lo_server_core
+   Doc-tests lo_state_store
+   Doc-tests lo_sync_engine
+   Doc-tests lo_testkit
+   Doc-tests lo_wasm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 27 tests
+test tests::batch_without_partial_rejects_empty_key_before_apply ... ok
+test tests::cancel_transitions_are_strict ... ok
+test tests::background_task_releases_budget_on_error ... ok
+test tests::batch_preview_idempotency_and_partial_results ... ok
+test tests::contexts_are_injected_and_isolated ... ok
+test tests::cursor_and_error_serialization ... ok
+test tests::host_executor_uses_host_spawn_and_reports_failure ... ok
+test tests::task_handle_lifecycle_and_outcome_query ... ok
+test tests::redaction_and_exit_codes ... ok
+test vcs::tests::branch_switch_missing_maps_not_found_and_cancel_is_outcome_unknown ... ok
+test vcs::tests::unsupported_and_deferred_capabilities_are_explicit ... ok
+test vcs::tests::local_vcs_flows_and_maps_errors ... ok
+test recovery::tests::locks_are_layered_and_do_not_block_unrelated_keys ... ok
+test workspace::tests::commit_race_aborts_and_guarded_commit_creates_revision ... ok
+test tests::background_cancel_request_does_not_drop_completed_result ... ok
+test tests::background_task_failure_persists_category_and_allows_retry ... ok
+test tests::background_task_runs_through_context_and_persists_result ... ok
+test tests::durable_batch_replays_and_persists_conflicts ... ok
+test tests::durable_task_restores_state_result_and_correlation ... ok
+test workspace::tests::persisted_cache_uses_unique_temp_and_cleans_on_failure ... ok
+test workspace::tests::persistence_load_and_storage_degradation ... ok
+test workspace::tests::full_scan_normalizes_paths_and_reports_issues ... ok
+test tests::background_task_panic_marks_outcome_unknown ... ok
+test workspace::tests::case_collision_detected_and_incremental_dropped_event_rebuild ... ok
+test tests::open_at_creates_durable_task_in_state_directory ... ok
+test recovery::tests::unknown_commit_reconciles_by_reread_and_idempotency_holds ... ok
+test recovery::tests::disk_full_write_failure_preserves_previous_state_and_restore_works ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+
+running 11 tests
+test tests::failed_single_write_cleans_temporary_file ... ok
+test tests::relative_parent_sync_and_temp_names_are_safe ... ok
+test tests::writer_reader_stream_index_roundtrip_and_canonical ... ok
+test tests::standard_zstd_roundtrip_and_bounded_decode ... ok
+test tests::rejects_bad_hash_truncation_path_traversal_bomb_and_limits ... ok
+test tests::clone_semantics_bundle_is_verifiable_but_import_fails_closed ... ok
+test tests::failed_multi_volume_write_cleans_temps_and_preserves_existing_volume ... ok
+test tests::multi_volume_roundtrip_rejects_single_reader_and_malformed_volumes ... ok
+test tests::verify_all_accepts_many_objects_in_non_lexicographic_manifest_order ... ok
+test tests::zstd_raw_roundtrip_and_import_preserves_refs_on_failure_and_recovers ... ok
+test tests::signed_and_encrypted_bundle_roundtrip_and_failures ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.39s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test protobuf_data_plane_messages_roundtrip ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test tests::classifies_content_delete_binary_and_path_collision ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 11 tests
+test tests::ids_validate_and_round_trip ... ok
+test tests::branch_identity_rename_head_cas_and_tombstone_recreate ... ok
+test tests::bundle_import_requires_inspect_verify_plan_and_export_binds_closure ... ok
+test tests::branch_lifecycle_is_enforced ... ok
+test tests::outcome_unknown_requires_query_before_retry ... ok
+test tests::conflict_session_persists_decision_validation_approval_and_publish ... ok
+test tests::entities_validate_inputs ... ok
+test tests::repository_lifecycle_generation_and_origin_are_enforced ... ok
+test tests::remote_replica_instance_device_and_trust_identities ... ok
+test tests::task_state_machine_has_expected_edges_and_terminals ... ok
+test tests::sync_plan_revalidates_before_start_and_preserves_partial_success ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test tests::lifecycle_and_double_destroy_are_safe ... ok
+test tests::invalid_arguments_are_rejected_and_version_query_works ... ok
+test tests::run_rejects_non_runnable_task_and_preserves_state ... ok
+test tests::async_callback_runs_on_worker_and_completes ... ok
+test tests::rust_panic_is_caught_at_ffi_boundary ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test task_create_uses_lo_state_dir_when_configured ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 10 tests
+test tests::executor_contract_documents_foreground_only ... ok
+test tests::handles_are_opaque_not_paths ... ok
+test tests::missing_required_capability_is_explicit_error ... ok
+test local::tests::missing_capability_does_not_return_fake_handle ... ok
+test tests::partial_is_not_stable ... ok
+test tests::adapter_status_clamps_stable_capabilities_until_release_gate_passes ... ok
+test local::tests::clock_credentials_task_and_network_are_real_operations ... ok
+test local::tests::file_handle_range_seek_atomic_replace_lock_and_close ... ok
+test local::tests::atomic_replace_failure_removes_temporary_file ... ok
+test local::tests::relative_path_parent_uses_current_directory ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test tests::ohos_host_file_roundtrip_and_atomic_replace ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 8 tests
+test tests::capability_wrapper_defaults_preserve_diff_bytes ... ok
+test tests::capability_map_reports_gaps_without_fake_success ... ok
+test tests::capabilities_json_lists_all_public_capabilities ... ok
+test tests::mock_adapter_local_flow_stage_commit_log ... ok
+test tests::error_mapping_and_cancellation_are_structured ... ok
+test capi::tests::creates_repository_through_public_c_api ... ok
+test tests::capi_lore_port_wires_local_operations_when_library_available ... ok
+test capi::tests::pushes_commit_to_real_loreserver_and_clone_sees_it ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.66s
+
+
+running 4 tests
+test tests::validator_failure_untrusted_version_and_cas_revalidation_boundaries ... ok
+test tests::concurrent_decision_version_conflict_and_binary_whole_version ... ok
+test tests::mixed_asset_requires_trusted_validator_and_explicit_approval ... ok
+test tests::separates_validate_accept_authorize_publish_and_resumes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+test sigv4::tests::sha256_matches_known_vector ... ok
+test sigv4::tests::hmac_matches_rfc4231_case_one ... ok
+test sigv4::tests::canonical_request_follows_the_documented_aws_example ... ok
+test sigv4::tests::hmac_matches_rfc4231_case_two ... ok
+test sigv4::tests::timestamp_formats_the_two_sigv4_shapes ... ok
+test sigv4::tests::uri_encoding_keeps_unreserved_characters ... ok
+test sigv4::tests::signing_key_is_stable_for_a_fixed_timestamp ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test target_parsing_requires_bucket ... ok
+test replica_and_bundle_names_reject_path_traversal ... ok
+test missing_bundle_is_reported_as_not_found ... ok
+test publishes_lists_and_fetches_a_bundle ... ok
+test repositories_are_isolated_namespaces_in_one_bucket ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test server::atomic_file_tests::private_atomic_write_replaces_and_cleans_failed_temp ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 38 tests
+test audit_worm_config_requires_https_outside_loopback_and_nonzero_retention ... ok
+test direct_tls_serves_health_and_rejects_plaintext ... ok
+test audit_http_worm_anchor_failure_blocks_critical_write ... ok
+test cors_wildcard_echoes_origin_and_rejects_invalid_config ... ok
+test durable_domain_aggregates_track_repository_and_branch ... ok
+test branch_heads_read_from_domain_aggregates_survive_restart ... ok
+test authz_identity_device_revocation_and_audit ... ok
+test conflict_and_sync_session_endpoints_use_domain_aggregates ... ok
+test cors_is_disabled_by_default_and_allowlisted_per_origin ... ok
+test graceful_shutdown_stops_accepting_and_joins ... ok
+test audit_checkpoint_signing_and_anchor_fail_closed ... ok
+test audit_key_rotation_preserves_old_checkpoints_and_anchor ... ok
+test event_retention_archives_old_events_and_paginates_across_archive ... ok
+test audit_retention_archives_old_records_and_restart_verifies_full_chain ... ok
+test events_and_audit_pagination_are_stable_and_bounded ... ok
+test health_openapi_and_secure_config ... ok
+test oidc_discovery_fetches_jwks_at_startup ... ok
+test multi_client_sse_replay_and_resume_are_consistent ... ok
+test grpc_streaming_data_plane_flow_control_cancel_and_resume ... ok
+test oauth_device_flow_and_refresh_replay_revokes_family ... ok
+test oauth_pkce_authorization_code_flow_is_one_time_and_verified ... ok
+test oidc_jwks_eddsa_token_validation ... ok
+test oidc_jwks_rsa_token_validation ... ok
+test oidc_unknown_kid_refreshes_jwks ... ok
+test legacy_state_json_migrates_to_sqlite_single_authority ... ok
+test organization_recovery_key_rotates_and_is_one_time ... ok
+test rejects_new_connections_at_configured_limit ... ok
+test partitioned_control_state_uses_versioned_aggregates_and_reloads ... ok
+test repository_aggregates_are_authoritative_and_migrate_legacy_control_state ... ok
+test server_batch_transitions_are_durable_and_idempotent ... ok
+test sse_replay_live_and_last_event_id ... ok
+test persistence_restart_revocation_and_audit_tamper_detection ... ok
+test tasks_create_read_and_survive_restart ... ok
+test concurrent_clients_and_connection_limit_are_bounded ... ok
+test publish_idempotency_and_operation_journal_reconcile ... ok
+test load_many_concurrent_clients_remain_bounded_and_consistent ... ok
+test transfer_capability_window_dedupe_hash_limits_and_confirmation ... ok
+test policy_approval_bound_publish_cas_and_revocation_recheck ... ok
+
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.67s
+
+
+running 13 tests
+test tests::aggregate_cas_persists_versions_and_lists_kinds ... ok
+test tests::backup_manifest_detects_inconsistency ... ok
+test tests::tasks_persist_state_and_history ... ok
+test tests::events_are_append_only_and_replay_idempotent ... ok
+test tests::partitioned_control_state_applies_writes_atomically_with_revision_cas ... ok
+test tests::idempotency_and_crash_reconciliation ... ok
+test tests::migration_backup_and_forward_recovery ... ok
+test tests::v1_database_migrates_to_v3_without_losing_data ... ok
+test tests::control_state_roundtrip_revision_conflict_and_backup ... ok
+test tests::backup_captures_partitioned_aggregates_and_restores_valid_schema ... ok
+test tests::failed_migration_rolls_back_and_restore_works ... ok
+test tests::v3_database_migrates_to_v4_without_losing_data ... ok
+test restore_tests::restore_removes_stale_sqlite_sidecars_and_handles_relative_parent ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 8 tests
+test tests::capability_binding_ttl_size_and_bomb_rejected ... ok
+test tests::conflict_session_publication_cas_and_content_preservation ... ok
+test tests::flow_window_payload_and_resume_dedupe ... ok
+test tests::attachments_and_fragments_preserved_through_push_and_operation_persistence ... ok
+test tests::sync_plan_stale_cas_link_closure_resume_cancel_unknown_partial ... ok
+test persist::tests::sync_cursor_persists_and_reconciles_against_remote_truth ... ok
+test persist::tests::transfer_session_roundtrip_preserves_chunks_and_resume ... ok
+test persist::tests::sync_operation_roundtrip_and_cas_conflict ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 1 test
+test two_clients_push_pull_and_cas_without_last_writer_wins ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test tests::fault_injection_is_repeatable_and_cleans_up ... ok
+test tests::mock_and_real_evidence_types_are_separated ... ok
+test tests::evidence_removed_after_cleanup_and_validated_records_json_shape ... ok
+test tests::unified_runner_runs_domain_host_sdk_and_storage_contracts ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 8 tests
+test tests::bundle_manifest_requires_referenced_objects ... ok
+test tests::delete_branch_rejects_current_and_missing ... ok
+test tests::local_vcs_flow_and_validation ... ok
+test tests::checkout_and_merge_respect_dirty_worktree ... ok
+test tests::bundle_state_sync_fast_forwards_adds_branches_and_checks_identity ... ok
+test tests::sync_reports_diverged_non_head_branch_tip ... ok
+test tests::bundle_state_sync_merges_diverged_replicas ... ok
+test tests::merge_fast_forward_three_way_and_conflicts ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+contract tests passed: 4
+architecture tests passed: 6
+{"kind": "test", "ok": true, "steps": ["cargo-test", "contract-tests", "architecture-tests"]}
