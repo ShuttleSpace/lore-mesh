@@ -1,0 +1,23 @@
+$ xcrun simctl list devices booted
+== Devices ==
+-- iOS 27.0 --
+    iPhone 17 (6D7192EF-7F90-4033-A7FC-AA70017D9C6F) (Booted) 
+
+$ xcrun --sdk iphonesimulator --show-sdk-path
+/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.3.sdk
+
+$ xcrun swiftc -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.3.sdk -target arm64-apple-ios17.0-simulator /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-objectstore-u68u7j54/swift-src/LoVcs.swift /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-objectstore-u68u7j54/swift-src/main.swift -o /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-objectstore-u68u7j54/ios_objectstore_smoke
+clang: warning: using sysroot for 'macOS 27.3' but targeting 'arm64-apple-ios17.0.0-simulator' [-Wincompatible-sysroot]
+
+$ xcrun simctl spawn booted /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-objectstore-u68u7j54/ios_objectstore_smoke (exit 0)
+PASS iOS Swift LoVcs bundle export for object store
+PASS iOS Swift LoVcs objectstore push to RustFS
+PASS iOS Swift LoVcs objectstore list sees pushed bundle
+PASS objectstore repository namespace isolation
+PASS iOS Swift LoVcs objectstore pull verifies bundle bytes
+PASS iOS Swift LoVcs objectstore presign PUT URL
+PASS simulator URLSession HTTP PUT via presigned URL (HTTP 200, ok)
+PASS iOS Swift LoVcs objectstore presign GET URL
+PASS simulator URLSession HTTP GET via presigned URL matches bundle (HTTP 200, ok)
+IOS_OBJECTSTORE_SMOKE PASS
+

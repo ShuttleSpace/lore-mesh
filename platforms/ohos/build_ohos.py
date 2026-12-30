@@ -60,26 +60,32 @@ def ensure_lore_patch() -> None:
     subprocess.run(["git", "-C", str(LO_SOURCE), "apply", str(PATCH)], check=True)
 
 
-def build_vcs_binaries(tc: Path, native: Path) -> None:
-    """Cross-compile the real Lo + Lore CLIs and bundle them for the OHOS VCS client."""
-    if not LO_SOURCE.exists():
-        raise SystemExit(f"missing Lore source for OHOS VCS build: {LO_SOURCE}")
-    ensure_lore_patch()
+def build_lo_cli(tc: Path, native: Path) -> None:
+    """Cross-compile the Lo CLI and bundle it for object-store and VCS commands."""
     env = ohos_env(tc, native)
     subprocess.run(
         ["cargo", "build", "-p", "lo-cli", "--bin", "lo", "--target", TARGET, "--release"],
         cwd=ROOT, env=env, check=True,
     )
+    shutil.copy2(ROOT / "target" / TARGET / "release" / "lo", LIBDIR / "liblo_cli.so")
+    (LIBDIR / "liblo_cli.so").chmod(0o755)
+    print(f"staged {LIBDIR / 'liblo_cli.so'} ({(LIBDIR / 'liblo_cli.so').stat().st_size} bytes)")
+
+
+def build_lore_cli(tc: Path, native: Path) -> None:
+    """Cross-compile the upstream Lore CLI and bundle it for OHOS VCS/sync."""
+    if not LO_SOURCE.exists():
+        raise SystemExit(f"missing Lore source for OHOS VCS build: {LO_SOURCE}")
+    ensure_lore_patch()
+    env = ohos_env(tc, native)
     subprocess.run(
         ["cargo", "build", "-p", "lore-client", "--bin", "lore", "--target", TARGET, "--release",
          "--manifest-path", str(LO_SOURCE / "Cargo.toml")],
         cwd=ROOT, env=env, check=True,
     )
-    shutil.copy2(ROOT / "target" / TARGET / "release" / "lo", LIBDIR / "liblo_cli.so")
     shutil.copy2(ROOT / "target" / TARGET / "release" / "lore", LIBDIR / "liblore_cli.so")
-    for name in ("liblo_cli.so", "liblore_cli.so"):
-        (LIBDIR / name).chmod(0o755)
-        print(f"staged {LIBDIR / name} ({(LIBDIR / name).stat().st_size} bytes)")
+    (LIBDIR / "liblore_cli.so").chmod(0o755)
+    print(f"staged {LIBDIR / 'liblore_cli.so'} ({(LIBDIR / 'liblore_cli.so').stat().st_size} bytes)")
 
 
 def build_hap() -> None:
@@ -99,7 +105,12 @@ def build_hap() -> None:
         raise SystemExit(f"missing HAP output: {HAP}")
     with zipfile.ZipFile(HAP) as z:
         names = set(z.namelist())
-        expected = {"libs/arm64-v8a/liblo_ohos.so", "ets/modules.abc", "module.json"}
+        expected = {
+            "libs/arm64-v8a/liblo_ohos.so",
+            "libs/arm64-v8a/liblo_cli.so",
+            "ets/modules.abc",
+            "module.json",
+        }
         missing = expected - names
         if missing:
             raise SystemExit(f"HAP missing entries: {sorted(missing)}")
@@ -108,7 +119,11 @@ def build_hap() -> None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lib-only", action="store_true", help="skip ArkTS HAP packaging")
-    ap.add_argument("--vcs", action="store_true", help="build and bundle real Lo/Lore CLIs for VCS/sync")
+    ap.add_argument(
+        "--vcs",
+        action="store_true",
+        help="also build and bundle the upstream Lore CLI for VCS/sync",
+    )
     args = ap.parse_args()
     native = SDK / "native"
     linker = native / "llvm" / "bin" / "aarch64-unknown-linux-ohos-clang"
@@ -129,8 +144,9 @@ def main() -> int:
     shutil.copy2(built, OUT)
     print(f"staged {OUT} ({OUT.stat().st_size} bytes)")
     if args.vcs:
-        build_vcs_binaries(tc, native)
+        build_lore_cli(tc, native)
     if not args.lib_only:
+        build_lo_cli(tc, native)
         build_hap()
         print(f"packaged {HAP} ({HAP.stat().st_size} bytes)")
     return 0

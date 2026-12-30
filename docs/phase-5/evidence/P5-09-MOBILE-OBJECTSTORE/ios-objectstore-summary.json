@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0",
+  "device": "booted iOS simulator",
+  "endpoint": "http://127.0.0.1:19000",
+  "target": "s3://lore-mesh-test/p5-09-ios",
+  "repo": "repo-ios-1798649833",
+  "cli": "/Users/humphrey/Project/Combine/lore-mesh/target/release/lo",
+  "cli_sha256": "8f92cbd3e675fe5856ee4342b79f9c8a3bac2c6cd3f3e3a0780bd4326596831d",
+  "started_at": "2026-12-30T16:57:13Z",
+  "checks": [
+    {
+      "name": "iOS Swift LoVcs bundle export for object store",
+      "passed": true
+    },
+    {
+      "name": "iOS Swift LoVcs objectstore push to RustFS",
+      "passed": true
+    },
+    {
+      "name": "iOS Swift LoVcs objectstore list sees pushed bundle",
+      "passed": true
+    },
+    {
+      "name": "objectstore repository namespace isolation",
+      "passed": true
+    },
+    {
+      "name": "iOS Swift LoVcs objectstore pull verifies bundle bytes",
+      "passed": true
+    },
+    {
+      "name": "iOS Swift LoVcs objectstore presign PUT URL",
+      "passed": true
+    },
+    {
+      "name": "simulator URLSession HTTP PUT via presigned URL (HTTP 200, ok)",
+      "passed": true
+    },
+    {
+      "name": "iOS Swift LoVcs objectstore presign GET URL",
+      "passed": true
+    },
+    {
+      "name": "simulator URLSession HTTP GET via presigned URL matches bundle (HTTP 200, ok)",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "device_info": [
+    "iPhone 17 (6D7192EF-7F90-4033-A7FC-AA70017D9C6F) (Booted)"
+  ],
+  "finished_at": "2026-12-30T16:57:16Z"
+}

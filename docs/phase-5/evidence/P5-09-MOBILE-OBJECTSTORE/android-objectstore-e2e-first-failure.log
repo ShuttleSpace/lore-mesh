@@ -1,0 +1,49 @@
+adb reverse tcp:19000 -> tcp:19000: rc=0 19000
+install lo-android-target.apk: Serving...
+Performing Incremental Install
+Success
+Install command complete in 2331 ms
+All files should be loaded. Notifying the device.
+install lo-android-test.apk: Serving...
+Performing Incremental Install
+Success
+Install command complete in 3292 ms
+All files should be loaded. Notifying the device.
+INSTRUMENTATION_RESULT: passed=false
+INSTRUMENTATION_RESULT: summary=PASS bundled lo CLI executable present: /data/app/~~J8Aw-cFRbRbuK4yO74omEQ==/com.loremesh.loandroid.demo-JUZfD4sMMjiuMaNP71tQIw==/lib/arm64/liblo_cli.so
+PASS object store test credentials provided
+PASS on-device bundle export for object store
+PASS on-device objectstore push to RustFS
+PASS on-device objectstore list sees pushed bundle
+PASS objectstore repository namespace isolation
+PASS on-device objectstore pull verifies bundle bytes
+PASS on-device objectstore presign PUT URL
+FAIL uncaught java.io.IOException: Cleartext HTTP traffic to 127.0.0.1 not permitted
+INSTRUMENTATION_CODE: 0
+
+== logcat ==
+--------- beginning of main
+12-31 00:52:56.878  3427  3427 I LO_ANDROID: onCreate phase=objectstore
+12-31 00:52:56.879  3427  3476 I LO_ANDROID: start phase=objectstore
+12-31 00:52:57.146  3427  3476 E LO_ANDROID: UNCAUGHT
+12-31 00:52:57.146  3427  3476 E LO_ANDROID: java.io.IOException: Cleartext HTTP traffic to 127.0.0.1 not permitted
+12-31 00:52:57.146  3427  3476 E LO_ANDROID: 	at com.android.okhttp.HttpHandler$CleartextURLFilter.checkURLPermitted(HttpHandler.java:127)
+12-31 00:52:57.146  3427  3476 E LO_ANDROID: 	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.execute(HttpURLConnectionImpl.java:462)
+12-31 00:52:57.146  3427  3476 E LO_ANDROID: 	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.connect(HttpURLConnectionImpl.java:131)
+12-31 00:52:57.146  3427  3476 E LO_ANDROID: 	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.getOutputStream(HttpURLConnectionImpl.java:262)
+12-31 00:52:57.146  3427  3476 E LO_ANDROID: 	at com.loremesh.loandroid.demo.test.LoInstrumentation.httpPut(LoInstrumentation.kt:267)
+12-31 00:52:57.146  3427  3476 E LO_ANDROID: 	at com.loremesh.loandroid.demo.test.LoInstrumentation.objectstoreTests(LoInstrumentation.kt:331)
+12-31 00:52:57.146  3427  3476 E LO_ANDROID: 	at com.loremesh.loandroid.demo.test.LoInstrumentation.runTests(LoInstrumentation.kt:359)
+12-31 00:52:57.146  3427  3476 E LO_ANDROID: 	at com.loremesh.loandroid.demo.test.LoInstrumentation.onStart(LoInstrumentation.kt:346)
+12-31 00:52:57.146  3427  3476 E LO_ANDROID: 	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2248)
+12-31 00:52:57.146  3427  3476 I LO_ANDROID: PASS bundled lo CLI executable present: /data/app/~~J8Aw-cFRbRbuK4yO74omEQ==/com.loremesh.loandroid.demo-JUZfD4sMMjiuMaNP71tQIw==/lib/arm64/liblo_cli.so
+12-31 00:52:57.146  3427  3476 I LO_ANDROID: PASS object store test credentials provided
+12-31 00:52:57.146  3427  3476 I LO_ANDROID: PASS on-device bundle export for object store
+12-31 00:52:57.146  3427  3476 I LO_ANDROID: PASS on-device objectstore push to RustFS
+12-31 00:52:57.146  3427  3476 I LO_ANDROID: PASS on-device objectstore list sees pushed bundle
+12-31 00:52:57.146  3427  3476 I LO_ANDROID: PASS objectstore repository namespace isolation
+12-31 00:52:57.146  3427  3476 I LO_ANDROID: PASS on-device objectstore pull verifies bundle bytes
+12-31 00:52:57.146  3427  3476 I LO_ANDROID: PASS on-device objectstore presign PUT URL
+12-31 00:52:57.146  3427  3476 I LO_ANDROID: FAIL uncaught java.io.IOException: Cleartext HTTP traffic to 127.0.0.1 not permitted
+12-31 00:52:57.147  3427  3476 I LO_ANDROID: LO_ANDROID_RESULT FAIL phase=objectstore
+

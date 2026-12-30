@@ -10,8 +10,12 @@ import android.provider.DocumentsContract
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import com.loremesh.loandroid.LoAndroid
+import com.loremesh.loandroid.LoCli
+import com.loremesh.loandroid.LoCliResult
 import com.loremesh.loandroid.TaskState
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -255,6 +259,89 @@ class LoInstrumentation : Instrumentation() {
         try { proc.destroy() } catch (_: Throwable) {}
     }
 
+    private fun httpPut(url: String, bytes: ByteArray): Int {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.requestMethod = "PUT"
+        conn.doOutput = true
+        conn.setFixedLengthStreamingMode(bytes.size)
+        conn.outputStream.use { it.write(bytes) }
+        val code = conn.responseCode
+        conn.disconnect()
+        return code
+    }
+
+    private fun httpGet(url: String): Pair<Int, ByteArray> {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        val code = conn.responseCode
+        val bytes = if (code in 200..299) conn.inputStream.use { it.readBytes() } else ByteArray(0)
+        conn.disconnect()
+        return Pair(code, bytes)
+    }
+
+    private fun presignedUrl(output: String): String =
+        Regex("\"url\":\"([^\"]+)\"").find(output)?.groupValues?.get(1) ?: ""
+
+    private fun objectstoreTests(lines: MutableList<String>, check: (Boolean, String) -> Unit) {
+        val ctx = targetContext
+        val lo = File(ctx.applicationInfo.nativeLibraryDir, "liblo_cli.so")
+        check(lo.canExecute(), "bundled lo CLI executable present: ${lo.absolutePath}")
+        if (!lo.canExecute()) return
+        val endpoint = args?.getString("objectstore_endpoint") ?: "http://127.0.0.1:19000"
+        val target = args?.getString("objectstore_target") ?: "s3://lore-mesh-test/p5-09-android"
+        val repo = args?.getString("objectstore_repo") ?: "repo-android"
+        val accessKey = args?.getString("aws_access_key_id") ?: ""
+        val secretKey = args?.getString("aws_secret_access_key") ?: ""
+        check(accessKey.isNotEmpty() && secretKey.isNotEmpty(), "object store test credentials provided")
+        if (accessKey.isEmpty() || secretKey.isEmpty()) return
+        val base = File(ctx.filesDir, "objectstore-e2e").apply { deleteRecursively(); mkdirs() }
+        val home = File(base, "home").apply { mkdirs() }
+        val env = mapOf(
+            "HOME" to home.absolutePath,
+            "TMPDIR" to base.absolutePath,
+            "LORE_MESH_AWS_ACCESS_KEY_ID" to accessKey,
+            "LORE_MESH_AWS_SECRET_ACCESS_KEY" to secretKey,
+        )
+        val cli = LoCli(lo.absolutePath, env)
+        val ok = { r: LoCliResult -> r.exitCode == 0 && r.output.lines().any { it.contains("\"ok\":true") } }
+        val seed = File(base, "seed.txt").apply { writeText("android objectstore seed\n") }
+        val bundle = File(base, "android-ostore.lbundle")
+        var r = cli.run(listOf("bundle", "export", "--output", bundle.absolutePath,
+            "--bundle-id", "android-ostore", "--object", "obj/seed=${seed.absolutePath}"), base)
+        check(ok(r) && bundle.exists(), "on-device bundle export for object store")
+        r = cli.objectstorePush(target, repo, "replica-android", bundle.absolutePath, "android.lbundle", endpoint = endpoint)
+        check(ok(r) && r.output.contains("\"published\":true") && r.output.contains("\"content_sha256\""),
+            "on-device objectstore push to RustFS")
+        r = cli.objectstoreList(target, repo, "replica-android", endpoint = endpoint)
+        check(ok(r) && r.output.contains("\"count\":1") && r.output.contains(repo),
+            "on-device objectstore list sees pushed bundle")
+        r = cli.objectstoreList(target, "$repo-other", "replica-android", endpoint = endpoint)
+        check(ok(r) && r.output.contains("\"count\":0"), "objectstore repository namespace isolation")
+        val outDir = File(base, "pulled")
+        r = cli.objectstorePull(target, repo, "replica-android", outDir.absolutePath, endpoint = endpoint)
+        val pulled = File(outDir, "android.lbundle")
+        check(ok(r) && r.output.contains("\"bundle_verified\":true") && pulled.exists() &&
+            pulled.readBytes().contentEquals(bundle.readBytes()),
+            "on-device objectstore pull verifies bundle bytes")
+        val putPresign = cli.objectstorePresign(target, repo, "replica-android", "presigned.lbundle",
+            method = "put", expires = 900, kind = "bundle", endpoint = endpoint)
+        val putUrl = presignedUrl(putPresign.output)
+        check(ok(putPresign) && putUrl.contains("X-Amz-Signature="), "on-device objectstore presign PUT URL")
+        if (putUrl.isNotEmpty()) {
+            val putCode = httpPut(putUrl, bundle.readBytes())
+            check(putCode == 200, "device HTTP PUT via presigned URL (HTTP $putCode)")
+            val getPresign = cli.objectstorePresign(target, repo, "replica-android", "presigned.lbundle",
+                method = "get", expires = 900, kind = "bundle", endpoint = endpoint)
+            val getUrl = presignedUrl(getPresign.output)
+            check(ok(getPresign) && getUrl.contains("X-Amz-Signature="), "on-device objectstore presign GET URL")
+            if (getUrl.isNotEmpty()) {
+                val fetched = httpGet(getUrl)
+                check(fetched.first == 200 && fetched.second.contentEquals(bundle.readBytes()),
+                    "device HTTP GET via presigned URL matches bundle")
+            }
+        }
+    }
+
     override fun onStart() {
         super.onStart(); runTests()
     }
@@ -268,6 +355,8 @@ class LoInstrumentation : Instrumentation() {
             val phase = args?.getString("phase") ?: "all"
             if (phase == "mobile") {
                 mobileTests(lines, check)
+            } else if (phase == "objectstore") {
+                objectstoreTests(lines, check)
             } else if (phase == "interop") {
                 interopTests(lines, check)
             } else if (phase == "serve") {

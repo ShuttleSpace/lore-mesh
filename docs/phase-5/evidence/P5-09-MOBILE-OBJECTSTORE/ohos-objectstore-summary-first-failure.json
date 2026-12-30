@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "device": "HarmonyOS emulator",
+  "endpoint": "http://127.0.0.1:19000",
+  "target": "s3://lore-mesh-test/p5-09-ohos",
+  "repo": "repo-ohos-1798650634",
+  "hap": "/Users/humphrey/Project/Combine/lore-mesh/platforms/ohos/entry/build/default/outputs/default/entry-default-unsigned.hap",
+  "hap_sha256": "ec04113883e4b0a0901e6179d893e0c9045658a6269988813c68354d2a91a5b2",
+  "started_at": "2026-12-30T17:10:34Z",
+  "checks": [
+    {
+      "name": "OHOS emulator bundle export for object store",
+      "passed": true
+    },
+    {
+      "name": "OHOS emulator exported bundle verifies",
+      "passed": false
+    },
+    {
+      "name": "OHOS emulator bundle sha256 computed",
+      "passed": true
+    },
+    {
+      "name": "OHOS emulator objectstore push to RustFS",
+      "passed": false
+    },
+    {
+      "name": "OHOS emulator objectstore list sees pushed bundle",
+      "passed": false
+    },
+    {
+      "name": "OHOS emulator objectstore repository namespace isolation",
+      "passed": false
+    },
+    {
+      "name": "OHOS emulator objectstore pull verifies bundle bytes",
+      "passed": false
+    },
+    {
+      "name": "OHOS emulator objectstore presign PUT URL",
+      "passed": true
+    },
+    {
+      "name": "OHOS emulator HTTP PUT via presigned URL",
+      "passed": false
+    },
+    {
+      "name": "OHOS emulator objectstore presign GET URL",
+      "passed": true
+    },
+    {
+      "name": "OHOS emulator HTTP GET via presigned URL matches bundle",
+      "passed": false
+    },
+    {
+      "name": "OHOS emulator objectstore list sees presigned bundle",
+      "passed": false
+    }
+  ],
+  "passed": false,
+  "device_info": {
+    "model": "emulator",
+    "arch": "aarch64",
+    "target": "127.0.0.1:5555"
+  },
+  "packaged_cli_sha256": "15fcb6e7447e0d82899f8e18dcd5a71dcabe00decc6d94f7f235055ec1375d75",
+  "finished_at": "2026-12-30T17:10:39Z"
+}

@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "device": "3acc2e3b",
+  "endpoint": "http://127.0.0.1:19000",
+  "target": "s3://lore-mesh-test/p5-09-android",
+  "repo": "repo-android",
+  "apks": {
+    "lo-android-target.apk": "6fb8d58483ce781383bc0921bb2a9260dbc255cfc432f257c0438487721dc330",
+    "lo-android-test.apk": "68156f7cf4dd27919e2d53ba4d0c3e652ef22e956cab1d7cc67861f51372a296"
+  },
+  "started_at": "2026-12-30T16:55:30Z",
+  "checks": [
+    {
+      "name": "android_device_objectstore",
+      "passed": true
+    }
+  ],
+  "device_info": [
+    "Redmi K30 Pro Zoom Edition",
+    "12",
+    "aarch64"
+  ],
+  "passed": true,
+  "finished_at": "2026-12-30T16:55:45Z"
+}

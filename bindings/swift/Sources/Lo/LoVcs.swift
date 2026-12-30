@@ -19,19 +19,37 @@ public enum LoVcsError: Error, CustomStringConvertible {
 /// the working directory of a spawned process, so the repository is selected
 /// with the CLI's own `--repo` option instead.
 public final class LoVcs {
+  public struct ObjectStoreOptions {
+    public var provider: String
+    public var region: String?
+    public var endpoint: String?
+    public var pathStyle: Bool?
+
+    public init(provider: String = "compatible", region: String? = nil,
+                endpoint: String? = nil, pathStyle: Bool? = nil) {
+      self.provider = provider
+      self.region = region
+      self.endpoint = endpoint
+      self.pathStyle = pathStyle
+    }
+  }
+
   public let cliPath: String
   public let lorePath: String
   public let homeDir: String
   public let identity: String
   public let timeoutSeconds: Int
+  public let extraEnv: [String: String]
 
   public init(cliPath: String, lorePath: String, homeDir: String,
-              identity: String = "ios-client@localhost", timeoutSeconds: Int = 180) {
+              identity: String = "ios-client@localhost", timeoutSeconds: Int = 180,
+              extraEnv: [String: String] = [:]) {
     self.cliPath = cliPath
     self.lorePath = lorePath
     self.homeDir = homeDir
     self.identity = identity
     self.timeoutSeconds = timeoutSeconds
+    self.extraEnv = extraEnv
   }
 
   /// Run `lo --json [--repo <repo>] <args>`, returning combined output. Throws on non-zero exit.
@@ -40,12 +58,13 @@ public final class LoVcs {
     var fullArgs = [cliPath, "--json"]
     if let repo = repo { fullArgs += ["--repo", repo] }
     fullArgs += args
-    let env = ProcessInfo.processInfo.environment.merging([
+    var env = ProcessInfo.processInfo.environment.merging([
       "HOME": homeDir,
       "LO_LORE_BIN": lorePath,
       "TMPDIR": homeDir,
       "LO_IDENTITY": identity
     ]) { _, new in new }
+    env.merge(extraEnv) { _, new in new }
     let result = try spawn(fullArgs, args: args, env: env, timeout: timeout ?? timeoutSeconds)
     guard result.status == 0 else {
       throw LoVcsError.command(args: args, status: result.status, output: result.output)
@@ -119,4 +138,56 @@ public final class LoVcs {
   @discardableResult public func sync(repo: String) throws -> String { try run(["sync"], repo: repo) }
   @discardableResult public func log(repo: String) throws -> String { try run(["log"], repo: repo) }
   @discardableResult public func verify(repo: String) throws -> String { try run(["verify"], repo: repo) }
+
+  private func appendObjectStoreOptions(_ args: inout [String], _ options: ObjectStoreOptions) {
+    args += ["--provider", options.provider]
+    if let region = options.region { args += ["--region", region] }
+    if let endpoint = options.endpoint { args += ["--endpoint", endpoint] }
+    if let pathStyle = options.pathStyle { args.append(pathStyle ? "--path-style" : "--virtual-host") }
+  }
+
+  /// Object-storage peer operations use the same `lo objectstore` JSON contract as
+  /// the desktop CLI. Credentials come from `extraEnv` (or the process environment):
+  /// `LORE_MESH_AWS_ACCESS_KEY_ID` / `LORE_MESH_AWS_SECRET_ACCESS_KEY`.
+  @discardableResult
+  public func objectstorePush(repoId: String, replica: String, target: String, input: String,
+                              name: String? = nil,
+                              options: ObjectStoreOptions = ObjectStoreOptions()) throws -> String {
+    var args = ["objectstore", "push", "--target", target, "--repo-id", repoId,
+                "--replica", replica, "--input", input]
+    if let name = name { args += ["--name", name] }
+    appendObjectStoreOptions(&args, options)
+    return try run(args)
+  }
+
+  @discardableResult
+  public func objectstoreList(repoId: String, replica: String, target: String,
+                              options: ObjectStoreOptions = ObjectStoreOptions()) throws -> String {
+    var args = ["objectstore", "list", "--target", target, "--repo-id", repoId,
+                "--replica", replica]
+    appendObjectStoreOptions(&args, options)
+    return try run(args)
+  }
+
+  @discardableResult
+  public func objectstorePull(repoId: String, replica: String, target: String, output: String,
+                              name: String? = nil,
+                              options: ObjectStoreOptions = ObjectStoreOptions()) throws -> String {
+    var args = ["objectstore", "pull", "--target", target, "--repo-id", repoId,
+                "--replica", replica, "--output", output]
+    if let name = name { args += ["--name", name] }
+    appendObjectStoreOptions(&args, options)
+    return try run(args)
+  }
+
+  @discardableResult
+  public func objectstorePresign(repoId: String, replica: String, target: String, name: String,
+                                 method: String = "get", expires: Int = 900, kind: String = "wasm",
+                                 options: ObjectStoreOptions = ObjectStoreOptions()) throws -> String {
+    var args = ["objectstore", "presign", "--target", target, "--repo-id", repoId,
+                "--replica", replica, "--name", name, "--method", method,
+                "--expires", String(expires), "--kind", kind]
+    appendObjectStoreOptions(&args, options)
+    return try run(args)
+  }
 }

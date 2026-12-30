@@ -1,0 +1,35 @@
+hdc target: 127.0.0.1:5555
+device: model=emulator arch=aarch64
+clock: emulator=1798650977 host=1798650977 skew=0s
+HAP packaged libs/arm64-v8a/liblo_cli.so: size=5279840 sha256=15fcb6e7447e0d82899f8e18dcd5a71dcabe00decc6d94f7f235055ec1375d75
+packaged lo objectstore help rc=0: {"schema_version":"1.0","ok":true,"command":"help","data":{"usage":"usage: lo objectstore <push|list|pull|presign> --target s3://bucket/prefix --repo-id <id> --replica <id>\n\nPublish, fetch or presign Lo/Browser bundles through an S3-compatible object store\n\noptions:\n  --json, --jsonl           
+install HAP rc=0: [Info]App install path:/Users/humphrey/Project/Combine/lore-mesh/platforms/ohos/entry/build/default/outputs/default/entry-default-unsigned.hap msg:install bundle successfully. 
+AppMod finish
+start EntryAbility rc=0: start ability successfully.
+hdc rport tcp:19000: rc=0 Forwardport result:OK
+bundle export rc=0: {"schema_version":"1.0","ok":true,"command":"bundle","data":{"exported":true,"output":"/data/local/tmp/ohos-objectstore-run/ohos-ostore.lbundle","bundle_id":"ohos-ostore","objects":1,"index_entries":1,"job_state":"COMPLETED"},"error":null}
+PASS OHOS emulator bundle export for object store {"schema_version":"1.0","ok":true,"command":"bundle","data":{"exported":true,"output":"/data/local/tmp/ohos-objectstore-run/ohos-ostore.lbundle","bundle_id":"ohos-ostore","objects":1,"index_entries":1,"job_state":"COMPLETED"},"error":null}
+
+bundle verify rc=0: {"schema_version":"1.0","ok":true,"command":"bundle","data":{"valid":true,"bundle_id":"ohos-ostore","verified_bytes":22,"object_bytes":22,"objects":1,"footer_hash":"fb6bc703f8ef8d27a5741e293aadbeaa79846b9224f5c97c3b10ca9436236d7f"},"error":null}
+PASS OHOS emulator exported bundle verifies
+emulator bundle sha256=23b431179a05cbe43229487846eeca811600df85ff757327f1ae3b0ba4a47a19
+PASS OHOS emulator bundle sha256 computed 23b431179a05cbe43229487846eeca811600df85ff757327f1ae3b0ba4a47a19
+objectstore push rc=0: {"schema_version":"1.0","ok":true,"command":"objectstore","data":{"published":true,"repo_id":"repo-ohos-1798650976","replica":"replica-ohos","name":"ohos.lbundle","key":"p5-09-ohos/lore-mesh/v1/repos/repo-ohos-1798650976/replicas/replica-ohos/bundles/ohos.lbundle","size":677,"content_sha256":"23b431179a05cbe43229487846eeca811600df85ff757327f1ae3b0ba4a47a19"},"error":null}
+PASS OHOS emulator objectstore push to RustFS d":true,"repo_id":"repo-ohos-1798650976","replica":"replica-ohos","name":"ohos.lbundle","key":"p5-09-ohos/lore-mesh/v1/repos/repo-ohos-1798650976/replicas/replica-ohos/bundles/ohos.lbundle","size":677,"content_sha256":"23b431179a05cbe43229487846eeca811600df85ff757327f1ae3b0ba4a47a19"},"error":null}
+
+objectstore list repo rc=0: {"schema_version":"1.0","ok":true,"command":"objectstore","data":{"repo_id":"repo-ohos-1798650976","replica":"replica-ohos","count":1,"objects":[{"key":"p5-09-ohos/lore-mesh/v1/repos/repo-ohos-1798650976/replicas/replica-ohos/bundles/ohos.lbundle","size":677}]},"error":null}
+PASS OHOS emulator objectstore list sees pushed bundle
+objectstore list other repo rc=0: {"schema_version":"1.0","ok":true,"command":"objectstore","data":{"repo_id":"repo-ohos-1798650976-other","replica":"replica-ohos","count":0,"objects":[]},"error":null}
+PASS OHOS emulator objectstore repository namespace isolation
+objectstore pull rc=0: {"schema_version":"1.0","ok":true,"command":"objectstore","data":{"pulled":1,"repo_id":"repo-ohos-1798650976","replica":"replica-ohos","files":[{"name":"ohos.lbundle","path":"/data/local/tmp/ohos-objectstore-run/pulled/ohos.lbundle","size":677,"content_sha256":"23b431179a05cbe43229487846eeca811600df85ff757327f1ae3b0ba4a47a19","bundle_verified":true}]},"error":null}
+PASS OHOS emulator objectstore pull verifies bundle bytes
+objectstore presign PUT rc=0: method=PUT key=lore-mesh/v1/repos/repo-ohos-1798650976/replicas/replica-ohos/bundles/presigned.lbundle signature=True
+PASS OHOS emulator objectstore presign PUT URL
+emulator HTTP PUT presigned URL rc=0: OHOS_HTTP_STATUS 200
+PASS OHOS emulator HTTP PUT via presigned URL OHOS_HTTP_STATUS 200
+objectstore presign GET rc=0: method=GET key=lore-mesh/v1/repos/repo-ohos-1798650976/replicas/replica-ohos/bundles/presigned.lbundle signature=True
+PASS OHOS emulator objectstore presign GET URL
+emulator HTTP GET presigned URL rc=0: OHOS_HTTP_STATUS 200
+PASS OHOS emulator HTTP GET via presigned URL matches bundle
+objectstore list after presigned PUT rc=0: {"schema_version":"1.0","ok":true,"command":"objectstore","data":{"repo_id":"repo-ohos-1798650976","replica":"replica-ohos","count":2,"objects":[{"key":"p5-09-ohos/lore-mesh/v1/repos/repo-ohos-1798650976/replicas/replica-ohos/bundles/ohos.lbundle","size":677},{"key":"p5-09-ohos/lore-mesh/v1/repos/repo-ohos-1798650976/replicas/replica-ohos/bundles/presigned.lbundle","size":677}]},"error":null}
+PASS OHOS emulator objectstore list sees presigned bundle

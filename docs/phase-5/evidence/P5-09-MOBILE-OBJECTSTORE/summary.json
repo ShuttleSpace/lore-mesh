@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P5-09-MOBILE-OBJECTSTORE",
+  "status": "REVIEW",
+  "generated_at": "2026-12-30T17:16:30Z",
+  "scope": "Mobile object-storage peer wrappers and E2E verification against local Docker RustFS",
+  "test_case_record": "test-cases.md",
+  "granularity": {
+    "backend": "multi-repository (one bucket/prefix hosts many repositories)",
+    "bundle_namespace": "<prefix>/lore-mesh/v1/repos/<repo_id>/replicas/<replica_id>/bundles/<name>",
+    "browser_namespace": "<prefix>/lore-mesh/v1/wasm-repos/<repo_id>/replicas/<replica_id>/bundles/<name>",
+    "publish_unit": "one immutable verified bundle object per (repo_id, replica_id, name)"
+  },
+  "checks": [
+    {
+      "name": "android_real_device_objectstore",
+      "status": "PASS",
+      "device": "Redmi K30 Pro Zoom Edition, Android 12, aarch64, adb device 3acc2e3b",
+      "log": "android-objectstore-e2e.log",
+      "summary": "android-objectstore-summary.json"
+    },
+    {
+      "name": "ios_simulator_objectstore",
+      "status": "PASS",
+      "device": "iPhone 17, iOS 27.0, arm64 simulator",
+      "log": "ios-objectstore-simulator.log",
+      "summary": "ios-objectstore-summary.json"
+    },
+    {
+      "name": "ohos_hap_build_packages_lo_cli",
+      "status": "PASS",
+      "log": "ohos-hap-build.log"
+    },
+    {
+      "name": "ohos_emulator_objectstore",
+      "status": "PASS",
+      "device": "Mate X7 HarmonyOS emulator, aarch64",
+      "log": "ohos-objectstore-emulator.log",
+      "summary": "ohos-objectstore-summary.json"
+    },
+    {
+      "name": "lo_dev_check",
+      "status": "PASS",
+      "log": "lo-dev-check.log"
+    },
+    {
+      "name": "lo_dev_test",
+      "status": "PASS",
+      "log": "lo-dev-test.log"
+    },
+    {
+      "name": "lo_dev_test_conformance",
+      "status": "PASS",
+      "log": "lo-dev-test-conformance.log"
+    },
+    {
+      "name": "evidence_schema_tests",
+      "status": "PASS",
+      "log": "evidence-schema-tests.log"
+    },
+    {
+      "name": "work_package_validation",
+      "status": "PASS",
+      "log": "wp-validate.log"
+    }
+  ],
+  "preserved_first_failures": [
+    "android-objectstore-e2e-first-failure.log",
+    "ohos-objectstore-emulator-first-failure.log"
+  ],
+  "not_verified": [
+    "physical iOS and OHOS devices (deferred to the final physical-device validation pass; no devices attached)",
+    "real AWS S3 / Cloudflare R2 / Alibaba OSS / Tencent COS accounts, TLS endpoints and provider-specific quirks",
+    "OHOS app-side object-store exec on the unsigned emulator due to app sandbox/SELinux; object-store proof uses the HAP-packaged CLI via hdc",
+    "mobile background/automatic sync scheduling and UI-level flows"
+  ]
+}

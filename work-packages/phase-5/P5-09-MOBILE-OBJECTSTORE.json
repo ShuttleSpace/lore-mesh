@@ -1,0 +1,101 @@
+{
+  "schema_version": "1.0",
+  "id": "P5-09-MOBILE-OBJECTSTORE",
+  "title": "移动端对象存储 Peer 补齐：Android 真机、iOS 模拟器与 OHOS 模拟器验证",
+  "phase": "Phase 5",
+  "status": "REVIEW",
+  "priority": "P2",
+  "risk_level": "MEDIUM",
+  "owner_role": "Platform Lead",
+  "depends_on": [
+    "P5-04-OBJECT-STORE-PEER",
+    "P5-07-WEB-OBJECTSTORE-URL-SYNC",
+    "P5-08-RUSTFS-OBJECTSTORE-E2E"
+  ],
+  "parallel_group": null,
+  "objective": "为 Android、iOS 和 OHOS 补齐对象存储 Peer 的移动端封装与验证路径：Android 通过 ADB 连接真机验证；iOS 与 OHOS 先在模拟器/模拟器中验证对象存储 push/list/pull/presign 与预签名 HTTP 往返；实体 iOS/OHOS 真机留待最后阶段再验证。",
+  "scope": [
+    "在 Swift LoVcs 增加 ObjectStoreOptions、extraEnv 与 objectstorePush/List/Pull/Presign，并纳入 Swift package sources。",
+    "Kotlin 增加 LoCli CLI 封装；Android 测试 App 增加 objectstore instrumentation 阶段与本地 RustFS HTTP 验证，ADB runner 使用 adb reverse 连接本地 RustFS。",
+    "iOS 增加 Swift 模拟器 objectstore smoke 与 runner，使用真实 RustFS、bundle 校验和 URLSession 预签名 PUT/GET。",
+    "OHOS 将带 objectstore 的新 lo CLI 打入 HAP，增加模拟器 E2E runner 与 OHOS ARM64 HTTP helper；验证 HAP 安装、CLI 提取运行、rport、push/list/isolation/pull/presign 和预签名 PUT/GET。",
+    "记录 P5-09 证据并保留 Android/OHOS 首次失败日志；更新 iOS 与 P5-08 文档的后续验证说明。"
+  ],
+  "allowed_paths": [
+    "bindings/swift/**",
+    "bindings/kotlin/**",
+    "platforms/android/AndroidManifest.xml",
+    "platforms/android/testapp/**",
+    "platforms/ios/README.md",
+    "platforms/ohos/build_ohos.py",
+    "platforms/ohos/entry/libs/arm64-v8a/liblo_cli.so",
+    "platforms/ohos/entry/build/**",
+    "tests/platform/android/run_android_objectstore_e2e.py",
+    "tests/platform/ios/ios_objectstore_smoke.swift",
+    "tests/platform/ios/run_ios_objectstore_tests.py",
+    "tests/platform/ohos/ohos_http_transfer.rs",
+    "tests/platform/ohos/run_ohos_objectstore_emulator_test.py",
+    "docs/phase-5/evidence/P5-09-MOBILE-OBJECTSTORE/**",
+    "docs/phase-5/evidence/P5-08-RUSTFS-OBJECTSTORE-E2E/README.md",
+    "work-packages/phase-5/**"
+  ],
+  "forbidden_paths": [],
+  "assumptions": [
+    "对象存储后端是多仓库级别：一个 bucket/prefix 可承载多个 repo_id，并以 repo_id/replica_id/bundles/<name> 隔离；发布单元是单个不可变 Bundle V1 对象。",
+    "RustFS 运行在本机 127.0.0.1:19000，使用合成测试凭据；Android 通过 adb reverse、OHOS 通过 hdc rport 访问，iOS 模拟器直接访问 127.0.0.1。",
+    "Android 真机可用；iOS/OHOS 只有模拟器/模拟器，真机验证按用户要求留到最后阶段。",
+    "OHOS unsigned 模拟器阻止 app 内 exec，因此按既有 P5-03 模式以 hdc 运行 HAP 打包的 CLI；iOS 模拟器以 LoVcs posix_spawn 驱动 host CLI。"
+  ],
+  "acceptance_criteria": [
+    "Android 真机通过 ADB 完成 bundle export、objectstore push/list/pull、仓库命名空间隔离、pull bundle 校验，以及预签名 PUT/GET HTTP 200 与字节一致。",
+    "iOS 模拟器通过 Swift LoVcs 完成相同对象存储流程，并用模拟器进程 URLSession 完成预签名 PUT/GET 与字节一致。",
+    "OHOS 模拟器安装含新 lo CLI 的 HAP，完成 bundle export/verify、objectstore push/list/isolation/pull、presign，以及在模拟器内执行预签名 HTTP PUT/GET 并校验字节。",
+    "p5-09 evidence 下存在非空、可追溯的日志与 summary，首次失败日志被保留；work package 通过 wp_validate。",
+    "lo-dev check/test/test-conformance、证据 schema 测试通过；不把未验证的实体 iOS/OHOS 或真实云厂商声称为 PASS。"
+  ],
+  "verification": [
+    "python3 tests/platform/android/run_android_objectstore_e2e.py",
+    "cargo build --release -p lo-cli --bin lo --offline",
+    "python3 tests/platform/ios/run_ios_objectstore_tests.py",
+    "CARGO_NET_OFFLINE=true python3 platforms/ohos/build_ohos.py",
+    "python3 tests/platform/ohos/run_ohos_objectstore_emulator_test.py",
+    "python3 tools/lo-dev check",
+    "python3 tools/lo-dev test",
+    "python3 tools/lo-dev test-conformance",
+    "python3 tests/conformance/test_evidence_schema.py",
+    "python3 tools/agent/wp_validate.py work-packages/phase-5/*.json"
+  ],
+  "expected_evidence": [
+    "android-objectstore-e2e.log",
+    "android-objectstore-summary.json",
+    "android-objectstore-e2e-first-failure.log",
+    "ios-objectstore-simulator.log",
+    "ios-objectstore-summary.json",
+    "ohos-objectstore-emulator.log",
+    "ohos-objectstore-summary.json",
+    "ohos-objectstore-emulator-first-failure.log",
+    "ohos-hap-build.log",
+    "lo-dev-check.log",
+    "lo-dev-test.log",
+    "lo-dev-test-conformance.log",
+    "evidence-schema-tests.log",
+    "wp-validate.log",
+    "summary.json",
+    "README.md",
+    "test-cases.md"
+  ],
+  "resource_budget": {
+    "network": "loopback only (Docker RustFS on 127.0.0.1:19000, Android adb reverse, OHOS hdc rport)",
+    "credentials": "synthetic local test values only",
+    "destructive_actions": "none (fresh p5-09-* prefixes in dedicated local test bucket)",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "测试对象位于本地 RustFS 测试桶 lore-mesh-test 的 p5-09-android/p5-09-ios/p5-09-ohos 前缀；移除本地容器与 /tmp 数据卷即可清理。移动端改动为新增封装与测试脚本，回退对应文件即可恢复到仅 CLI/Web 对象存储能力的状态。",
+  "blocker_policy": "实体 iOS/OHOS 设备属于外部硬件输入，按用户要求推迟到最终真机验证阶段；真实 AWS/R2/OSS/COS 账号与 TLS 端点属于外部凭据输入。没有对应输入时只报告 Android 真机、iOS 模拟器、OHOS 模拟器与本地 RustFS 结果，不伪造 PASS。",
+  "forbidden_actions": [
+    "把本地 RustFS 结果宣称为真实 AWS/R2/OSS/COS 生产验证",
+    "在没有实体设备时宣称 iOS/OHOS 真机验证通过",
+    "把合成测试凭据或完整预签名 URL 写入日志",
+    "仅靠模型声明把 work package 标为 PASSED"
+  ]
+}

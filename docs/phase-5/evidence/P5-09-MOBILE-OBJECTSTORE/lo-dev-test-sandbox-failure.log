@@ -1,0 +1,321 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:36:1
+   |
+36 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+warning: use of deprecated associated function `rustls::ServerConfig::builder`: use `builder_with_provider()` instead
+   --> crates/lo-server-core/src/server.rs:213:22
+    |
+213 |     TlsServerConfig::builder()
+    |                      ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::ClientConfig::builder`: use `builder_with_provider()` instead
+    --> crates/lo-server-core/src/server.rs:2289:41
+     |
+2289 |         let cfg = rustls::ClientConfig::builder()
+     |                                         ^^^^^^^
+
+warning: variable does not need to be mutable
+    --> crates/lo-server-core/src/server.rs:1557:13
+     |
+1557 |         let mut full_events = if has_event_files {
+     |             ----^^^^^^^^^^^
+     |             |
+     |             help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `to_json` is never used
+   --> crates/lo-server-core/src/server.rs:453:8
+    |
+422 | impl WebState {
+    | ------------- method in this implementation
+...
+453 |     fn to_json(&self) -> Json {
+    |        ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `ensure_repository_aggregate` is never used
+    --> crates/lo-server-core/src/server.rs:1721:8
+     |
+1448 | impl Server {
+     | ----------- method in this implementation
+...
+1721 |     fn ensure_repository_aggregate(&self, repo: &Repo) -> Result<(), String> {
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: method `suite_source` is never used
+   --> crates/lo-testkit/src/lib.rs:702:8
+    |
+701 | impl EvidenceRecord {
+    | ------------------- method in this implementation
+702 |     fn suite_source(&self) -> &str {
+    |        ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `lo-server-core` (lib) generated 5 warnings (run `cargo fix --lib -p lo-server-core` to apply 1 suggestion)
+warning: `lo-testkit` (lib) generated 1 warning
+warning: `lo-server-core` (lib test) generated 5 warnings (5 duplicates)
+warning: use of deprecated associated function `rustls::ClientConfig::builder`: use `builder_with_provider()` instead
+    --> crates/lo-server-core/tests/server_conformance.rs:1978:36
+     |
+1978 |     let client_cfg = ClientConfig::builder()
+     |                                    ^^^^^^^
+     |
+     = note: `#[warn(deprecated)]` on by default
+
+warning: unused variable: `head`
+   --> crates/lo-server-core/tests/server_conformance.rs:471:10
+    |
+471 |         |head: &str, expected: &str, new_head: &str, ids: Vec<&str>, tok: &str| -> (u16, Json) {
+    |          ^^^^ help: if this is intentional, prefix it with an underscore: `_head`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `c1`
+   --> crates/lo-server-core/tests/server_conformance.rs:469:9
+    |
+469 |     let c1 = mk(&charlie, "rev-1");
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_c1`
+
+warning: field `srv` is never read
+  --> crates/lo-server-core/tests/server_conformance.rs:79:5
+   |
+78 | struct TestServer {
+   |        ---------- field in this struct
+79 |     srv: Arc<Server>,
+   |     ^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `lo-server-core` (test "server_conformance") generated 4 warnings (run `cargo fix --test "server_conformance" -p lo-server-core` to apply 2 suggestions)
+warning: unused import: `TransportFault`
+   --> crates/lo-sync-engine/src/persist.rs:318:48
+    |
+318 |     use crate::sync::{RemoteStore, SyncEngine, TransportFault};
+    |                                                ^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `lo-sync-engine` (lib test) generated 1 warning (run `cargo fix --lib -p lo-sync-engine --tests` to apply 1 suggestion)
+warning: unused dependency `sha2`
+ --> crates/lo-extension-runtime/Cargo.toml:8:1
+  |
+8 | sha2 = "0.10.9"
+  | ^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `sha2`
+warning: `lo-extension-runtime` (manifest) generated 1 warning
+warning: unused dependency `lo-domain`
+ --> crates/lo-host/Cargo.toml:7:1
+  |
+7 | lo-domain = { path = "../lo-domain" }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `lo-domain`
+warning: `lo-host` (manifest) generated 1 warning
+warning: unused dependency `lo-host-ohos`
+  --> crates/lo-napi-ohos/Cargo.toml:11:1
+   |
+11 | lo-host-ohos = { path = "../lo-host-ohos" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `lo-host-ohos`
+warning: `lo-napi-ohos` (manifest) generated 1 warning
+warning: unused dependency `lo-domain`
+ --> crates/lo-state-store/Cargo.toml:7:1
+  |
+7 | lo-domain = { path = "../lo-domain" }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `lo-domain`
+warning: `lo-state-store` (manifest) generated 1 warning
+warning: unused dependency `lo-host-web`
+  --> crates/lo-wasm/Cargo.toml:10:1
+   |
+10 | lo-host-web = { path = "../lo-host-web" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `lo-host-web`
+warning: unused dependency `wasm-bindgen-futures`
+  --> crates/lo-wasm/Cargo.toml:15:1
+   |
+15 | wasm-bindgen-futures = "0.4.80"
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the dependency on `wasm-bindgen-futures`
+warning: `lo-wasm` (manifest) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.48s
+     Running unittests src/main.rs (target/debug/build/host-matrix/4ceb2db9ea71cde4/out/host_matrix-4ceb2db9ea71cde4)
+     Running unittests src/lib.rs (target/debug/build/lo-api/7c77109610c4b307/out/lo_api-7c77109610c4b307)
+     Running unittests src/lib.rs (target/debug/build/lo-bundle/ad9fbd8d76d34579/out/lo_bundle-ad9fbd8d76d34579)
+     Running unittests src/main.rs (target/debug/build/lo-cli/c9eda1baffa9ec3d/out/lo-c9eda1baffa9ec3d)
+     Running unittests src/lib.rs (target/debug/build/lo-contracts-generated/7fc0476b7ac540c4/out/lo_contracts_generated-7fc0476b7ac540c4)
+     Running tests/data_plane_roundtrip.rs (target/debug/build/lo-contracts-generated/5760b3d93ef31d05/out/data_plane_roundtrip-5760b3d93ef31d05)
+     Running unittests src/lib.rs (target/debug/build/lo-diff-core/126ea6046d76a2e6/out/lo_diff_core-126ea6046d76a2e6)
+     Running unittests src/lib.rs (target/debug/build/lo-domain/a9ab65731cde8e04/out/lo_domain-a9ab65731cde8e04)
+     Running unittests src/lib.rs (target/debug/build/lo-extension-api/72295bf56c9ece33/out/lo_extension_api-72295bf56c9ece33)
+     Running unittests src/lib.rs (target/debug/build/lo-extension-runtime/d6c6257ff1ebff75/out/lo_extension_runtime-d6c6257ff1ebff75)
+     Running unittests src/lib.rs (target/debug/build/lo-ffi/0012527486612321/out/lo_ffi-0012527486612321)
+     Running tests/durable_task.rs (target/debug/build/lo-ffi/447071daa42981d0/out/durable_task-447071daa42981d0)
+     Running unittests src/lib.rs (target/debug/build/lo-host/9403b8228052790f/out/lo_host-9403b8228052790f)
+error: test failed, to rerun pass `-p lo-host --lib`
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 27 tests
+test tests::batch_without_partial_rejects_empty_key_before_apply ... ok
+test tests::cancel_transitions_are_strict ... ok
+test tests::batch_preview_idempotency_and_partial_results ... ok
+test tests::contexts_are_injected_and_isolated ... ok
+test tests::background_task_releases_budget_on_error ... ok
+test tests::cursor_and_error_serialization ... ok
+test tests::host_executor_uses_host_spawn_and_reports_failure ... ok
+test tests::task_handle_lifecycle_and_outcome_query ... ok
+test tests::redaction_and_exit_codes ... ok
+test vcs::tests::branch_switch_missing_maps_not_found_and_cancel_is_outcome_unknown ... ok
+test vcs::tests::local_vcs_flows_and_maps_errors ... ok
+test vcs::tests::unsupported_and_deferred_capabilities_are_explicit ... ok
+test recovery::tests::locks_are_layered_and_do_not_block_unrelated_keys ... ok
+test workspace::tests::commit_race_aborts_and_guarded_commit_creates_revision ... ok
+test tests::background_cancel_request_does_not_drop_completed_result ... ok
+test tests::background_task_runs_through_context_and_persists_result ... ok
+test tests::durable_batch_replays_and_persists_conflicts ... ok
+test tests::durable_task_restores_state_result_and_correlation ... ok
+test tests::background_task_failure_persists_category_and_allows_retry ... ok
+test workspace::tests::persisted_cache_uses_unique_temp_and_cleans_on_failure ... ok
+test workspace::tests::persistence_load_and_storage_degradation ... ok
+test workspace::tests::full_scan_normalizes_paths_and_reports_issues ... ok
+test tests::background_task_panic_marks_outcome_unknown ... ok
+test workspace::tests::case_collision_detected_and_incremental_dropped_event_rebuild ... ok
+test tests::open_at_creates_durable_task_in_state_directory ... ok
+test recovery::tests::unknown_commit_reconciles_by_reread_and_idempotency_holds ... ok
+test recovery::tests::disk_full_write_failure_preserves_previous_state_and_restore_works ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+
+running 11 tests
+test tests::failed_single_write_cleans_temporary_file ... ok
+test tests::relative_parent_sync_and_temp_names_are_safe ... ok
+test tests::writer_reader_stream_index_roundtrip_and_canonical ... ok
+test tests::standard_zstd_roundtrip_and_bounded_decode ... ok
+test tests::clone_semantics_bundle_is_verifiable_but_import_fails_closed ... ok
+test tests::rejects_bad_hash_truncation_path_traversal_bomb_and_limits ... ok
+test tests::multi_volume_roundtrip_rejects_single_reader_and_malformed_volumes ... ok
+test tests::failed_multi_volume_write_cleans_temps_and_preserves_existing_volume ... ok
+test tests::verify_all_accepts_many_objects_in_non_lexicographic_manifest_order ... ok
+test tests::zstd_raw_roundtrip_and_import_preserves_refs_on_failure_and_recovers ... ok
+test tests::signed_and_encrypted_bundle_roundtrip_and_failures ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.42s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test protobuf_data_plane_messages_roundtrip ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test tests::classifies_content_delete_binary_and_path_collision ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 11 tests
+test tests::outcome_unknown_requires_query_before_retry ... ok
+test tests::entities_validate_inputs ... ok
+test tests::branch_lifecycle_is_enforced ... ok
+test tests::repository_lifecycle_generation_and_origin_are_enforced ... ok
+test tests::ids_validate_and_round_trip ... ok
+test tests::bundle_import_requires_inspect_verify_plan_and_export_binds_closure ... ok
+test tests::branch_identity_rename_head_cas_and_tombstone_recreate ... ok
+test tests::sync_plan_revalidates_before_start_and_preserves_partial_success ... ok
+test tests::conflict_session_persists_decision_validation_approval_and_publish ... ok
+test tests::remote_replica_instance_device_and_trust_identities ... ok
+test tests::task_state_machine_has_expected_edges_and_terminals ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test tests::invalid_arguments_are_rejected_and_version_query_works ... ok
+test tests::run_rejects_non_runnable_task_and_preserves_state ... ok
+test tests::rust_panic_is_caught_at_ffi_boundary ... ok
+test tests::lifecycle_and_double_destroy_are_safe ... ok
+test tests::async_callback_runs_on_worker_and_completes ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test task_create_uses_lo_state_dir_when_configured ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 10 tests
+test tests::executor_contract_documents_foreground_only ... ok
+test local::tests::missing_capability_does_not_return_fake_handle ... ok
+test tests::partial_is_not_stable ... ok
+test tests::handles_are_opaque_not_paths ... ok
+test tests::missing_required_capability_is_explicit_error ... ok
+test tests::adapter_status_clamps_stable_capabilities_until_release_gate_passes ... ok
+test local::tests::clock_credentials_task_and_network_are_real_operations ... FAILED
+test local::tests::atomic_replace_failure_removes_temporary_file ... ok
+test local::tests::file_handle_range_seek_atomic_replace_lock_and_close ... ok
+test local::tests::relative_path_parent_uses_current_directory ... ok
+
+failures:
+
+---- local::tests::clock_credentials_task_and_network_are_real_operations stdout ----
+
+thread 'local::tests::clock_credentials_task_and_network_are_real_operations' (72206223) panicked at crates/lo-host/src/local.rs:607:67:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    local::tests::clock_credentials_task_and_network_are_real_operations
+
+test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+{"exit_code": 101, "kind": "test", "ok": false, "step": "cargo-test"}
