@@ -1,0 +1,50 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:36:1
+   |
+36 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+warning: unused dependency `lo-host-web`
+  --> crates/lo-wasm/Cargo.toml:10:1
+   |
+10 | lo-host-web = { path = "../lo-host-web" }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `lo-host-web`
+warning: unused dependency `wasm-bindgen-futures`
+  --> crates/lo-wasm/Cargo.toml:15:1
+   |
+15 | wasm-bindgen-futures = "0.4.80"
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the dependency on `wasm-bindgen-futures`
+warning: `lo-wasm` (manifest) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running unittests src/lib.rs (target/debug/build/lo-wasm/f603ffd5eccdb673/out/lo_wasm-f603ffd5eccdb673)
+
+running 11 tests
+test tests::text_merge_rejects_binary_and_same_position_ambiguous_insertions ... ok
+test tests::text_merge_handles_disjoint_edits_identical_edits_and_conflicts ... ok
+test tests::bundle_manifest_requires_referenced_objects ... ok
+test tests::delete_branch_rejects_current_and_missing ... ok
+test tests::local_vcs_flow_and_validation ... ok
+test tests::checkout_and_merge_respect_dirty_worktree ... ok
+test tests::bundle_state_sync_fast_forwards_adds_branches_and_checks_identity ... ok
+test tests::merge_plans_expose_three_way_trees_for_local_and_sync_merges ... ok
+test tests::sync_reports_diverged_non_head_branch_tip ... ok
+test tests::bundle_state_sync_merges_diverged_replicas ... ok
+test tests::merge_fast_forward_three_way_and_conflicts ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests lo_wasm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

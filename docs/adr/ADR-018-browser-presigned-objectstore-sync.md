@@ -76,3 +76,9 @@ addressing with bucket-qualified hosts.
 - `node bindings/web/tests/browser.mjs` (`BROWSER_LOCAL_VCS PASS` with cross-origin presigned
   PUT/GET/import/sync in headless Chromium)
 - `docs/phase-5/evidence/P5-07-WEB-OBJECTSTORE-URL-SYNC/`
+
+## Supersession note (2026-12-31)
+
+The limitation in Decision 6 that the browser never lists/discover latest, refreshes presigned
+URLs or queues uploads is superseded by ADR-019. The namespace isolation, credential boundary and
+presigned URL transport decisions remain in force; ADR-021 hardens their object-store boundaries.

@@ -1,0 +1,92 @@
+{
+  "ok": true,
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "repo_id": "repo-2",
+  "replica_id": "chrome-1798678232499",
+  "features": {
+    "opfs": true,
+    "indexeddb": true,
+    "storage_manager": true,
+    "crypto_subtle": true,
+    "service_worker": true,
+    "background_sync_api": true
+  },
+  "storage": {
+    "persisted": {
+      "supported": true,
+      "outcome": "denied"
+    },
+    "estimate_before": {
+      "quota": 10737418240,
+      "usage": 0,
+      "usageDetails": {}
+    },
+    "estimate_after": {
+      "quota": 10740140376,
+      "usage": 2722136,
+      "usageDetails": {
+        "fileSystem": 5764,
+        "indexedDB": 2716372
+      }
+    },
+    "quota_error_code": "STORAGE_QUOTA_EXCEEDED",
+    "quota_aborted": true,
+    "indexeddb_quota_error_code": "STORAGE_QUOTA_EXCEEDED"
+  },
+  "gateway": {
+    "configured": true,
+    "multi_repository": true,
+    "upload_sha256": "a1b87db8fbdfeb237034377a6dc0e940335cb6cc6649a932b7bb24b7648b50e9",
+    "presigned_upload_sha256": "a1b87db8fbdfeb237034377a6dc0e940335cb6cc6649a932b7bb24b7648b50e9",
+    "latest_name": "latest.lmb",
+    "latest_expires_in": 900,
+    "listed_count": 2
+  },
+  "presign_refresh": {
+    "initial_expires_in": 1,
+    "expired_auth_failures": 1,
+    "presign_calls": 2,
+    "sha256": "8664b11c92fe90f092c5d432ed506afea8c9b0f2a38cbeaa56d12f05856b32e3"
+  },
+  "sync": {
+    "status": "merged",
+    "discovered": true,
+    "peer_verify_objects": 5
+  },
+  "sse": {
+    "live_event_id": "evt-4",
+    "live_seq": 4,
+    "resumed_seq": 5,
+    "resumed_id": "evt-5",
+    "events_observed": 4,
+    "resume_events_observed": 1
+  },
+  "queue": {
+    "first_upload": 1,
+    "auto_started": true,
+    "retry_uploads": 1,
+    "retry_presign_failures": 2,
+    "ambiguous_blocked": 1,
+    "ambiguous_retried": 0,
+    "reconciled_uploads": 1,
+    "secrets_persisted": false
+  },
+  "stress": {
+    "files": 160,
+    "bytes": 10541062,
+    "write_ms": 362,
+    "stage_commit_ms": 244,
+    "export_ms": 71,
+    "import_ms": 280,
+    "verify_ms": 152,
+    "verified_files": 160
+  },
+  "elapsed_ms": 3957,
+  "limits": [
+    "Upload queue runs only while this page is open; browser Background Sync is not used.",
+    "Presigned URLs and bearer tokens are not persisted by the queue.",
+    "Ambiguous PUT outcomes are reconciled and blocked rather than automatically retried.",
+    "Lo Server gateway uploads are bounded by server max_body (8 MiB by default); use presigned uploads for larger bundles.",
+    "Bundle export/upload is memory-buffered; streaming, multipart and resumable uploads are not implemented."
+  ]
+}

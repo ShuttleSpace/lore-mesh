@@ -1,0 +1,89 @@
+{
+  "ok": true,
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+  "repo_id": "repo-2",
+  "replica_id": "safari-1798678232499",
+  "features": {
+    "opfs": true,
+    "indexeddb": true,
+    "storage_manager": true,
+    "crypto_subtle": true,
+    "service_worker": true,
+    "background_sync_api": false
+  },
+  "storage": {
+    "persisted": {
+      "supported": true,
+      "outcome": "denied"
+    },
+    "estimate_before": {
+      "quota": 82463372084,
+      "usage": 16596363
+    },
+    "estimate_after": {
+      "quota": 82463372084,
+      "usage": 59896235
+    },
+    "quota_error_code": "STORAGE_QUOTA_EXCEEDED",
+    "quota_aborted": true,
+    "indexeddb_quota_error_code": "STORAGE_QUOTA_EXCEEDED"
+  },
+  "gateway": {
+    "configured": true,
+    "multi_repository": true,
+    "upload_sha256": "e567d036cdcfc533bb12a4e7ee45c5ba72262efaa2ca4e3dec6755b5ee907907",
+    "presigned_upload_sha256": "e567d036cdcfc533bb12a4e7ee45c5ba72262efaa2ca4e3dec6755b5ee907907",
+    "latest_name": "latest.lmb",
+    "latest_expires_in": 900,
+    "listed_count": 2
+  },
+  "presign_refresh": {
+    "initial_expires_in": 1,
+    "expired_auth_failures": 1,
+    "presign_calls": 2,
+    "sha256": "6b095cdfa8bdd0984472e79cae28c68ffb8db011d5e0592b1362c93b7d404d31"
+  },
+  "sync": {
+    "status": "merged",
+    "discovered": true,
+    "peer_verify_objects": 5
+  },
+  "sse": {
+    "live_event_id": "evt-4",
+    "live_seq": 4,
+    "resumed_seq": 5,
+    "resumed_id": "evt-5",
+    "events_observed": 4,
+    "resume_events_observed": 1
+  },
+  "queue": {
+    "first_upload": 1,
+    "auto_started": true,
+    "retry_uploads": 1,
+    "retry_presign_failures": 2,
+    "ambiguous_blocked": 1,
+    "ambiguous_retried": 0,
+    "reconciled_uploads": 1,
+    "secrets_persisted": false
+  },
+  "stress": {
+    "files": 160,
+    "bytes": 10541062,
+    "write_ms": 562,
+    "stage_commit_ms": 259,
+    "export_ms": 125,
+    "import_ms": 219,
+    "verify_ms": 248,
+    "verified_files": 160
+  },
+  "elapsed_ms": 4218,
+  "limits": [
+    "Upload queue runs only while this page is open; browser Background Sync is not used.",
+    "Presigned URLs and bearer tokens are not persisted by the queue.",
+    "Ambiguous PUT outcomes are reconciled and blocked rather than automatically retried.",
+    "Lo Server gateway uploads are bounded by server max_body (8 MiB by default); use presigned uploads for larger bundles.",
+    "Bundle export/upload is memory-buffered; streaming, multipart and resumable uploads are not implemented."
+  ],
+  "safari_driver": false,
+  "safari_driver_error": "{\"value\":{\"error\":\"session not created\",\"message\":\"Could not create a session: You must enable 'Allow remote automation' in the Developer section of Safari Settings to control Safari via WebDriver.\",\"stacktrace\":\"\"}}"
+}

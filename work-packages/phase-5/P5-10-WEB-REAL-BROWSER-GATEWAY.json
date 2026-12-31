@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0",
+  "id": "P5-10-WEB-REAL-BROWSER-GATEWAY",
+  "title": "Web 端真实浏览器网关：Lo Server object-bundle gateway、预签名刷新与页面内后台队列",
+  "phase": "Phase 5",
+  "status": "REVIEW",
+  "priority": "P2",
+  "risk_level": "MEDIUM",
+  "owner_role": "Platform Lead",
+  "depends_on": [
+    "P5-05-WEB-HOST-CORS",
+    "P5-06-WEB-VERSIONING-SYNC",
+    "P5-07-WEB-OBJECTSTORE-URL-SYNC",
+    "P5-08-RUSTFS-OBJECTSTORE-E2E"
+  ],
+  "parallel_group": null,
+  "objective": "在 OrbStack 本地域名与真实 HTTPS Lo Server 上补齐浏览器对象存储网关：capabilities/latest/list/presign/upload/download、Bearer 鉴权、CORS、SSE 断点续传、预签名 URL 自动刷新、IndexedDB 页面内自动上传队列，并用 Chrome/Firefox/Safari 真实浏览器验证配额、错误恢复与大型仓库压力。",
+  "scope": [
+    "lo-server-core 增加仓库授权的 object-bundles gateway 路由，分离服务端 endpoint 与浏览器 presign_endpoint，启用 CORS expose headers、no-store 响应、审计与 objectstore.bundle.uploaded 事件。",
+    "lo-remote-objectstore 暴露 browser LMWB1 publish/list/latest/fetch，latest 按 (repo_id, replica_id) 命名空间基于 LastModified 发现。",
+    "bindings/web 增加 LoServerClient、BackgroundUploadQueue、LocalRepo.publishToServer/syncFromServer/importFromServer，以及能力声明 remoteSync='lo-server-object-bundle-gateway'。",
+    "预签名 GET/PUT 在 401/403 时刷新一次；PUT 传输超时/断线或 408/5xx 标记 UPLOAD_OUTCOME_UNKNOWN，先核对再处理，绝不盲目重试。",
+    "OrbStack nginx HTTPS 测试夹具与 runner 覆盖 Chrome、Firefox、真实 Safari、真实 RustFS、SSE Last-Event-ID、队列自动启动/重试/核对、OPFS/IndexedDB 配额归一化与 160 文件约 10 MiB 仓库压力。",
+    "记录 P5-10 证据、测试用例和 ADR-019；不支持的能力与限制必须如实写入 README/summary。"
+  ],
+  "allowed_paths": [
+    "apps/lo-server/**",
+    "crates/lo-server-core/**",
+    "crates/lo-remote-objectstore/**",
+    "bindings/web/**",
+    "tests/platform/web/**",
+    "docs/adr/ADR-019-browser-gateway-and-upload-queue.md",
+    "docs/phase-5/evidence/P5-10-WEB-REAL-BROWSER-GATEWAY/**",
+    "work-packages/phase-5/**"
+  ],
+  "forbidden_paths": [],
+  "assumptions": [
+    "对象存储后端是多仓库级别，但 latest 发现严格限定在一个 (repo_id, replica_id) 发布命名空间；跨设备消费时调用方传入发布者 replica_id。",
+    "浏览器不持有长期对象存储凭据；Bearer token 与短时预签名 URL 不持久化到 IndexedDB。",
+    "RustFS、OrbStack、Chrome、Firefox/geckodriver 与真实 Safari 可用；仅使用本地合成测试凭据和本地 OrbStack HTTPS 域名。",
+    "SafariDriver 因系统未开启 Allow remote automation 无法创建 session；测试由 runner 直接打开真实 Safari 并如实记录 safari_driver=false。"
+  ],
+  "acceptance_criteria": [
+    "Lo Server gateway 在真实 RustFS 上完成 capabilities、gateway upload、presigned upload、list、latest（public presign endpoint）、gateway download 与 peer import/sync。",
+    "真实浏览器通过 HTTPS/CORS 完成 fetch 与 SSE，SSE 支持 live 事件和 Last-Event-ID 续传。",
+    "真实浏览器验证预签名 URL 过期后收到 403，自动向 gateway 重新 presign 并成功下载且 SHA-256 一致。",
+    "IndexedDB 队列可自动启动、重试瞬时 503、持久化中不含 token/预签名 URL；不确定 PUT 不自动重试，核对一致后完成，不一致则 blocked。",
+    "OPFS 与 IndexedDB 的配额错误均归一化为 STORAGE_QUOTA_EXCEEDED；160 文件约 10 MiB 仓库在三种浏览器中完成 create/stage/commit/export/import/verify。",
+    "Chrome、Firefox、真实 Safari 三份非空结果均为 ok=true；SafariDriver 限制单独保留在结果中。",
+    "架构检查、lo-dev check/test/test-conformance、证据 schema 和 wp_validate 全部通过；work package 保持 REVIEW，不因模型声明改为 PASSED。"
+  ],
+  "verification": [
+    "cargo test -p lo-remote-objectstore --offline",
+    "cargo test -p lo-server-core --test server_conformance objectstore_gateway --offline",
+    "CARGO_NET_OFFLINE=true python3 tools/wasm/build_wasm.py",
+    "node bindings/web/tests/remote_unit.mjs",
+    "node bindings/web/tests/host_bridge.mjs",
+    "node bindings/web/tests/browser.mjs",
+    "LOREMESH_ORBSTACK_BROWSERS=chrome,firefox,safari LOREMESH_ORBSTACK_BROWSER_TIMEOUT_MS=240000 node tests/platform/web/run_orbstack_web_e2e.mjs",
+    "python3 tools/architecture-check/check_arch.py",
+    "python3 tools/lo-dev check",
+    "python3 tools/lo-dev test",
+    "python3 tools/lo-dev test-conformance",
+    "python3 tests/conformance/test_evidence_schema.py",
+    "python3 tools/agent/wp_validate.py work-packages/phase-5/*.json"
+  ],
+  "expected_evidence": [
+    "run.log",
+    "browser-results.json",
+    "chrome-result.json",
+    "firefox-result.json",
+    "safari-result.json",
+    "lo-server.log",
+    "orbstack-topology.log",
+    "objectstore-tests.log",
+    "server-conformance.log",
+    "wasm-build.log",
+    "remote-client-tests.log",
+    "host-bridge-tests.log",
+    "browser-wasm.log",
+    "architecture-check.log",
+    "lo-dev-check.log",
+    "lo-dev-test.log",
+    "lo-dev-test-conformance.log",
+    "evidence-schema-tests.log",
+    "wp-validate.log",
+    "summary.json",
+    "README.md",
+    "test-cases.md"
+  ],
+  "resource_budget": {
+    "network": "loopback plus local OrbStack *.orb.local HTTPS domains; Docker RustFS and local nginx only",
+    "credentials": "ephemeral local Lo Server admin token and synthetic local RustFS test credentials only",
+    "destructive_actions": "none (fresh p5-10 prefixes/data directories per run)",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "关闭 object_store 配置或移除 gateway 路由即可恢复旧 Lo Server；浏览器新增模块为可选增量，旧 bundle/state 与预签名 API 保持兼容。测试环境由 runner 的 finally 清理临时容器和目录，RustFS 使用独立测试前缀。",
+  "blocker_policy": "真实 AWS S3/R2/OSS/COS 账号、TLS/CORS 真实 provider 行为、SafariDriver 系统设置、物理 iOS/OHOS 设备属于外部输入；未提供时只记录本机真实 RustFS、三浏览器结果与明确限制，不伪造 provider/真机 PASS。",
+  "forbidden_actions": [
+    "把 Bearer token 或预签名 URL 写入 IndexedDB 或证据日志",
+    "在不确定 PUT 结果后盲目自动重试",
+    "在未完成独立验证时把 work package 标为 PASSED",
+    "把本地 RustFS/OrbStack 结果宣称为真实 AWS/R2/OSS/COS 生产验证",
+    "把 SafariDriver 不可用描述为 SafariDriver 自动化通过"
+  ]
+}

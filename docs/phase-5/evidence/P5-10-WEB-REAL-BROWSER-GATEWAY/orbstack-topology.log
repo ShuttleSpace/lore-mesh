@@ -1,0 +1,10 @@
+OrbStack web E2E topology
+web: https://loremesh-web.orb.local
+server proxy: https://loremesh-server.orb.local
+object store: https://loremesh-rustfs.orb.local
+lo-server loopback port: 62515
+result collector port: 62516
+repository id: repo-2
+
+loremesh-server	nginx:alpine	Up Less than a second
+loremesh-web	nginx:alpine	Up Less than a second

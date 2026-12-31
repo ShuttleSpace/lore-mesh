@@ -1,0 +1,102 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P5-11-MERGE-AND-OBJECTSTORE-BOUNDARIES",
+  "status": "REVIEW",
+  "generated_at": "2026-12-31T00:53:24Z",
+  "scope": "Safe line-oriented browser merge and S3-compatible object-store peer boundary hardening",
+  "test_case_record": "test-cases.md",
+  "merge_policy": {
+    "engine": "bounded Myers line diff in lo-wasm merge_text",
+    "limits": {
+      "max_bytes": 16777216,
+      "max_lines": 100000,
+      "max_edit_distance": 2048
+    },
+    "clean_cases": [
+      "non-overlapping line edits",
+      "identical edits",
+      "CRLF preservation",
+      "adjacent single-line replacements"
+    ],
+    "fail_closed": [
+      "overlapping hunks",
+      "same-position differing insertions",
+      "binary/NUL/invalid UTF-8",
+      "deletion-vs-modification",
+      "limit exceeded"
+    ],
+    "explicit_resolution_precedence": true,
+    "conflict_marker_files": false
+  },
+  "objectstore_boundaries": {
+    "list_pagination": "ListObjectsV2 follows NextContinuationToken past 1000 objects",
+    "clock_skew": "403 RequestTimeTooSkewed corrects offset once when within 7 days",
+    "retry_policy": "GET/HEAD transport retry once; PUT never auto-retried",
+    "endpoint_split": "internal endpoint for requests; presign_endpoint only for browser URLs",
+    "segment_validation": "1..200 ASCII [A-Za-z0-9._-], no traversal, no surrounding whitespace",
+    "namespace_isolation": "multi-repository bucket/prefix; wasm-repos sibling isolated from Lore repos",
+    "latest_scope": "single (repo_id, replica_id) namespace ordered by LastModified with key tie-breaker"
+  },
+  "checks": [
+    {
+      "name": "lo_wasm_unit_tests",
+      "status": "PASS",
+      "detail": "11 tests",
+      "log": "wasm-tests.log"
+    },
+    {
+      "name": "objectstore_tests",
+      "status": "PASS",
+      "detail": "20 unit + 8 integration tests",
+      "log": "objectstore-tests.log"
+    },
+    {
+      "name": "server_gateway_targeted",
+      "status": "PASS",
+      "detail": "1 gateway conformance test",
+      "log": "server-gateway-tests.log"
+    },
+    {
+      "name": "browser_merge_and_local_vcs",
+      "status": "PASS",
+      "detail": "write/read/merge/worker/sync; MERGE_PASS",
+      "log": "browser-wasm.log"
+    },
+    {
+      "name": "architecture_check",
+      "status": "PASS",
+      "log": "architecture-check.log"
+    },
+    {
+      "name": "lo_dev_check",
+      "status": "PASS",
+      "log": "lo-dev-check.log"
+    },
+    {
+      "name": "lo_dev_test",
+      "status": "PASS",
+      "log": "lo-dev-test.log"
+    },
+    {
+      "name": "lo_dev_test_conformance",
+      "status": "PASS",
+      "log": "lo-dev-test-conformance.log"
+    },
+    {
+      "name": "evidence_schema_tests",
+      "status": "PASS",
+      "log": "evidence-schema-tests.log"
+    },
+    {
+      "name": "work_package_validation",
+      "status": "PASS",
+      "log": "wp-validate.log"
+    }
+  ],
+  "not_verified": [
+    "real AWS S3 / Cloudflare R2 / Alibaba OSS / Tencent COS provider behavior and production TLS/CORS/clock-skew quirks",
+    "parser/AST-aware merge, conflict-marker files, rename/copy detection and binary asset-group merge policy",
+    "streaming/multipart/resumable transport for very large bundles",
+    "actual provider storage quota exhaustion"
+  ]
+}

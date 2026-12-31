@@ -1,0 +1,22 @@
+{
+  "generated_at": "2026-12-31T00:50:53.043Z",
+  "started_at": "2026-12-31T00:50:32.499Z",
+  "repo_id": "repo-2",
+  "browsers": {
+    "chrome": {
+      "ok": true,
+      "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+      "result_file": "chrome-result.json"
+    },
+    "firefox": {
+      "ok": true,
+      "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:162.0) Gecko/20100101 Firefox/162.0",
+      "result_file": "firefox-result.json"
+    },
+    "safari": {
+      "ok": true,
+      "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "result_file": "safari-result.json"
+    }
+  }
+}

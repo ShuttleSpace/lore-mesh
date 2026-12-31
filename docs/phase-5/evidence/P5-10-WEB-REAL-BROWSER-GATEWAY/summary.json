@@ -1,0 +1,223 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P5-10-WEB-REAL-BROWSER-GATEWAY",
+  "status": "REVIEW",
+  "generated_at": "2026-12-31T00:53:24Z",
+  "scope": "Lo Server object-bundle gateway, browser latest/list/presign/upload/download, SSE resume, presigned URL refresh, page-open IndexedDB upload queue, quota normalization and real-browser HTTPS/CORS verification",
+  "test_case_record": "test-cases.md",
+  "granularity": {
+    "backend": "multi-repository (one bucket/prefix hosts many repositories)",
+    "bundle_namespace": "<prefix>/lore-mesh/v1/wasm-repos/<repo_id>/replicas/<replica_id>/bundles/<name>",
+    "latest_scope": "single (repo_id, replica_id) namespace; provider LastModified with deterministic key tie-breaker",
+    "publish_unit": "one immutable LMWB1 bundle object per (repo_id, replica_id, name)"
+  },
+  "environment": {
+    "host": "macOS 26.7 (25G229)",
+    "docker": "29.10.2",
+    "node": "v24.22.0",
+    "rustc": "1.100.1",
+    "web_origin": "https://loremesh-web.orb.local",
+    "server_origin": "https://loremesh-server.orb.local",
+    "rustfs_origin": "https://loremesh-rustfs.orb.local",
+    "rustfs_internal": "http://127.0.0.1:19000",
+    "rustfs_image": "rustfs/rustfs:latest",
+    "credentials": "ephemeral local gateway token and synthetic local RustFS credentials only"
+  },
+  "browser_matrix": {
+    "chrome": {
+      "ok": true,
+      "user_agent": "HeadlessChrome/159.0.0.0",
+      "driver": "CDP",
+      "result_file": "chrome-result.json",
+      "storage_persisted": {
+        "supported": true,
+        "outcome": "denied"
+      },
+      "presign_refresh": {
+        "initial_expires_in": 1,
+        "expired_auth_failures": 1,
+        "presign_calls": 2
+      },
+      "sse": {
+        "live_event_id": "evt-4",
+        "live_seq": 4,
+        "resumed_seq": 5,
+        "resumed_id": "evt-5"
+      },
+      "queue": {
+        "first_upload": 1,
+        "auto_started": true,
+        "retry_uploads": 1,
+        "retry_presign_failures": 2,
+        "ambiguous_blocked": 1,
+        "ambiguous_retried": 0,
+        "reconciled_uploads": 1,
+        "secrets_persisted": false
+      },
+      "stress": {
+        "files": 160,
+        "bytes": 10541062,
+        "verified_files": 160,
+        "elapsed_ms": 3957
+      }
+    },
+    "firefox": {
+      "ok": true,
+      "user_agent": "Firefox/162.0",
+      "driver": "geckodriver 0.37.1",
+      "result_file": "firefox-result.json",
+      "storage_persisted": {
+        "supported": true,
+        "outcome": "timeout"
+      },
+      "presign_refresh": {
+        "initial_expires_in": 1,
+        "expired_auth_failures": 1,
+        "presign_calls": 2
+      },
+      "sse": {
+        "live_event_id": "evt-4",
+        "live_seq": 4,
+        "resumed_seq": 5,
+        "resumed_id": "evt-5"
+      },
+      "queue": {
+        "first_upload": 1,
+        "auto_started": true,
+        "retry_uploads": 1,
+        "retry_presign_failures": 2,
+        "ambiguous_blocked": 1,
+        "ambiguous_retried": 0,
+        "reconciled_uploads": 1,
+        "secrets_persisted": false
+      },
+      "stress": {
+        "files": 160,
+        "bytes": 10541064,
+        "verified_files": 160,
+        "elapsed_ms": 6925
+      }
+    },
+    "safari": {
+      "ok": true,
+      "user_agent": "Version/27.0 Safari/605.1.15",
+      "driver": "real Safari app via open -a Safari (SafariDriver unavailable: Allow remote automation disabled)",
+      "safari_driver": false,
+      "result_file": "safari-result.json",
+      "storage_persisted": {
+        "supported": true,
+        "outcome": "denied"
+      },
+      "presign_refresh": {
+        "initial_expires_in": 1,
+        "expired_auth_failures": 1,
+        "presign_calls": 2
+      },
+      "sse": {
+        "live_event_id": "evt-4",
+        "live_seq": 4,
+        "resumed_seq": 5,
+        "resumed_id": "evt-5"
+      },
+      "queue": {
+        "first_upload": 1,
+        "auto_started": true,
+        "retry_uploads": 1,
+        "retry_presign_failures": 2,
+        "ambiguous_blocked": 1,
+        "ambiguous_retried": 0,
+        "reconciled_uploads": 1,
+        "secrets_persisted": false
+      },
+      "stress": {
+        "files": 160,
+        "bytes": 10541062,
+        "verified_files": 160,
+        "elapsed_ms": 4218
+      }
+    }
+  },
+  "checks": [
+    {
+      "name": "objectstore_unit_and_integration",
+      "status": "PASS",
+      "log": "objectstore-tests.log"
+    },
+    {
+      "name": "server_conformance_full",
+      "status": "PASS",
+      "log": "server-conformance.log"
+    },
+    {
+      "name": "wasm_build",
+      "status": "PASS",
+      "log": "wasm-build.log"
+    },
+    {
+      "name": "remote_client_unit",
+      "status": "PASS",
+      "log": "remote-client-tests.log"
+    },
+    {
+      "name": "host_bridge_tests",
+      "status": "PASS",
+      "log": "host-bridge-tests.log"
+    },
+    {
+      "name": "browser_local_vcs_regression",
+      "status": "PASS",
+      "log": "browser-wasm.log"
+    },
+    {
+      "name": "orbstack_real_browser_gateway",
+      "status": "PASS",
+      "log": "run.log",
+      "results": "browser-results.json"
+    },
+    {
+      "name": "architecture_check",
+      "status": "PASS",
+      "log": "architecture-check.log"
+    },
+    {
+      "name": "lo_dev_check",
+      "status": "PASS",
+      "log": "lo-dev-check.log"
+    },
+    {
+      "name": "lo_dev_test",
+      "status": "PASS",
+      "log": "lo-dev-test.log"
+    },
+    {
+      "name": "lo_dev_test_conformance",
+      "status": "PASS",
+      "log": "lo-dev-test-conformance.log"
+    },
+    {
+      "name": "evidence_schema_tests",
+      "status": "PASS",
+      "log": "evidence-schema-tests.log"
+    },
+    {
+      "name": "work_package_validation",
+      "status": "PASS",
+      "log": "wp-validate.log"
+    }
+  ],
+  "not_verified": [
+    "browser Background Sync or upload while the page/worker is closed (no secure cookie/refresh-token session design; Background Sync is Chromium-only)",
+    "SafariDriver automated session (Allow remote automation disabled); real Safari app execution succeeded",
+    "actual full OPFS/IndexedDB quota exhaustion, private browsing, eviction and multi-tab races (quota errors were simulated)",
+    "real AWS S3, Cloudflare R2, Alibaba OSS and Tencent COS accounts, TLS/CORS/provider-specific behavior",
+    "physical iOS and OHOS devices (deferred to the final physical-device pass; simulators/emulators only)",
+    "cross-replica latest discovery without the publisher's replica_id"
+  ],
+  "material_limits": [
+    "Upload queue runs only while the page is open; jobs are durable in IndexedDB but execution stops when the page closes.",
+    "Bearer tokens and presigned URLs are never persisted; ambiguous PUT outcomes are reconciled against SHA-256 and blocked on mismatch/unavailable gateway.",
+    "Lo Server gateway uploads are bounded by max_body (8 MiB by default); larger bundles need the presigned transport.",
+    "Browser bundle export/upload is memory-buffered; streaming, multipart and resumable uploads are not implemented.",
+    "Presigned browser PUTs do not attach S3 SHA-256 metadata under the current host-only signature; LMWB1 manifest/object hashes remain authoritative."
+  ]
+}

@@ -80,3 +80,9 @@ own `LMWB1` bundle format and has no browser gateway to Lo Server or direct obje
 - `node bindings/web/tests/host_bridge.mjs`
 - `node bindings/web/tests/browser.mjs` (`BROWSER_LOCAL_VCS PASS`, including `SYNC_PASS`)
 - `docs/phase-5/evidence/P5-06-WEB-VERSIONING-SYNC/`
+
+## Supersession note (2026-12-31)
+
+Decision 7's `remoteSync` status and the file-level-only merge explanation are extended by
+ADR-019 (browser gateway/queue) and ADR-020 (safe line-oriented text merge). The original
+file-level safety and explicit conflict-resolution contract remain in force.

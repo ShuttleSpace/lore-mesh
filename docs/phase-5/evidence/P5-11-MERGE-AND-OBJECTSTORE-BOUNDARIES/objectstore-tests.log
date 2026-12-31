@@ -1,0 +1,57 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:36:1
+   |
+36 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running unittests src/lib.rs (target/debug/build/lo-remote-objectstore/15883e6dec4fd771/out/lo_remote_objectstore-15883e6dec4fd771)
+
+running 20 tests
+test s3::tests::presign_rejects_invalid_method_and_expiry ... ok
+test s3::tests::status_error_distinguishes_missing_keys_from_missing_buckets ... ok
+test sigv4::tests::hmac_matches_rfc4231_case_one ... ok
+test sigv4::tests::canonical_request_follows_the_documented_aws_example ... ok
+test sigv4::tests::hmac_matches_rfc4231_case_two ... ok
+test sigv4::tests::parses_amz_and_http_dates ... ok
+test s3::tests::presign_uses_public_endpoint_while_requests_use_internal_endpoint ... ok
+test sigv4::tests::sha256_matches_known_vector ... ok
+test s3::tests::head_object_treats_404_without_body_as_missing ... ok
+test s3::tests::list_objects_uses_root_path_for_virtual_hosted_buckets ... ok
+test s3::tests::list_objects_uses_bucket_path_and_parses_contents ... ok
+test s3::tests::presign_uses_virtual_host_for_oss_and_cos_without_duplicate_bucket ... ok
+test sigv4::tests::timestamp_formats_the_two_sigv4_shapes ... ok
+test s3::tests::presign_get_matches_reference_signature ... ok
+test s3::tests::presign_put_supports_path_style_prefix_and_session_token ... ok
+test sigv4::tests::uri_encoding_keeps_unreserved_characters ... ok
+test sigv4::tests::signing_key_is_stable_for_a_fixed_timestamp ... ok
+test s3::tests::clock_skew_retries_once_with_server_corrected_timestamp ... ok
+test s3::tests::transport_retries_safe_get_once_but_never_put ... ok
+test s3::tests::list_objects_follows_continuation_tokens_beyond_one_thousand_objects ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/object_store_peer.rs (target/debug/build/lo-remote-objectstore/9db7af300338c8ae/out/object_store_peer-9db7af300338c8ae)
+
+running 8 tests
+test target_parsing_requires_bucket ... ok
+test wasm_bundles_use_separate_multi_repo_namespace ... ok
+test replica_and_bundle_names_reject_path_traversal ... ok
+test presigned_wasm_bundle_url_uses_peer_namespace ... ok
+test missing_bundle_is_reported_as_not_found ... ok
+test publishes_lists_and_fetches_a_bundle ... ok
+test publishes_lists_fetches_and_discovers_latest_wasm_bundle ... ok
+test repositories_are_isolated_namespaces_in_one_bucket ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lo_remote_objectstore
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

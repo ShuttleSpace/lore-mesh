@@ -81,3 +81,16 @@
 | DEF-005 | Mobile background/automatic sync scheduling and UI-level flows. | Out of scope for this work package; current proofs are command/instrumentation and harness level. | Design and verify platform background execution, retry/resume, user-visible sync state and error recovery. |
 | DEF-006 | ListObjectsV2 pagination beyond 1000 objects and real-provider clock-skew handling. | Current test buckets contain a handful of objects; provider clock behavior is untested. | Create >1000-object prefix in a disposable bucket, verify pagination, and test clock-skew/retry behavior with controlled time offset. |
 | DEF-007 | Line-level merge conflict markers and binary/asset-group merge policy. | Current browser adapter explicitly uses safe whole-file explicit resolution only. | Decide product policy, implement merge engine support, and add browser/unit conflict tests. |
+
+## 2026-12-31 Addendum: P5-10 / P5-11 Follow-up
+
+The original DEF rows above are kept as the historical record for P5-09. The following dated
+updates are backed by `docs/phase-5/evidence/P5-10-WEB-REAL-BROWSER-GATEWAY/` and the targeted
+logs under `docs/phase-5/evidence/P5-11-MERGE-AND-OBJECTSTORE-BOUNDARIES/`; they do not change the
+historical P5-09 work-package status.
+
+| Original case | New evidence / result | Remaining boundary |
+| --- | --- | --- |
+| DEF-004 | Chrome 159 headless, Firefox 162 headless and real Safari 27 ran against OrbStack HTTPS domains, real `lo-server` and Docker RustFS. Both OPFS and simulated IndexedDB quota failures normalized to `STORAGE_QUOTA_EXCEEDED`; a 160-file, ~10.54 MiB repository completed create/stage/commit/export/import/verify in all three engines. SafariDriver was unavailable (`Allow remote automation` disabled), so Safari was opened as the real app and recorded with `safari_driver=false`. | Actual disk-quota exhaustion/eviction, private-browsing storage partitioning, multi-tab races and GB-scale repositories were not exhausted. |
+| DEF-006 | `lo-remote-objectstore` unit tests cover >1000-object `ListObjectsV2` continuation-token pagination, `RequestTimeTooSkewed` correction within seven days, safe GET/HEAD retry and no PUT auto-retry. RustFS E2E exercises real ListObjectsV2/LastModified/latest discovery and internal-vs-public endpoint separation. | Real AWS/R2/OSS/COS clock-skew/TLS/CORS behavior is still unverified without provider credentials. |
+| DEF-007 | Safe line-oriented auto-merge is implemented for non-overlapping valid UTF-8 text edits, identical edits, CRLF and adjacent single-line replacements. Overlap, same-position ambiguous insertions, binary/NUL/invalid UTF-8, deletion-vs-modification and inputs over 16 MiB / 100k lines / 2048 edit distance fail closed. Explicit `resolutions` override automatic results. | Conflict-marker files, parser/AST-aware merge, rename detection and binary asset-group policy are not implemented and remain explicit conflicts. |

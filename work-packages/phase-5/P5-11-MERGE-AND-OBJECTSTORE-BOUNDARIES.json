@@ -1,0 +1,91 @@
+{
+  "schema_version": "1.0",
+  "id": "P5-11-MERGE-AND-OBJECTSTORE-BOUNDARIES",
+  "title": "Web 行级合并策略与对象存储协议边界加固",
+  "phase": "Phase 5",
+  "status": "REVIEW",
+  "priority": "P2",
+  "risk_level": "MEDIUM",
+  "owner_role": "Platform Lead",
+  "depends_on": [
+    "P5-04-OBJECT-STORE-PEER",
+    "P5-06-WEB-VERSIONING-SYNC",
+    "P5-07-WEB-OBJECTSTORE-URL-SYNC",
+    "P5-10-WEB-REAL-BROWSER-GATEWAY"
+  ],
+  "parallel_group": null,
+  "objective": "补齐浏览器本地合并与多端 sync 的安全行级文本合并策略，并加固对象存储 peer 的分页、时钟偏移、传输重试、internal/public endpoint 与命名空间边界。",
+  "scope": [
+    "lo-wasm 增加 merge_plan/sync_merge_plan/merge_text：保留换行符、确定性行级 diff、冲突元数据与 16 MiB/100k 行/2048 编辑距离边界。",
+    "LocalRepo.merge 与 syncBundle 对三方文本尝试安全自动合并，显式 resolutions 始终覆盖自动结果；二进制、删除/修改、重叠编辑和超限内容 fail closed。",
+    "lo-remote-objectstore ListObjectsV2 支持超过 1000 对象的分页，解析 LastModified，提供 replica 命名空间 latest 发现。",
+    "S3 Client 支持 403 RequestTimeTooSkewed 单次时钟纠正、GET/HEAD 传输单次重试、PUT 不自动重试，并将内部 endpoint 与浏览器 presign_endpoint 分离。",
+    "Repository/replica/name 段严格校验，拒绝路径穿越与首尾空白；验证多仓库隔离和 wasm/Lore 命名空间隔离。",
+    "补充 ADR-020/ADR-021、P5-09 测试用例日期化补充和 P5-11 证据，保留未验证项与边界限制。"
+  ],
+  "allowed_paths": [
+    "crates/lo-wasm/**",
+    "crates/lo-remote-objectstore/**",
+    "crates/lo-server-core/**",
+    "bindings/web/**",
+    "docs/adr/ADR-020-browser-line-merge-policy.md",
+    "docs/adr/ADR-021-objectstore-boundary-hardening.md",
+    "docs/phase-5/evidence/P5-09-MOBILE-OBJECTSTORE/test-cases.md",
+    "docs/phase-5/evidence/P5-11-MERGE-AND-OBJECTSTORE-BOUNDARIES/**",
+    "work-packages/phase-5/**"
+  ],
+  "forbidden_paths": [],
+  "assumptions": [
+    "自动合并只处理三方均存在且内容不同的有效 UTF-8 文本；二进制、删除/修改与路径冲突仍需显式 resolution。",
+    "对象存储是 bucket/prefix 级多仓库后端，发布单元为单个不可变 bundle；latest 仅在指定 replica 命名空间内选择。",
+    "S3 兼容性由单元/集成测试、RustFS 与 fake S3 验证；真实云厂商账号和特定 provider 偏差不在本次可验证范围。"
+  ],
+  "acceptance_criteria": [
+    "非重叠行编辑、相同修改、CRLF 与相邻单行替换自动 clean merge；重叠、同位置插入、二进制/NUL/非法 UTF-8 与超限输入 fail closed。",
+    "显式 resolution 能覆盖自动合并；LocalRepo 本地 merge 与 syncBundle 路径均通过 WASM 单元和浏览器测试。",
+    "ListObjectsV2 能跨 1000 对象分页；clock skew 在 7 天内只纠正并重试一次；GET/HEAD 传输失败只重试一次，PUT 不自动重试。",
+    "internal endpoint 不泄漏到浏览器预签名 URL；presign_endpoint 用于公开 URL；非法或带首尾空白的段在签名/建 key 前被拒绝。",
+    "架构检查、lo-dev check/test/test-conformance、证据 schema 与 wp_validate 通过；work package 保持 REVIEW。"
+  ],
+  "verification": [
+    "cargo test -p lo-wasm --offline",
+    "cargo test -p lo-remote-objectstore --offline",
+    "cargo test -p lo-server-core --test server_conformance objectstore_gateway --offline",
+    "node bindings/web/tests/browser.mjs",
+    "python3 tools/architecture-check/check_arch.py",
+    "python3 tools/lo-dev check",
+    "python3 tools/lo-dev test",
+    "python3 tools/lo-dev test-conformance",
+    "python3 tests/conformance/test_evidence_schema.py",
+    "python3 tools/agent/wp_validate.py work-packages/phase-5/*.json"
+  ],
+  "expected_evidence": [
+    "wasm-tests.log",
+    "objectstore-tests.log",
+    "server-gateway-tests.log",
+    "browser-wasm.log",
+    "architecture-check.log",
+    "lo-dev-check.log",
+    "lo-dev-test.log",
+    "lo-dev-test-conformance.log",
+    "evidence-schema-tests.log",
+    "wp-validate.log",
+    "summary.json",
+    "README.md",
+    "test-cases.md"
+  ],
+  "resource_budget": {
+    "network": "loopback only for targeted crate tests and browser regression",
+    "credentials": "synthetic local test values only",
+    "destructive_actions": "none",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "自动行级合并为增量：旧 commit/bundle 格式保持兼容，回退 lo-wasm 与 LocalRepo 调用可恢复纯文件级显式 resolution。对象存储加固回退对应 crate 即恢复旧行为；已写入的 bundle 对象不受影响。",
+  "blocker_policy": "真实云厂商账号、超大 bundle 的流式/分片上传、解析器感知合并、rename/copy 检测与真实配额耗尽属于后续产品/外部输入；未验证时明确记录，不扩展为虚假 PASS。",
+  "forbidden_actions": [
+    "对二进制、删除/修改或超限输入静默自动合并",
+    "在 PUT 结果不确定时自动重试或覆盖未知状态",
+    "放宽 segment 校验以接受路径穿越/首尾空白",
+    "仅靠模型声明把 work package 标为 PASSED"
+  ]
+}
