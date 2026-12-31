@@ -11,8 +11,12 @@ use lo_domain::{
     SessionId, SyncPlan, SyncSession, SyncState, TaskId, TaskState, ValidatorStamp,
 };
 use lo_host::LocalHost;
+use lo_remote_objectstore::{
+    parse_target, Credentials, ObjectInfo, ObjectStoreError, ObjectStorePeer, PeerLayout, Provider,
+};
 use rustls::{ServerConfig as TlsServerConfig, ServerConnection, StreamOwned};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener};
@@ -43,6 +47,91 @@ pub fn backup_control_db(state_dir: &Path, dest: &Path) -> Result<(), String> {
 pub const MAX_FRAME_PAYLOAD: usize = 1024 * 1024;
 pub const MAX_GRPC_FRAME_PAYLOAD: usize = 64 * 1024;
 const SSE_MAX_SECONDS: u64 = 30;
+const DEFAULT_GATEWAY_PRESIGN_SECONDS: u64 = 900;
+const MAX_GATEWAY_PRESIGN_SECONDS: u64 = 3600;
+const WASM_BUNDLE_MAGIC: &[u8; 8] = b"LMWB1\0\0\0";
+
+#[derive(Clone)]
+pub struct ObjectStoreGatewayConfig {
+    pub target: String,
+    pub provider: String,
+    pub region: String,
+    pub endpoint: Option<String>,
+    pub presign_endpoint: Option<String>,
+    pub path_style: Option<bool>,
+    pub access_key_id: String,
+    pub secret_access_key: String,
+    pub session_token: Option<String>,
+    pub default_presign_seconds: u64,
+    pub max_presign_seconds: u64,
+}
+
+impl ObjectStoreGatewayConfig {
+    pub fn new(target: impl Into<String>, access_key_id: impl Into<String>, secret_access_key: impl Into<String>) -> Self {
+        Self {
+            target: target.into(),
+            provider: "compatible".to_string(),
+            region: "us-east-1".to_string(),
+            endpoint: None,
+            presign_endpoint: None,
+            path_style: None,
+            access_key_id: access_key_id.into(),
+            secret_access_key: secret_access_key.into(),
+            session_token: None,
+            default_presign_seconds: DEFAULT_GATEWAY_PRESIGN_SECONDS,
+            max_presign_seconds: MAX_GATEWAY_PRESIGN_SECONDS,
+        }
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        parse_target(&self.target)
+            .map_err(|error| format!("invalid objectstore gateway target: {error}"))?;
+        if Provider::parse(&self.provider).is_none() {
+            return Err(format!(
+                "invalid objectstore gateway provider {}",
+                self.provider
+            ));
+        }
+        if self.region.trim().is_empty() {
+            return Err("objectstore gateway region must not be empty".into());
+        }
+        if self.access_key_id.trim().is_empty() || self.secret_access_key.trim().is_empty() {
+            return Err("objectstore gateway credentials must not be empty".into());
+        }
+        if self.default_presign_seconds == 0
+            || self.max_presign_seconds == 0
+            || self.default_presign_seconds > self.max_presign_seconds
+            || self.max_presign_seconds > 604_800
+        {
+            return Err(
+                "objectstore gateway presign durations must satisfy 1 <= default <= max <= 604800"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Debug for ObjectStoreGatewayConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ObjectStoreGatewayConfig")
+            .field("target", &self.target)
+            .field("provider", &self.provider)
+            .field("region", &self.region)
+            .field("endpoint", &self.endpoint)
+            .field("presign_endpoint", &self.presign_endpoint)
+            .field("path_style", &self.path_style)
+            .field("access_key_id", &"REDACTED")
+            .field("secret_access_key", &"REDACTED")
+            .field(
+                "session_token",
+                &self.session_token.as_ref().map(|_| "REDACTED"),
+            )
+            .field("default_presign_seconds", &self.default_presign_seconds)
+            .field("max_presign_seconds", &self.max_presign_seconds)
+            .finish()
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct ServerConfig {
@@ -68,6 +157,8 @@ pub struct ServerConfig {
     /// Browser origins allowed to call the HTTP API. Empty keeps the server
     /// browser-hostile by default; `*` allows any origin.
     pub cors_allow_origins: Vec<String>,
+    /// Optional S3-compatible object-store gateway for browser bundle sync.
+    pub object_store: Option<ObjectStoreGatewayConfig>,
 }
 impl ServerConfig {
     pub fn loopback(bind: &str, state_dir: PathBuf) -> Self {
@@ -92,6 +183,7 @@ impl ServerConfig {
             oidc_audience: None,
             oidc_jwks: None,
             cors_allow_origins: vec![],
+            object_store: None,
         }
     }
     /// Default listen safety: loopback unless public binding is explicit, and a
@@ -164,6 +256,9 @@ impl ServerConfig {
             if name.trim().is_empty() {
                 return Err("audit_worm_auth_env must name an environment variable".into());
             }
+        }
+        if let Some(object_store) = &self.object_store {
+            object_store.validate()?;
         }
         if let Some(issuer) = &self.oidc_issuer {
             validate_external_http_url("oidc_issuer", issuer)?;
@@ -1277,6 +1372,13 @@ pub struct Server {
     event_log_records: Arc<AtomicUsize>,
     dirty_sessions: Mutex<BTreeSet<String>>,
     persisted_entries: Mutex<BTreeMap<(String, String), String>>,
+    object_store_gateway: Option<ObjectStoreGatewayState>,
+}
+
+struct ObjectStoreGatewayState {
+    peer: ObjectStorePeer,
+    default_presign_seconds: u64,
+    max_presign_seconds: u64,
 }
 
 struct ConnectionGuard {
@@ -1697,6 +1799,38 @@ impl Server {
             }
             _ => None,
         };
+        let object_store_gateway = match &config.object_store {
+            Some(settings) => {
+                let target = parse_target(&settings.target)
+                    .map_err(|error| format!("objectstore gateway target: {error}"))?;
+                let provider = Provider::parse(&settings.provider).ok_or_else(|| {
+                    format!("objectstore gateway provider: {}", settings.provider)
+                })?;
+                let mut credentials =
+                    Credentials::new(&settings.access_key_id, &settings.secret_access_key);
+                if let Some(token) = &settings.session_token {
+                    credentials = credentials.with_session_token(token);
+                }
+                let mut s3 = lo_remote_objectstore::S3Config::new(
+                    target.bucket.clone(),
+                    credentials,
+                );
+                s3.key_prefix = target.prefix.clone();
+                s3.provider = provider;
+                s3.region = settings.region.clone();
+                s3.endpoint = settings.endpoint.clone();
+                s3.presign_endpoint = settings.presign_endpoint.clone();
+                s3.path_style = settings.path_style;
+                let client = lo_remote_objectstore::S3Client::new(s3)
+                    .map_err(|error| format!("objectstore gateway client: {error}"))?;
+                Some(ObjectStoreGatewayState {
+                    peer: ObjectStorePeer::new(client, PeerLayout::default()),
+                    default_presign_seconds: settings.default_presign_seconds,
+                    max_presign_seconds: settings.max_presign_seconds,
+                })
+            }
+            None => None,
+        };
         Ok(Self {
             config,
             state: Arc::new(Mutex::new(st)),
@@ -1712,6 +1846,7 @@ impl Server {
             dirty_sessions: Mutex::new(BTreeSet::new()),
             event_log_records: Arc::new(AtomicUsize::new(event_log_records)),
             persisted_entries: Mutex::new(persisted_entries),
+            object_store_gateway,
         })
     }
     pub fn admin_token(&self) -> &str {
@@ -2668,6 +2803,59 @@ fn can_write_repo(i: &Identity, repo_id: &str) -> bool {
 fn can_read_repo(i: &Identity, repo_id: &str) -> bool {
     has_scope(i, &format!("repo:read:{repo_id}")) || has_scope(i, &format!("repo:write:{repo_id}"))
 }
+
+fn gateway_object_json(info: &ObjectInfo, name: &str) -> Json {
+    Json::obj(vec![
+        ("name", s(name)),
+        ("key", s(&info.key)),
+        ("size", Json::Num(info.size as i64)),
+        (
+            "etag",
+            info.etag
+                .as_ref()
+                .map(|value| Json::s(value.clone()))
+                .unwrap_or(Json::Null),
+        ),
+        (
+            "last_modified",
+            info.last_modified
+                .as_ref()
+                .map(|value| Json::s(value.clone()))
+                .unwrap_or(Json::Null),
+        ),
+    ])
+}
+
+fn gateway_objectstore_error(error: ObjectStoreError) -> ApiError {
+    let code = error.code();
+    let message = error.message();
+    match error {
+        ObjectStoreError::NotFound(_) => ApiError::new(404, "BUNDLE_NOT_FOUND", message),
+        ObjectStoreError::InvalidName(_) | ObjectStoreError::InvalidConfig(_) => {
+            ApiError::new(400, "INVALID_OBJECTSTORE_REQUEST", message)
+        }
+        ObjectStoreError::MissingCredentials => ApiError::new(
+            503,
+            "OBJECTSTORE_GATEWAY_UNAVAILABLE",
+            "object-store gateway credentials are unavailable",
+        ),
+        ObjectStoreError::IntegrityMismatch { .. } => {
+            ApiError::new(502, "OBJECTSTORE_INTEGRITY_ERROR", message)
+        }
+        ObjectStoreError::Transport(_) => {
+            ApiError::new(503, "OBJECTSTORE_UNAVAILABLE", message).retryable()
+        }
+        ObjectStoreError::Status { status, .. }
+            if status == 429 || status >= 500 =>
+        {
+            ApiError::new(503, "OBJECTSTORE_UNAVAILABLE", message).retryable()
+        }
+        ObjectStoreError::Status { .. } => {
+            ApiError::new(502, "OBJECTSTORE_ERROR", format!("{code}: {message}"))
+        }
+    }
+}
+
 fn batch_item_error(code: &str, category: &str, message: impl Into<String>) -> Json {
     let retryable = matches!(category, "TRANSIENT" | "UNAVAILABLE");
     let recovery = match category {
@@ -3168,8 +3356,10 @@ impl Server {
         if let Some(origin) = self.cors_origin(req) {
             resp.headers
                 .push(("access-control-allow-origin".into(), origin));
-            resp.headers
-                .push(("access-control-expose-headers".into(), "x-operation-id".into()));
+            resp.headers.push((
+                "access-control-expose-headers".into(),
+                "x-operation-id, etag, x-lore-mesh-content-sha256, retry-after".into(),
+            ));
         }
     }
 
@@ -3265,6 +3455,26 @@ impl Server {
                                 ("/v1/approvals/{id}/revoke", op(&["post"])),
                                 ("/v1/repositories/{repo_id}/publish", op(&["post"])),
                                 ("/v1/repositories/{repo_id}/capabilities", op(&["post"])),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/capabilities",
+                                    op(&["get"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/{replica_id}/latest",
+                                    op(&["get"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/{replica_id}/presign",
+                                    op(&["post"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/{replica_id}/objects",
+                                    op(&["get"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/{replica_id}/objects/{name}",
+                                    op(&["get", "put"]),
+                                ),
                                 ("/v1/conflict-sessions", op(&["post"])),
                                 ("/v1/conflict-sessions/{session_id}", op(&["get"])),
                                 ("/v1/conflict-sessions/{session_id}/resolve", op(&["post"])),
@@ -3366,6 +3576,36 @@ impl Server {
             ("POST", ["v1", "repositories"]) => self.create_repo(req),
             ("GET", ["v1", "repositories"]) => self.list_repos(req),
             ("GET", ["v1", "repositories", id]) if segs.len() == 3 => self.get_repo(req, id),
+            ("GET", ["v1", "repositories", id, "object-bundles", "capabilities"])
+                if segs.len() == 5 =>
+            {
+                self.gateway_capabilities(req, id)
+            }
+            ("GET", ["v1", "repositories", id, "object-bundles", replica, "latest"])
+                if segs.len() == 6 =>
+            {
+                self.gateway_latest(req, id, replica)
+            }
+            ("POST", ["v1", "repositories", id, "object-bundles", replica, "presign"])
+                if segs.len() == 6 =>
+            {
+                self.gateway_presign(req, id, replica)
+            }
+            ("GET", ["v1", "repositories", id, "object-bundles", replica, "objects"])
+                if segs.len() == 6 =>
+            {
+                self.gateway_list(req, id, replica)
+            }
+            ("PUT", ["v1", "repositories", id, "object-bundles", replica, "objects", name])
+                if segs.len() == 7 =>
+            {
+                self.gateway_upload(req, id, replica, name)
+            }
+            ("GET", ["v1", "repositories", id, "object-bundles", replica, "objects", name])
+                if segs.len() == 7 =>
+            {
+                self.gateway_download(req, id, replica, name)
+            }
             ("GET", ["v1", "repositories", id, "branches"]) if segs.len() == 4 => {
                 self.list_branches(req, id)
             }
@@ -3902,6 +4142,320 @@ impl Server {
             return Err(ApiError::new(403, "FORBIDDEN", "repository read denied"));
         }
         Ok(HttpResponse::json(200, repo.to_json()))
+    }
+
+    fn gateway_auth(&self, req: &HttpRequest, repo_id: &str, write: bool) -> ApiResult<Identity> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        self.repo_access(&st, &who, repo_id, write)?;
+        Ok(who)
+    }
+
+    fn gateway_state(&self) -> ApiResult<&ObjectStoreGatewayState> {
+        self.object_store_gateway.as_ref().ok_or_else(|| {
+            ApiError::new(
+                503,
+                "OBJECTSTORE_GATEWAY_UNAVAILABLE",
+                "object-store bundle gateway is not configured",
+            )
+        })
+    }
+
+    fn gateway_json(status: u16, body: Json) -> HttpResponse {
+        let mut response = HttpResponse::json(status, body);
+        response
+            .headers
+            .push(("cache-control".into(), "no-store".into()));
+        response
+    }
+
+    fn gateway_capabilities(&self, req: &HttpRequest, repo_id: &str) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, false)?;
+        let body = match self.object_store_gateway.as_ref() {
+            None => Json::obj(vec![("configured", Json::Bool(false))]),
+            Some(gateway) => Json::obj(vec![
+                ("configured", Json::Bool(true)),
+                ("provider", s(gateway.peer.client().provider().as_str())),
+                ("multi_repository", Json::Bool(true)),
+                (
+                    "namespace",
+                    s("lore-mesh/v1/wasm-repos/{repo_id}/replicas/{replica_id}/bundles/{name}"),
+                ),
+                (
+                    "default_presign_seconds",
+                    Json::Num(gateway.default_presign_seconds as i64),
+                ),
+                (
+                    "max_presign_seconds",
+                    Json::Num(gateway.max_presign_seconds as i64),
+                ),
+                ("max_bundle_bytes", Json::Num(self.config.max_body as i64)),
+            ]),
+        };
+        Ok(Self::gateway_json(200, body))
+    }
+
+    fn gateway_latest(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+        replica: &str,
+    ) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, false)?;
+        let gateway = self.gateway_state()?;
+        let latest = gateway
+            .peer
+            .latest_wasm_bundle(repo_id, replica)
+            .map_err(gateway_objectstore_error)?;
+        let Some(info) = latest else {
+            return Ok(Self::gateway_json(
+                200,
+                Json::obj(vec![("object", Json::Null), ("url", Json::Null)]),
+            ));
+        };
+        let name = info.key.rsplit('/').next().unwrap_or_default().to_string();
+        let key = gateway
+            .peer
+            .layout()
+            .wasm_bundle_key(repo_id, replica, &name)
+            .map_err(gateway_objectstore_error)?;
+        let expires = gateway.default_presign_seconds;
+        let url = gateway
+            .peer
+            .client()
+            .presign_object_url("GET", &key, expires)
+            .map_err(gateway_objectstore_error)?;
+        Ok(Self::gateway_json(
+            200,
+            Json::obj(vec![
+                ("object", gateway_object_json(&info, &name)),
+                ("url", s(url)),
+                ("expires_in", Json::Num(expires as i64)),
+                (
+                    "expires_at",
+                    Json::Num(now_secs().saturating_add(expires as i64)),
+                ),
+            ]),
+        ))
+    }
+
+    fn gateway_list(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+        replica: &str,
+    ) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, false)?;
+        let gateway = self.gateway_state()?;
+        let objects = gateway
+            .peer
+            .list_wasm_bundles(repo_id, replica)
+            .map_err(gateway_objectstore_error)?;
+        let items = objects
+            .iter()
+            .map(|info| {
+                let name = info.key.rsplit('/').next().unwrap_or_default();
+                gateway_object_json(info, name)
+            })
+            .collect();
+        Ok(Self::gateway_json(
+            200,
+            Json::obj(vec![("items", Json::Arr(items))]),
+        ))
+    }
+
+    fn gateway_presign(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+        replica: &str,
+    ) -> ApiResult<HttpResponse> {
+        let body = body_json(req)?;
+        let method = need_str(&body, "method")?.trim().to_ascii_uppercase();
+        if method != "GET" && method != "PUT" {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "field 'method' must be GET or PUT",
+            ));
+        }
+        self.gateway_auth(req, repo_id, method == "PUT")?;
+        let gateway = self.gateway_state()?;
+        let name = need_str(&body, "name")?;
+        let key = gateway
+            .peer
+            .layout()
+            .wasm_bundle_key(repo_id, replica, name)
+            .map_err(gateway_objectstore_error)?;
+        let expires = match body.get_i64("expires_seconds") {
+            Some(value) if value > 0 => value as u64,
+            Some(_) => {
+                return Err(ApiError::new(
+                    400,
+                    "VALIDATION",
+                    "field 'expires_seconds' must be greater than zero",
+                ))
+            }
+            None => gateway.default_presign_seconds,
+        };
+        if expires > gateway.max_presign_seconds {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                format!(
+                    "field 'expires_seconds' exceeds maximum {}",
+                    gateway.max_presign_seconds
+                ),
+            ));
+        }
+        let url = gateway
+            .peer
+            .client()
+            .presign_object_url(&method, &key, expires)
+            .map_err(gateway_objectstore_error)?;
+        Ok(Self::gateway_json(
+            200,
+            Json::obj(vec![
+                ("method", s(method)),
+                ("repo_id", s(repo_id)),
+                ("replica", s(replica)),
+                ("name", s(name)),
+                ("key", s(key)),
+                ("expires_in", Json::Num(expires as i64)),
+                (
+                    "expires_at",
+                    Json::Num(now_secs().saturating_add(expires as i64)),
+                ),
+                ("url", s(url)),
+            ]),
+        ))
+    }
+
+    fn gateway_upload(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+        replica: &str,
+        name: &str,
+    ) -> ApiResult<HttpResponse> {
+        let who = self.gateway_auth(req, repo_id, true)?;
+        if req.body.len() > self.config.max_body {
+            return Err(ApiError::new(
+                413,
+                "PAYLOAD_TOO_LARGE",
+                "bundle exceeds max_body",
+            ));
+        }
+        if req.body.len() < WASM_BUNDLE_MAGIC.len()
+            || &req.body[..WASM_BUNDLE_MAGIC.len()] != WASM_BUNDLE_MAGIC
+        {
+            return Err(ApiError::new(
+                400,
+                "INVALID_BUNDLE",
+                "bundle must start with the LMWB1 magic header",
+            ));
+        }
+        let gateway = self.gateway_state()?;
+        gateway
+            .peer
+            .layout()
+            .wasm_bundle_key(repo_id, replica, name)
+            .map_err(gateway_objectstore_error)?;
+        let published = gateway
+            .peer
+            .publish_wasm_bundle(repo_id, replica, name, &req.body)
+            .map_err(gateway_objectstore_error)?;
+        let payload = Json::obj(vec![
+            ("repo_id", s(repo_id)),
+            ("replica", s(replica)),
+            ("name", s(name)),
+            ("key", s(&published.key)),
+            ("size", Json::Num(published.size as i64)),
+            ("content_sha256", s(&published.content_sha256)),
+        ]);
+        let operation_id = req
+            .headers
+            .get("x-operation-id")
+            .cloned()
+            .unwrap_or_default();
+        {
+            let mut st = self.state.lock().unwrap();
+            self.append_audit(
+                &mut st,
+                &who.subject,
+                &who.kind,
+                "",
+                "objectstore.bundle.upload",
+                &published.key,
+                Some(1),
+                "OK",
+                &operation_id,
+            )
+            .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
+            self.add_event(
+                &mut st,
+                "objectstore.bundle.uploaded",
+                &operation_id,
+                Some(repo_id),
+                None,
+                payload.clone(),
+            )
+            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
+        }
+        Ok(Self::gateway_json(
+            201,
+            Json::obj(vec![
+            ("published", Json::Bool(true)),
+            ("repo_id", s(repo_id)),
+            ("replica", s(replica)),
+            ("name", s(name)),
+            ("key", s(&published.key)),
+            ("size", Json::Num(published.size as i64)),
+            ("content_sha256", s(&published.content_sha256)),
+            ]),
+        ))
+    }
+
+    fn gateway_download(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+        replica: &str,
+        name: &str,
+    ) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, false)?;
+        let gateway = self.gateway_state()?;
+        gateway
+            .peer
+            .layout()
+            .wasm_bundle_key(repo_id, replica, name)
+            .map_err(gateway_objectstore_error)?;
+        let fetched = gateway
+            .peer
+            .fetch_wasm_bundle(repo_id, replica, name)
+            .map_err(gateway_objectstore_error)?;
+        if fetched.bytes.len() < WASM_BUNDLE_MAGIC.len()
+            || &fetched.bytes[..WASM_BUNDLE_MAGIC.len()] != WASM_BUNDLE_MAGIC
+        {
+            return Err(ApiError::new(
+                502,
+                "OBJECTSTORE_INVALID_BUNDLE",
+                "stored object is not an LMWB1 bundle",
+            ));
+        }
+        Ok(HttpResponse {
+            status: 200,
+            headers: vec![
+                ("content-type".into(), "application/octet-stream".into()),
+                ("cache-control".into(), "no-store".into()),
+                (
+                    "x-lore-mesh-content-sha256".into(),
+                    fetched.content_sha256,
+                ),
+            ],
+            body: fetched.bytes,
+            sse_since: None,
+        })
     }
 
     fn list_branches(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {
@@ -5519,7 +6073,20 @@ impl Server {
         let header_since = req
             .headers
             .get("last-event-id")
-            .and_then(|v| v.trim().parse::<u64>().ok());
+            .and_then(|value| {
+                let value = value.trim();
+                value.parse::<u64>().ok().or_else(|| {
+                    st.events
+                        .iter()
+                        .find(|event| event.event_id == value)
+                        .map(|event| event.seq)
+                        .or_else(|| {
+                            value
+                                .strip_prefix("evt-")
+                                .and_then(|seq| seq.parse::<u64>().ok())
+                        })
+                })
+            });
         let query_since = req.query.get("since").and_then(|v| v.parse::<u64>().ok());
         let since = header_since.or(query_since).unwrap_or(0);
         Ok(HttpResponse {

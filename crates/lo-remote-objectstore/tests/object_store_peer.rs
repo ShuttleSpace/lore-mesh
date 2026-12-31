@@ -97,7 +97,7 @@ impl Transport for FakeObjectStore {
             for (key, value) in objects.iter() {
                 if key.starts_with(&prefix) {
                     body.push_str(&format!(
-                        "<Contents><Key>{key}</Key><Size>{}</Size><ETag>\"fake-etag\"</ETag></Contents>",
+                        "<Contents><Key>{key}</Key><Size>{}</Size><ETag>\"fake-etag\"</ETag><LastModified>2026-12-31T00:00:00.000Z</LastModified></Contents>",
                         value.len()
                     ));
                 }
@@ -260,6 +260,18 @@ fn replica_and_bundle_names_reject_path_traversal() {
         peer.publish_bundle("repo-1", "../escape", "bundle-1", b"x"),
         Err(ObjectStoreError::InvalidName(_))
     ));
+    assert!(matches!(
+        peer.publish_bundle(" repo-1", "replica-a", "bundle-1", b"x"),
+        Err(ObjectStoreError::InvalidName(_))
+    ));
+    assert!(matches!(
+        peer.publish_bundle("repo-1", "replica-a ", "bundle-1", b"x"),
+        Err(ObjectStoreError::InvalidName(_))
+    ));
+    assert!(matches!(
+        peer.publish_bundle("repo-1", "replica-a", " bundle-1 ", b"x"),
+        Err(ObjectStoreError::InvalidName(_))
+    ));
 }
 
 #[test]
@@ -351,4 +363,35 @@ fn presigned_wasm_bundle_url_uses_peer_namespace() {
     assert!(url.contains("X-Amz-Expires=900"));
     assert!(url.contains("X-Amz-SignedHeaders=host"));
     assert!(url.contains("&X-Amz-Signature="));
+}
+
+#[test]
+fn publishes_lists_fetches_and_discovers_latest_wasm_bundle() {
+    let store = FakeObjectStore::new().transport();
+    let peer = peer_with(Arc::clone(&store));
+    let first = peer
+        .publish_wasm_bundle("repo-1", "replica-a", "bundle-1.lmb", b"first")
+        .expect("publish first wasm bundle");
+    peer.publish_wasm_bundle("repo-1", "replica-a", "bundle-2.lmb", b"second")
+        .expect("publish second wasm bundle");
+    assert!(first.key.ends_with(
+        "/wasm-repos/repo-1/replicas/replica-a/bundles/bundle-1.lmb"
+    ));
+
+    let listed = peer
+        .list_wasm_bundles("repo-1", "replica-a")
+        .expect("list wasm bundles");
+    assert_eq!(listed.len(), 2);
+
+    let latest = peer
+        .latest_wasm_bundle("repo-1", "replica-a")
+        .expect("latest wasm bundle")
+        .expect("latest exists");
+    assert!(latest.key.ends_with("/bundle-2.lmb"));
+
+    let fetched = peer
+        .fetch_wasm_bundle("repo-1", "replica-a", "bundle-1.lmb")
+        .expect("fetch wasm bundle");
+    assert_eq!(fetched.bytes, b"first");
+    assert_eq!(fetched.content_sha256, content_sha256_hex(b"first"));
 }

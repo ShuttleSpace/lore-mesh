@@ -203,6 +203,7 @@
       "lo-host",
       "lo-state-store",
       "lo-contracts-generated",
+      "lo-remote-objectstore",
       "sha2",
       "getrandom",
       "ed25519-dalek",

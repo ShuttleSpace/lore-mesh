@@ -7,8 +7,10 @@
 use crate::error::ObjectStoreError;
 use crate::http::{self, Endpoint, Transport};
 use crate::sigv4::{self, SignableRequest, Timestamp};
+use std::sync::atomic::{AtomicI64, Ordering};
 
 const SERVICE: &str = "s3";
+const MAX_CLOCK_SKEW_SECONDS: i64 = 7 * 24 * 60 * 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
@@ -74,6 +76,7 @@ pub struct ObjectInfo {
     pub size: u64,
     pub etag: Option<String>,
     pub content_sha256: Option<String>,
+    pub last_modified: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,6 +94,9 @@ pub struct S3Config {
     pub provider: Provider,
     pub region: String,
     pub endpoint: Option<String>,
+    /// Optional browser-facing endpoint used when signing presigned URLs.
+    /// Requests made by this client still use `endpoint`.
+    pub presign_endpoint: Option<String>,
     pub path_style: Option<bool>,
     pub credentials: Credentials,
 }
@@ -103,6 +109,7 @@ impl S3Config {
             provider: Provider::Compatible,
             region: "us-east-1".to_string(),
             endpoint: None,
+            presign_endpoint: None,
             path_style: None,
             credentials,
         }
@@ -115,9 +122,11 @@ pub struct S3Client {
     provider: Provider,
     region: String,
     endpoint: Endpoint,
+    presign_endpoint: Endpoint,
     path_style: bool,
     credentials: Credentials,
     transport: Box<dyn Transport>,
+    clock_offset_seconds: AtomicI64,
 }
 
 impl S3Client {
@@ -136,6 +145,10 @@ impl S3Client {
             Some(url) => Endpoint::parse(url)?,
             None => default_endpoint(config.provider, &config.region)?,
         };
+        let presign_endpoint = match &config.presign_endpoint {
+            Some(url) => Endpoint::parse(url)?,
+            None => endpoint.clone(),
+        };
         let path_style = config
             .path_style
             .unwrap_or_else(|| config.provider.default_path_style());
@@ -145,9 +158,11 @@ impl S3Client {
             provider: config.provider,
             region: config.region,
             endpoint: endpoint.clone(),
+            presign_endpoint,
             path_style,
             credentials: config.credentials,
             transport: Box::new(http::TcpTransport::new(endpoint)),
+            clock_offset_seconds: AtomicI64::new(0),
         })
     }
 
@@ -177,7 +192,7 @@ impl S3Client {
         key: &str,
         expires_seconds: u64,
     ) -> Result<String, ObjectStoreError> {
-        self.presign_object_url_at(method, key, expires_seconds, Timestamp::now())
+        self.presign_object_url_at(method, key, expires_seconds, self.now_timestamp())
     }
 
     /// Build a SigV4 presigned URL using an explicit timestamp (for tests).
@@ -199,13 +214,14 @@ impl S3Client {
                 "presign expiry must be between 1 and 604800 seconds".to_string(),
             ));
         }
-        let host = self.host();
-        let authority = if self.endpoint.port == 80 || self.endpoint.port == 443 {
-            host.clone()
+        let endpoint = &self.presign_endpoint;
+        let host = self.host_for(endpoint);
+        let authority = if endpoint.port == 80 || endpoint.port == 443 {
+            host
         } else {
-            format!("{host}:{}", self.endpoint.port)
+            format!("{host}:{}", endpoint.port)
         };
-        let path = self.object_path(key);
+        let path = self.object_path_for(endpoint, key);
         let scope = sigv4::credential_scope(&timestamp, &self.region, SERVICE);
         let mut query: Vec<(String, String)> = vec![
             (
@@ -242,7 +258,7 @@ impl S3Client {
         let signature = sigv4::hex(&sigv4::hmac_sha256(&key, to_sign.as_bytes()));
         Ok(format!(
             "{}://{}{}?{}&X-Amz-Signature={}",
-            self.endpoint.scheme, authority, path, canonical_query, signature
+            endpoint.scheme, authority, path, canonical_query, signature
         ))
     }
 
@@ -255,17 +271,17 @@ impl S3Client {
         }
     }
 
-    fn host(&self) -> String {
+    fn host_for(&self, endpoint: &Endpoint) -> String {
         if self.path_style {
-            self.endpoint.host.clone()
+            endpoint.host.clone()
         } else {
-            format!("{}.{}", self.bucket, self.endpoint.host)
+            format!("{}.{}", self.bucket, endpoint.host)
         }
     }
 
-    fn object_path(&self, key: &str) -> String {
+    fn object_path_for(&self, endpoint: &Endpoint, key: &str) -> String {
         let encoded = sigv4::encode_key_path(&self.full_key(key));
-        let mut path = self.endpoint.base_path.clone();
+        let mut path = endpoint.base_path.clone();
         if self.path_style {
             path.push('/');
             path.push_str(&self.bucket);
@@ -284,8 +300,12 @@ impl S3Client {
         path
     }
 
-    fn bucket_path(&self) -> String {
-        let mut path = self.endpoint.base_path.clone();
+    fn object_path(&self, key: &str) -> String {
+        self.object_path_for(&self.endpoint, key)
+    }
+
+    fn bucket_path_for(&self, endpoint: &Endpoint) -> String {
+        let mut path = endpoint.base_path.clone();
         if self.path_style {
             path.push('/');
             path.push_str(&self.bucket);
@@ -294,6 +314,10 @@ impl S3Client {
             path.push('/');
         }
         path
+    }
+
+    fn bucket_path(&self) -> String {
+        self.bucket_path_for(&self.endpoint)
     }
 
     fn execute(
@@ -327,55 +351,89 @@ impl S3Client {
         content_type: Option<&str>,
         metadata: &[(String, String)],
     ) -> Result<http::HttpResponse, ObjectStoreError> {
-        let host = self.host();
+        let host = self.host_for(&self.endpoint);
         let authority = if self.endpoint.port == 80 || self.endpoint.port == 443 {
-            host.clone()
+            host
         } else {
             format!("{host}:{}", self.endpoint.port)
         };
         let canonical_query = sigv4::canonical_query(query);
         let payload_hash = sigv4::sha256_hex(body);
-        let timestamp = Timestamp::now();
+        let mut retried_clock_skew = false;
+        let mut retried_transport = false;
+        loop {
+            let timestamp = self.now_timestamp();
+            let mut headers: Vec<(String, String)> = vec![
+                ("host".to_string(), authority.clone()),
+                ("x-amz-content-sha256".to_string(), payload_hash.clone()),
+                ("x-amz-date".to_string(), timestamp.amz_date.clone()),
+            ];
+            if let Some(content_type) = content_type {
+                headers.push(("content-type".to_string(), content_type.to_string()));
+            }
+            for (name, value) in metadata {
+                headers.push((format!("x-amz-meta-{name}"), value.clone()));
+            }
+            if let Some(token) = &self.credentials.session_token {
+                headers.push(("x-amz-security-token".to_string(), token.clone()));
+            }
 
-        let mut headers: Vec<(String, String)> = vec![
-            ("host".to_string(), authority),
-            ("x-amz-content-sha256".to_string(), payload_hash.clone()),
-            ("x-amz-date".to_string(), timestamp.amz_date.clone()),
-        ];
-        if let Some(content_type) = content_type {
-            headers.push(("content-type".to_string(), content_type.to_string()));
-        }
-        for (name, value) in metadata {
-            headers.push((format!("x-amz-meta-{name}"), value.clone()));
-        }
-        if let Some(token) = &self.credentials.session_token {
-            headers.push(("x-amz-security-token".to_string(), token.clone()));
-        }
+            let signable = SignableRequest {
+                method: method.to_string(),
+                canonical_uri: path.to_string(),
+                canonical_query: canonical_query.clone(),
+                headers: headers.clone(),
+                payload_hash: payload_hash.clone(),
+            };
+            let authorization = sigv4::authorization_header(
+                &self.credentials.access_key_id,
+                &self.credentials.secret_access_key,
+                &timestamp,
+                &self.region,
+                SERVICE,
+                &signable,
+            );
+            headers.push(("authorization".to_string(), authorization));
 
-        let signable = SignableRequest {
-            method: method.to_string(),
-            canonical_uri: path.to_string(),
-            canonical_query: canonical_query.clone(),
-            headers: headers.clone(),
-            payload_hash,
-        };
-        let authorization = sigv4::authorization_header(
-            &self.credentials.access_key_id,
-            &self.credentials.secret_access_key,
-            &timestamp,
-            &self.region,
-            SERVICE,
-            &signable,
-        );
-        headers.push(("authorization".to_string(), authorization));
-
-        let request = http::build_request(method, path, &canonical_query, &headers, body);
-        let raw = self.transport.round_trip(&request)?;
-        let response = http::parse_response(&raw)?;
-        if response.status >= 400 {
+            let request = http::build_request(method, path, &canonical_query, &headers, body);
+            let raw = match self.transport.round_trip(&request) {
+                Ok(raw) => raw,
+                Err(ObjectStoreError::Transport(_))
+                    if !retried_transport && is_safe_retry_method(method) =>
+                {
+                    retried_transport = true;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            let response = http::parse_response(&raw)?;
+            if response.status < 400 {
+                return Ok(response);
+            }
+            if !retried_clock_skew
+                && response.status == 403
+                && xml_value(&String::from_utf8_lossy(&response.body), "Code").as_deref()
+                    == Some("RequestTimeTooSkewed")
+            {
+                if let Some(server_epoch) = response_server_time(&response.headers) {
+                    let local_now = sigv4::now_epoch_seconds() as i64;
+                    let offset = server_epoch as i64 - local_now;
+                    if offset.abs() <= MAX_CLOCK_SKEW_SECONDS {
+                        self.clock_offset_seconds.store(offset, Ordering::Relaxed);
+                        retried_clock_skew = true;
+                        continue;
+                    }
+                }
+            }
             return Err(status_error(response.status, &response.body));
         }
-        Ok(response)
+    }
+
+    fn now_timestamp(&self) -> Timestamp {
+        let offset = self.clock_offset_seconds.load(Ordering::Relaxed);
+        let now = sigv4::now_epoch_seconds() as i64;
+        let adjusted = now.saturating_add(offset).max(0) as u64;
+        Timestamp::from_epoch_seconds(adjusted)
     }
 
     pub fn put_object(
@@ -394,6 +452,7 @@ impl S3Client {
                 .iter()
                 .find(|(name, _)| name == "lore-mesh-content-sha256")
                 .map(|(_, value)| value.clone()),
+            last_modified: header_value(&response.headers, "last-modified"),
         })
     }
 
@@ -424,6 +483,7 @@ impl S3Client {
             etag: header_value(&response.headers, "etag"),
             content_sha256: header_value(&response.headers, "x-amz-meta-lore-mesh-content-sha256")
                 .map(|value| value.to_string()),
+            last_modified: header_value(&response.headers, "last-modified"),
         }))
     }
 
@@ -471,6 +531,16 @@ fn header_value(headers: &[(String, String)], name: &str) -> Option<String> {
         .map(|(_, value)| value.trim_matches('"').to_string())
 }
 
+fn is_safe_retry_method(method: &str) -> bool {
+    matches!(method.to_ascii_uppercase().as_str(), "GET" | "HEAD")
+}
+
+fn response_server_time(headers: &[(String, String)]) -> Option<u64> {
+    header_value(headers, "x-amz-date")
+        .and_then(|value| sigv4::parse_amz_date(&value))
+        .or_else(|| header_value(headers, "date").and_then(|value| sigv4::parse_http_date(&value)))
+}
+
 fn status_error(status: u16, body: &[u8]) -> ObjectStoreError {
     let text = String::from_utf8_lossy(body);
     let code = xml_value(&text, "Code").unwrap_or_else(|| "Unknown".to_string());
@@ -512,6 +582,7 @@ fn parse_list_entries(xml: &str) -> Vec<ObjectInfo> {
                 size,
                 etag: xml_value(entry, "ETag"),
                 content_sha256: None,
+                last_modified: xml_value(entry, "LastModified"),
             });
         }
         cursor = end;
@@ -542,6 +613,8 @@ fn default_endpoint(provider: Provider, region: &str) -> Result<Endpoint, Object
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::VecDeque;
+    use std::sync::{Arc, Mutex};
 
     fn client(provider: Provider, endpoint: Option<&str>, path_style: Option<bool>) -> S3Client {
         let mut config = S3Config::new(
@@ -599,6 +672,29 @@ mod tests {
         assert!(url.contains("X-Amz-Expires=900"));
         assert!(url.contains("X-Amz-Security-Token=session-token"));
         assert!(url.contains("&X-Amz-Signature="));
+    }
+
+    #[test]
+    fn presign_uses_public_endpoint_while_requests_use_internal_endpoint() {
+        let mut config = S3Config::new(
+            "examplebucket",
+            Credentials::new("test-access-key-id", "test-secret-access-key"),
+        );
+        config.provider = Provider::Compatible;
+        config.region = "us-east-1".to_string();
+        config.endpoint = Some("http://127.0.0.1:19000".to_string());
+        config.presign_endpoint = Some("https://loremesh-rustfs.orb.local".to_string());
+        config.path_style = Some(true);
+        config.key_prefix = "offline".to_string();
+        let client = S3Client::new(config).expect("client config");
+        let timestamp = Timestamp::from_epoch_seconds(1_369_353_600);
+        let url = client
+            .presign_object_url_at("PUT", "snap.lmb", 900, timestamp)
+            .expect("presign");
+        assert!(url.starts_with(
+            "https://loremesh-rustfs.orb.local/examplebucket/offline/snap.lmb?"
+        ));
+        assert!(!url.contains("127.0.0.1"));
     }
 
     #[test]
@@ -700,6 +796,60 @@ mod tests {
         (client, requests)
     }
 
+    struct SequenceTransport {
+        responses: Mutex<VecDeque<Vec<u8>>>,
+        requests: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Transport for SequenceTransport {
+        fn round_trip(&self, request: &[u8]) -> Result<Vec<u8>, ObjectStoreError> {
+            self.requests
+                .lock()
+                .expect("request log")
+                .push(String::from_utf8_lossy(request).to_string());
+            self.responses
+                .lock()
+                .expect("responses")
+                .pop_front()
+                .ok_or_else(|| ObjectStoreError::Transport("no response queued".into()))
+        }
+    }
+
+    fn sequence_client(
+        provider: Provider,
+        endpoint: Option<&str>,
+        path_style: Option<bool>,
+        key_prefix: &str,
+        responses: Vec<Vec<u8>>,
+    ) -> (S3Client, Arc<Mutex<Vec<String>>>) {
+        let mut config = S3Config::new(
+            "examplebucket",
+            Credentials::new("test-access-key-id", "test-secret-access-key"),
+        );
+        config.provider = provider;
+        config.region = "us-east-1".to_string();
+        config.endpoint = endpoint.map(str::to_string);
+        config.path_style = path_style;
+        config.key_prefix = key_prefix.to_string();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let client = S3Client::new(config)
+            .expect("client config")
+            .with_transport(Box::new(SequenceTransport {
+                responses: Mutex::new(responses.into()),
+                requests: Arc::clone(&requests),
+            }));
+        (client, requests)
+    }
+
+    fn request_x_amz_date(request: &str) -> String {
+        request
+            .lines()
+            .find_map(|line| line.strip_prefix("x-amz-date: "))
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    }
+
     #[test]
     fn list_objects_uses_bucket_path_and_parses_contents() {
         let body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Contents><Key>prefix/lore-mesh/v1/repos/repo-1/replicas/replica-a/bundles/demo.lbundle</Key><Size>648</Size><ETag>&quot;abc&quot;</ETag></Contents><IsTruncated>false</IsTruncated></ListBucketResult>";
@@ -739,6 +889,117 @@ mod tests {
             request_line,
             "GET /?list-type=2&max-keys=1000&prefix=repos%2F HTTP/1.1"
         );
+    }
+
+    #[test]
+    fn list_objects_follows_continuation_tokens_beyond_one_thousand_objects() {
+        let mut first_page = String::from("<ListBucketResult>");
+        for index in 0..1000 {
+            first_page.push_str(&format!(
+                "<Contents><Key>prefix/object-{index:04}</Key><Size>1</Size><LastModified>2026-12-31T00:00:00.000Z</LastModified></Contents>"
+            ));
+        }
+        first_page.push_str(
+            "<IsTruncated>true</IsTruncated><NextContinuationToken>page-2-token</NextContinuationToken></ListBucketResult>",
+        );
+        let second_page = "<ListBucketResult><Contents><Key>prefix/object-1000</Key><Size>2</Size><LastModified>2026-12-31T00:00:01.000Z</LastModified></Contents><IsTruncated>false</IsTruncated></ListBucketResult>";
+        let (client, requests) = sequence_client(
+            Provider::Compatible,
+            Some("http://127.0.0.1:19000"),
+            Some(true),
+            "",
+            vec![xml_response(&first_page), xml_response(second_page)],
+        );
+        let entries = client.list_objects("prefix/").expect("list objects");
+        assert_eq!(entries.len(), 1001);
+        assert_eq!(
+            entries[0].last_modified.as_deref(),
+            Some("2026-12-31T00:00:00.000Z")
+        );
+        assert_eq!(entries[1000].key, "prefix/object-1000");
+        assert_eq!(entries[1000].size, 2);
+        let requests = requests.lock().expect("request log");
+        assert_eq!(requests.len(), 2);
+        let second_line = requests[1].lines().next().expect("request line");
+        assert!(second_line.contains("continuation-token=page-2-token"));
+        assert!(second_line.contains("list-type=2"));
+    }
+
+    #[test]
+    fn clock_skew_retries_once_with_server_corrected_timestamp() {
+        let server_epoch = sigv4::now_epoch_seconds() + 3600;
+        let server_date = Timestamp::from_epoch_seconds(server_epoch).amz_date;
+        let skew_body =
+            "<Error><Code>RequestTimeTooSkewed</Code><Message>clock skew</Message></Error>";
+        let first = format!(
+            "HTTP/1.1 403 Forbidden\r\nx-amz-date: {server_date}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{skew_body}",
+            skew_body.len()
+        )
+        .into_bytes();
+        let second =
+            b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok".to_vec();
+        let (client, requests) = sequence_client(
+            Provider::Compatible,
+            Some("http://127.0.0.1:19000"),
+            Some(true),
+            "",
+            vec![first, second],
+        );
+        let object = client.get_object("skew.txt").expect("retry after skew");
+        assert_eq!(object.bytes, b"ok");
+        let requests = requests.lock().expect("request log");
+        assert_eq!(requests.len(), 2);
+        let retried_epoch = sigv4::parse_amz_date(&request_x_amz_date(&requests[1]))
+            .expect("retried amz date");
+        assert!(retried_epoch.abs_diff(server_epoch) <= 2);
+    }
+
+    #[test]
+    fn transport_retries_safe_get_once_but_never_put() {
+        struct FlakyTransport {
+            attempts: Arc<Mutex<usize>>,
+            fail_first_only: bool,
+        }
+        impl Transport for FlakyTransport {
+            fn round_trip(&self, _request: &[u8]) -> Result<Vec<u8>, ObjectStoreError> {
+                let mut attempts = self.attempts.lock().expect("attempts");
+                *attempts += 1;
+                if !self.fail_first_only || *attempts == 1 {
+                    return Err(ObjectStoreError::Transport("connection reset".into()));
+                }
+                Ok(
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok"
+                        .to_vec(),
+                )
+            }
+        }
+        let get_attempts = Arc::new(Mutex::new(0));
+        let mut config = S3Config::new(
+            "examplebucket",
+            Credentials::new("test-access-key-id", "test-secret-access-key"),
+        );
+        config.endpoint = Some("http://127.0.0.1:19000".to_string());
+        config.path_style = Some(true);
+        let get_client = S3Client::new(config.clone())
+            .expect("client")
+            .with_transport(Box::new(FlakyTransport {
+                attempts: Arc::clone(&get_attempts),
+                fail_first_only: true,
+            }));
+        assert_eq!(get_client.get_object("a").expect("get retry").bytes, b"ok");
+        assert_eq!(*get_attempts.lock().expect("attempts"), 2);
+
+        let put_attempts = Arc::new(Mutex::new(0));
+        let put_client = S3Client::new(config)
+            .expect("client")
+            .with_transport(Box::new(FlakyTransport {
+                attempts: Arc::clone(&put_attempts),
+                fail_first_only: false,
+            }));
+        assert!(put_client
+            .put_object("a", b"data", "application/octet-stream", &[])
+            .is_err());
+        assert_eq!(*put_attempts.lock().expect("attempts"), 1);
     }
 
     #[test]

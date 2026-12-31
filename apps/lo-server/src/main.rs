@@ -1,4 +1,4 @@
-use lo_server_core::{Json, Server, ServerConfig};
+use lo_server_core::{Json, ObjectStoreGatewayConfig, Server, ServerConfig};
 
 const SNAPSHOT_FILES: [&str; 10] = [
     "state.db",
@@ -54,7 +54,7 @@ fn spawn_shutdown_watcher(server: Arc<Server>) {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: lo-server serve --state-dir DIR [--bind HOST:PORT] [--grpc-bind HOST:PORT] [--allow-public] [--trusted-proxy IP|CIDR]... [--tls-cert FILE --tls-key FILE] [--audit-anchor FILE] [--audit-worm-url URL] [--audit-worm-retention-secs N] [--audit-worm-auth-env VAR] [--oidc-issuer URL] [--oidc-audience AUD] [--oidc-jwks FILE] [--audit-retention N] [--event-retention N]\n       lo-server verify --state-dir DIR
+    eprintln!("usage: lo-server serve --state-dir DIR [--bind HOST:PORT] [--grpc-bind HOST:PORT] [--allow-public] [--trusted-proxy IP|CIDR]... [--tls-cert FILE --tls-key FILE] [--cors-origin ORIGIN]... [--objectstore-target s3://bucket/prefix] [--objectstore-provider aws|r2|oss|cos|compatible] [--objectstore-region REGION] [--objectstore-endpoint URL] [--objectstore-presign-endpoint URL] [--objectstore-path-style|--objectstore-virtual-host] [--objectstore-presign-expires N] [--objectstore-max-presign-expires N] [--audit-anchor FILE] [--audit-worm-url URL] [--audit-worm-retention-secs N] [--audit-worm-auth-env VAR] [--oidc-issuer URL] [--oidc-audience AUD] [--oidc-jwks FILE] [--audit-retention N] [--event-retention N]\n       lo-server verify --state-dir DIR
        lo-server doctor --state-dir DIR
        lo-server snapshot --state-dir DIR --out DIR
        lo-server backup --state-dir DIR --out DIR
@@ -542,6 +542,18 @@ fn serve(args: &[String]) {
     let mut oidc_issuer = None;
     let mut oidc_audience = None;
     let mut oidc_jwks = None;
+    let mut objectstore_target = std::env::var("LORE_MESH_OBJECTSTORE_TARGET").ok();
+    let mut objectstore_provider = std::env::var("LORE_MESH_AWS_PROVIDER").ok();
+    let mut objectstore_region = std::env::var("LORE_MESH_AWS_REGION")
+        .ok()
+        .or_else(|| std::env::var("AWS_REGION").ok());
+    let mut objectstore_endpoint = std::env::var("LORE_MESH_OBJECTSTORE_ENDPOINT").ok();
+    let mut objectstore_presign_endpoint =
+        std::env::var("LORE_MESH_OBJECTSTORE_PRESIGN_ENDPOINT").ok();
+    let mut objectstore_path_style: Option<bool> = None;
+    let mut objectstore_presign_expires: Option<u64> = None;
+    let mut objectstore_max_presign_expires: Option<u64> = None;
+    let mut objectstore_flags_seen = false;
     let mut cors_allow_origins: Vec<String> = std::env::var("LO_SERVER_CORS_ORIGINS")
         .map(|value| {
             value
@@ -639,6 +651,58 @@ fn serve(args: &[String]) {
                 i += 1;
                 cors_allow_origins.push(args.get(i).cloned().unwrap_or_else(|| usage()));
             }
+            "--objectstore-target" => {
+                i += 1;
+                objectstore_target = Some(args.get(i).cloned().unwrap_or_else(|| usage()));
+                objectstore_flags_seen = true;
+            }
+            "--objectstore-provider" => {
+                i += 1;
+                objectstore_provider = Some(args.get(i).cloned().unwrap_or_else(|| usage()));
+                objectstore_flags_seen = true;
+            }
+            "--objectstore-region" => {
+                i += 1;
+                objectstore_region = Some(args.get(i).cloned().unwrap_or_else(|| usage()));
+                objectstore_flags_seen = true;
+            }
+            "--objectstore-endpoint" => {
+                i += 1;
+                objectstore_endpoint = Some(args.get(i).cloned().unwrap_or_else(|| usage()));
+                objectstore_flags_seen = true;
+            }
+            "--objectstore-presign-endpoint" => {
+                i += 1;
+                objectstore_presign_endpoint =
+                    Some(args.get(i).cloned().unwrap_or_else(|| usage()));
+                objectstore_flags_seen = true;
+            }
+            "--objectstore-path-style" => {
+                objectstore_path_style = Some(true);
+                objectstore_flags_seen = true;
+            }
+            "--objectstore-virtual-host" => {
+                objectstore_path_style = Some(false);
+                objectstore_flags_seen = true;
+            }
+            "--objectstore-presign-expires" => {
+                i += 1;
+                objectstore_presign_expires = Some(
+                    args.get(i)
+                        .and_then(|value| value.parse().ok())
+                        .unwrap_or_else(|| usage()),
+                );
+                objectstore_flags_seen = true;
+            }
+            "--objectstore-max-presign-expires" => {
+                i += 1;
+                objectstore_max_presign_expires = Some(
+                    args.get(i)
+                        .and_then(|value| value.parse().ok())
+                        .unwrap_or_else(|| usage()),
+                );
+                objectstore_flags_seen = true;
+            }
             other => {
                 eprintln!("unknown argument {other}");
                 usage();
@@ -663,6 +727,47 @@ fn serve(args: &[String]) {
     cfg.oidc_audience = oidc_audience;
     cfg.oidc_jwks = oidc_jwks;
     cfg.cors_allow_origins = cors_allow_origins;
+    if let Some(target) = objectstore_target {
+        let read_env = |primary: &str, fallback: &str| {
+            std::env::var(primary)
+                .ok()
+                .or_else(|| std::env::var(fallback).ok())
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        };
+        let Some(access_key_id) = read_env("LORE_MESH_AWS_ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID")
+        else {
+            eprintln!("lo-server: object-store gateway requires LORE_MESH_AWS_ACCESS_KEY_ID or AWS_ACCESS_KEY_ID");
+            std::process::exit(1);
+        };
+        let Some(secret_access_key) =
+            read_env("LORE_MESH_AWS_SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY")
+        else {
+            eprintln!("lo-server: object-store gateway requires LORE_MESH_AWS_SECRET_ACCESS_KEY or AWS_SECRET_ACCESS_KEY");
+            std::process::exit(1);
+        };
+        let mut gateway = ObjectStoreGatewayConfig::new(target, access_key_id, secret_access_key);
+        if let Some(provider) = objectstore_provider {
+            gateway.provider = provider;
+        }
+        if let Some(region) = objectstore_region {
+            gateway.region = region;
+        }
+        gateway.endpoint = objectstore_endpoint;
+        gateway.presign_endpoint = objectstore_presign_endpoint;
+        gateway.path_style = objectstore_path_style;
+        gateway.session_token = read_env("LORE_MESH_AWS_SESSION_TOKEN", "AWS_SESSION_TOKEN");
+        if let Some(expires) = objectstore_presign_expires {
+            gateway.default_presign_seconds = expires;
+        }
+        if let Some(expires) = objectstore_max_presign_expires {
+            gateway.max_presign_seconds = expires;
+        }
+        cfg.object_store = Some(gateway);
+    } else if objectstore_flags_seen {
+        eprintln!("lo-server: --objectstore-target is required when object-store gateway options are set");
+        std::process::exit(1);
+    }
     let server = match lo_server_core::Server::new(cfg) {
         Ok(s) => Arc::new(s),
         Err(e) => {
@@ -690,11 +795,7 @@ fn serve(args: &[String]) {
             }
         }
     }
-    eprintln!(
-        "lo-server listening on http://{} (admin token: {})",
-        bind,
-        server.admin_token()
-    );
+    eprintln!("lo-server listening on http://{}", bind);
     #[cfg(unix)]
     {
         install_shutdown_signals();

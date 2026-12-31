@@ -72,12 +72,91 @@ impl Timestamp {
     }
 
     pub fn now() -> Self {
-        let epoch = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        Self::from_epoch_seconds(epoch)
+        Self::from_epoch_seconds(now_epoch_seconds())
     }
+}
+
+pub(crate) fn now_epoch_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Parse an S3/SigV4 UTC timestamp (`YYYYMMDDTHHMMSSZ`).
+pub(crate) fn parse_amz_date(value: &str) -> Option<u64> {
+    let value = value.trim();
+    if value.len() != 16 || &value[8..9] != "T" || &value[15..16] != "Z" {
+        return None;
+    }
+    if !value[..8].bytes().all(|b| b.is_ascii_digit())
+        || !value[9..15].bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let year = value[0..4].parse::<i64>().ok()?;
+    let month = value[4..6].parse::<u32>().ok()?;
+    let day = value[6..8].parse::<u32>().ok()?;
+    let hour = value[9..11].parse::<u64>().ok()?;
+    let minute = value[11..13].parse::<u64>().ok()?;
+    let second = value[13..15].parse::<u64>().ok()?;
+    epoch_from_parts(year, month, day, hour, minute, second)
+}
+
+/// Parse an RFC 7231 IMF-fixdate (`Wed, 21 Oct 2015 07:28:00 GMT`).
+pub(crate) fn parse_http_date(value: &str) -> Option<u64> {
+    let parts: Vec<&str> = value.split_whitespace().collect();
+    if parts.len() != 6 || parts[5] != "GMT" {
+        return None;
+    }
+    let day = parts[1].parse::<u32>().ok()?;
+    let month = match parts[2] {
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return None,
+    };
+    let year = parts[3].parse::<i64>().ok()?;
+    let time: Vec<&str> = parts[4].split(':').collect();
+    if time.len() != 3 {
+        return None;
+    }
+    let hour = time[0].parse::<u64>().ok()?;
+    let minute = time[1].parse::<u64>().ok()?;
+    let second = time[2].parse::<u64>().ok()?;
+    epoch_from_parts(year, month, day, hour, minute, second)
+}
+
+fn epoch_from_parts(
+    year: i64,
+    month: u32,
+    day: u32,
+    hour: u64,
+    minute: u64,
+    second: u64,
+) -> Option<u64> {
+    if !(1970..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour >= 24
+        || minute >= 60
+        || second >= 60
+    {
+        return None;
+    }
+    let days = days_from_civil(year, month, day);
+    let epoch = days.checked_mul(86_400)?
+        + i64::try_from(hour * 3600 + minute * 60 + second).ok()?;
+    u64::try_from(epoch).ok()
 }
 
 // Days since the Unix epoch to a proleptic Gregorian calendar date.
@@ -94,6 +173,20 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     let year = if month <= 2 { year + 1 } else { year };
     (year, month, day)
+}
+
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let yoe = year - era * 400;
+    let mp = if month > 2 {
+        i64::from(month) - 3
+    } else {
+        i64::from(month) + 9
+    };
+    let doy = (153 * mp + 2) / 5 + i64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
 }
 
 // RFC 3986 percent-encoding as used by AWS SigV4.
@@ -283,6 +376,15 @@ mod tests {
         let timestamp = Timestamp::from_epoch_seconds(1_684_886_400);
         assert_eq!(timestamp.date_stamp, "20230524");
         assert_eq!(timestamp.amz_date, "20230524T000000Z");
+    }
+
+    #[test]
+    fn parses_amz_and_http_dates() {
+        let epoch = 1_445_412_480; // Wed, 21 Oct 2015 07:28:00 GMT
+        assert_eq!(parse_amz_date("20151021T072800Z"), Some(epoch));
+        assert_eq!(parse_http_date("Wed, 21 Oct 2015 07:28:00 GMT"), Some(epoch));
+        assert_eq!(parse_amz_date("20151021T072800"), None);
+        assert_eq!(parse_http_date("Wed, 21 Foo 2015 07:28:00 GMT"), None);
     }
 
     #[test]

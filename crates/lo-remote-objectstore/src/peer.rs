@@ -86,6 +86,19 @@ impl PeerLayout {
             self.base_prefix, repository, replica, name
         ))
     }
+
+    fn wasm_replica_prefix(
+        &self,
+        repository: &str,
+        replica: &str,
+    ) -> Result<String, ObjectStoreError> {
+        validate_segment(repository, "repository")?;
+        validate_segment(replica, "replica")?;
+        Ok(format!(
+            "{}/wasm-repos/{}/replicas/{}/bundles/",
+            self.base_prefix, repository, replica
+        ))
+    }
 }
 
 impl Default for PeerLayout {
@@ -95,18 +108,17 @@ impl Default for PeerLayout {
 }
 
 fn validate_segment(value: &str, label: &str) -> Result<(), ObjectStoreError> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.len() > 200 {
+    if value.is_empty() || value.len() > 200 || value != value.trim() {
         return Err(ObjectStoreError::InvalidName(format!(
-            "{label} must be 1..200 characters"
+            "{label} must be 1..200 characters with no surrounding whitespace"
         )));
     }
-    if trimmed == "." || trimmed == ".." {
+    if value == "." || value == ".." {
         return Err(ObjectStoreError::InvalidName(format!(
             "{label} must not be a relative path segment"
         )));
     }
-    let valid = trimmed
+    let valid = value
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.');
     if !valid {
@@ -246,6 +258,83 @@ impl ObjectStorePeer {
         name: &str,
     ) -> Result<FetchedBundle, ObjectStoreError> {
         let key = self.layout.bundle_key(repository, replica, name)?;
+        let object = self.client.get_object(&key)?;
+        let actual = sha256_hex(&object.bytes);
+        if let Some(expected) = &object.content_sha256 {
+            if expected != &actual {
+                return Err(ObjectStoreError::IntegrityMismatch {
+                    key: object.key,
+                    expected: expected.clone(),
+                    actual,
+                });
+            }
+        }
+        Ok(FetchedBundle {
+            key: object.key,
+            bytes: object.bytes,
+            content_sha256: actual,
+        })
+    }
+
+    /// Upload an experimental browser `LMWB1` bundle.
+    pub fn publish_wasm_bundle(
+        &self,
+        repository: &str,
+        replica: &str,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<PublishedBundle, ObjectStoreError> {
+        let key = self.layout.wasm_bundle_key(repository, replica, name)?;
+        let content_sha256 = sha256_hex(bytes);
+        let metadata = vec![(CONTENT_SHA256_METADATA.to_string(), content_sha256.clone())];
+        let info = self.client.put_object(
+            &key,
+            bytes,
+            "application/octet-stream",
+            &metadata,
+        )?;
+        Ok(PublishedBundle {
+            key: info.key,
+            size: info.size,
+            content_sha256,
+        })
+    }
+
+    /// List browser `LMWB1` bundles published by a replica.
+    pub fn list_wasm_bundles(
+        &self,
+        repository: &str,
+        replica: &str,
+    ) -> Result<Vec<ObjectInfo>, ObjectStoreError> {
+        let prefix = self.layout.wasm_replica_prefix(repository, replica)?;
+        self.client.list_objects(&prefix)
+    }
+
+    /// Return the newest browser bundle, ordered by provider `LastModified`
+    /// with the object key as a deterministic tie-breaker.
+    pub fn latest_wasm_bundle(
+        &self,
+        repository: &str,
+        replica: &str,
+    ) -> Result<Option<ObjectInfo>, ObjectStoreError> {
+        Ok(self
+            .list_wasm_bundles(repository, replica)?
+            .into_iter()
+            .max_by(|left, right| {
+                left.last_modified
+                    .cmp(&right.last_modified)
+                    .then_with(|| left.key.cmp(&right.key))
+            }))
+    }
+
+    /// Download and verify one experimental browser bundle.
+    pub fn fetch_wasm_bundle(
+        &self,
+        repository: &str,
+        replica: &str,
+        name: &str,
+    ) -> Result<FetchedBundle, ObjectStoreError> {
+        let key = self.layout.wasm_bundle_key(repository, replica, name)?;
         let object = self.client.get_object(&key)?;
         let actual = sha256_hex(&object.bytes);
         if let Some(expected) = &object.content_sha256 {

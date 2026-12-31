@@ -9,6 +9,7 @@ lo-host = { path = "../lo-host" }
 lo-api = { path = "../lo-api" }
 lo-state-store = { path = "../lo-state-store" }
 lo-contracts-generated = { path = "../../bindings/generated/rust" }
+lo-remote-objectstore = { path = "../lo-remote-objectstore" }
 sha2 = "0.10.9"
 prost = "0.14.4"
 tonic = { version = "0.14.6", default-features = false, features = ["transport", "codegen", "router", "tls-ring"] }

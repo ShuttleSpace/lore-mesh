@@ -1,4 +1,4 @@
-use lo_server_core::{Json, Server, ServerConfig};
+use lo_server_core::{Json, ObjectStoreGatewayConfig, Server, ServerConfig};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -3582,6 +3582,11 @@ fn cors_is_disabled_by_default_and_allowlisted_per_origin() {
         .headers
         .iter()
         .any(|(name, value)| name == "vary" && value.contains("Origin")));
+    assert!(allowed.headers.iter().any(|(name, value)| {
+        name == "access-control-expose-headers"
+            && value.contains("x-lore-mesh-content-sha256")
+            && value.contains("etag")
+    }));
 
     let denied = srv.handle(&HttpRequest::new("GET", "/health").with_header("origin", "https://evil.example"));
     assert!(denied
@@ -3626,5 +3631,389 @@ fn cors_wildcard_echoes_origin_and_rejects_invalid_config() {
 
     let mut bad = ServerConfig::loopback("127.0.0.1:0", tmpdir("cors-bad"));
     bad.cors_allow_origins = vec!["https://app.example/path".to_string()];
+    assert!(bad.validate().is_err());
+}
+
+struct FakeS3 {
+    addr: SocketAddr,
+    objects: Arc<std::sync::Mutex<BTreeMap<String, (Vec<u8>, String)>>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    join: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for FakeS3 {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+fn start_fake_s3() -> FakeS3 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let objects: Arc<std::sync::Mutex<BTreeMap<String, (Vec<u8>, String)>>> =
+        Arc::new(std::sync::Mutex::new(BTreeMap::new()));
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let objects_for_thread = Arc::clone(&objects);
+    let stop_for_thread = Arc::clone(&stop);
+    let join = thread::spawn(move || {
+        let mut revisions = 0u64;
+        while !stop_for_thread.load(Ordering::SeqCst) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    let header_end = loop {
+                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break pos;
+                        }
+                        let n = stream.read(&mut chunk).unwrap_or(0);
+                        if n == 0 {
+                            break 0;
+                        }
+                        buf.extend_from_slice(&chunk[..n]);
+                    };
+                    if header_end == 0 {
+                        continue;
+                    }
+                    let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
+                    let mut lines = head.split("\r\n");
+                    let first = lines.next().unwrap_or("");
+                    let mut parts = first.split_whitespace();
+                    let method = parts.next().unwrap_or("").to_string();
+                    let target = parts.next().unwrap_or("/").to_string();
+                    let content_len = lines
+                        .find_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            (name.eq_ignore_ascii_case("content-length"))
+                                .then(|| value.trim().parse::<usize>().ok())
+                                .flatten()
+                        })
+                        .unwrap_or(0);
+                    let mut body = buf[header_end + 4..].to_vec();
+                    while body.len() < content_len {
+                        let n = stream.read(&mut chunk).unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        body.extend_from_slice(&chunk[..n]);
+                    }
+                    body.truncate(content_len);
+                    let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+                    let bucket_prefix = "/lore-mesh-test";
+                    if method == "PUT" {
+                        let key = path
+                            .strip_prefix(bucket_prefix)
+                            .unwrap_or(path)
+                            .trim_start_matches('/')
+                            .to_string();
+                        revisions += 1;
+                        let stamp = format!("2026-12-31T00:00:00.{revisions:03}Z");
+                        objects_for_thread
+                            .lock()
+                            .unwrap()
+                            .insert(key, (body, stamp));
+                        let response = "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+                        let _ = stream.write_all(response.as_bytes());
+                    } else if path == bucket_prefix {
+                        let prefix = query
+                            .split('&')
+                            .find_map(|pair| pair.strip_prefix("prefix="))
+                            .map(percent_decode_test)
+                            .unwrap_or_default();
+                        let objects = objects_for_thread.lock().unwrap();
+                        let mut xml = String::from("<ListBucketResult>");
+                        for (key, (bytes, stamp)) in objects.iter() {
+                            if key.starts_with(&prefix) {
+                                xml.push_str(&format!(
+                                    "<Contents><Key>{key}</Key><Size>{}</Size><ETag>\"fake-etag\"</ETag><LastModified>{stamp}</LastModified></Contents>",
+                                    bytes.len()
+                                ));
+                            }
+                        }
+                        xml.push_str("<IsTruncated>false</IsTruncated></ListBucketResult>");
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\ncontent-type: application/xml\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                            xml.len(),
+                            xml
+                        );
+                        let _ = stream.write_all(response.as_bytes());
+                    } else if method == "GET" {
+                        let key = path
+                            .strip_prefix(bucket_prefix)
+                            .unwrap_or(path)
+                            .trim_start_matches('/');
+                        let found = objects_for_thread.lock().unwrap().get(key).cloned();
+                        match found {
+                            Some((bytes, _)) => {
+                                let mut response = format!(
+                                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\netag: \"fake-etag\"\r\nconnection: close\r\n\r\n",
+                                    bytes.len()
+                                )
+                                .into_bytes();
+                                response.extend_from_slice(&bytes);
+                                let _ = stream.write_all(&response);
+                            }
+                            None => {
+                                let body = "<Error><Code>NoSuchKey</Code><Message>missing</Message></Error>";
+                                let response = format!(
+                                    "HTTP/1.1 404 Not Found\r\ncontent-type: application/xml\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                                    body.len(),
+                                    body
+                                );
+                                let _ = stream.write_all(response.as_bytes());
+                            }
+                        }
+                    } else {
+                        let _ = stream.write_all(
+                            b"HTTP/1.1 405 Method Not Allowed\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                        );
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    FakeS3 {
+        addr,
+        objects,
+        stop,
+        join: Some(join),
+    }
+}
+
+fn percent_decode_test(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let Ok(byte) = u8::from_str_radix(&value[index + 1..index + 3], 16) {
+                out.push(byte);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+#[test]
+fn objectstore_gateway_uploads_discovers_and_presigns_bundles() {
+    let s3 = start_fake_s3();
+    let dir = tmpdir("gateway");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let mut gateway = ObjectStoreGatewayConfig::new(
+        "s3://lore-mesh-test/p5-gateway",
+        "test-access-key-id",
+        "test-secret-access-key",
+    );
+    gateway.provider = "compatible".into();
+    gateway.region = "us-east-1".into();
+    gateway.endpoint = Some(format!("http://{}", s3.addr));
+    gateway.presign_endpoint = Some("https://loremesh-rustfs.orb.local".into());
+    gateway.path_style = Some(true);
+    cfg.object_store = Some(gateway.clone());
+    assert!(!format!("{:?}", cfg).contains("test-secret-access-key"));
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let runner = Arc::clone(&srv);
+    thread::spawn(move || runner.serve(listener));
+    let admin = srv.admin_token().to_string();
+
+    let (status, created) = call(
+        addr,
+        "POST",
+        "/v1/repositories",
+        Some(&admin),
+        &Json::obj(vec![("name", Json::s("gateway-repo"))]),
+    );
+    assert_eq!(status, 201, "{}", created.dump());
+    let repo_id = created.get_str("repo_id").unwrap().to_string();
+    let base = format!("/v1/repositories/{repo_id}/object-bundles");
+
+    let (status, _, _) = raw(addr, "GET", &format!("{base}/capabilities"), None, b"", &[]);
+    assert_eq!(status, 401);
+
+    let (status, caps) = call(
+        addr,
+        "GET",
+        &format!("{base}/capabilities"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(status, 200, "{}", caps.dump());
+    assert_eq!(caps.get_bool("configured"), Some(true));
+    assert_eq!(caps.get_bool("multi_repository"), Some(true));
+
+    let first = b"LMWB1\0\0\0first-wasm-bundle-payload";
+    let second = b"LMWB1\0\0\0second-wasm-bundle-payload";
+    let (status, _, uploaded) = raw(
+        addr,
+        "PUT",
+        &format!("{base}/replica-a/objects/first.lmb"),
+        Some(&admin),
+        first,
+        &[("content-type", "application/octet-stream")],
+    );
+    assert_eq!(status, 201, "{}", String::from_utf8_lossy(&uploaded));
+    let (status, _, _) = raw(
+        addr,
+        "PUT",
+        &format!("{base}/replica-a/objects/second.lmb"),
+        Some(&admin),
+        second,
+        &[("content-type", "application/octet-stream")],
+    );
+    assert_eq!(status, 201);
+    let (status, _, _) = raw(
+        addr,
+        "PUT",
+        &format!("{base}/replica-a/objects/bad.lmb"),
+        Some(&admin),
+        b"not-a-bundle",
+        &[],
+    );
+    assert_eq!(status, 400);
+
+    let (status, latest) = call(
+        addr,
+        "GET",
+        &format!("{base}/replica-a/latest"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(status, 200, "{}", latest.dump());
+    assert_eq!(
+        latest.get_obj("object").and_then(|v| v.get_str("name")),
+        Some("second.lmb")
+    );
+    let (status, latest_headers, _) = raw(
+        addr,
+        "GET",
+        &format!("{base}/replica-a/latest"),
+        Some(&admin),
+        b"",
+        &[],
+    );
+    assert_eq!(status, 200);
+    assert_eq!(
+        latest_headers.get("cache-control").map(String::as_str),
+        Some("no-store")
+    );
+    let latest_url = latest.get_str("url").unwrap();
+    assert!(latest_url.starts_with(&format!(
+        "https://loremesh-rustfs.orb.local/lore-mesh-test/p5-gateway/lore-mesh/v1/wasm-repos/{repo_id}/replicas/replica-a/bundles/"
+    )));
+    assert!(latest_url.contains("X-Amz-Signature="));
+
+    let (status, presign) = call(
+        addr,
+        "POST",
+        &format!("{base}/replica-a/presign"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("method", Json::s("GET")),
+            ("name", Json::s("first.lmb")),
+            ("expires_seconds", Json::Num(60)),
+        ]),
+    );
+    assert_eq!(status, 200, "{}", presign.dump());
+    assert!(presign
+        .get_str("url")
+        .unwrap()
+        .starts_with("https://loremesh-rustfs.orb.local/"));
+
+    let (status, headers, downloaded) = raw(
+        addr,
+        "GET",
+        &format!("{base}/replica-a/objects/first.lmb"),
+        Some(&admin),
+        b"",
+        &[],
+    );
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&downloaded));
+    assert_eq!(downloaded, first);
+    assert_eq!(
+        headers.get("x-lore-mesh-content-sha256").map(String::as_str),
+        Some(sha_hex(first).as_str())
+    );
+
+    let (status, _) = call(
+        addr,
+        "POST",
+        &format!("{base}/replica-a/presign"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("method", Json::s("PUT")),
+            ("name", Json::s("../escape")),
+        ]),
+    );
+    assert_eq!(status, 400);
+
+    let (status, identity) = call(
+        addr,
+        "POST",
+        "/v1/identities",
+        Some(&admin),
+        &Json::obj(vec![
+            ("issuer", Json::s("local")),
+            ("subject", Json::s("gateway-reader")),
+            (
+                "scopes",
+                Json::Arr(vec![Json::s(format!("repo:read:{repo_id}"))]),
+            ),
+        ]),
+    );
+    assert_eq!(status, 201, "{}", identity.dump());
+    let reader = identity.get_str("token").unwrap().to_string();
+    let (status, _) = call(
+        addr,
+        "GET",
+        &format!("{base}/replica-a/latest"),
+        Some(&reader),
+        &Json::Null,
+    );
+    assert_eq!(status, 200);
+    let (status, denied) = call(
+        addr,
+        "POST",
+        &format!("{base}/replica-a/presign"),
+        Some(&reader),
+        &Json::obj(vec![
+            ("method", Json::s("PUT")),
+            ("name", Json::s("denied.lmb")),
+        ]),
+    );
+    assert_eq!(status, 403, "{}", denied.dump());
+
+    let (status, events) = call(
+        addr,
+        "GET",
+        "/v1/events?since=0&limit=100",
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(status, 200);
+    assert!(events
+        .get_arr("items")
+        .unwrap()
+        .iter()
+        .any(|event| event.get_str("event_type") == Some("objectstore.bundle.uploaded")));
+
+    let mut invalid = gateway;
+    invalid.secret_access_key.clear();
+    let mut bad = ServerConfig::loopback("127.0.0.1:0", tmpdir("gateway-bad"));
+    bad.object_store = Some(invalid);
     assert!(bad.validate().is_err());
 }
