@@ -3634,9 +3634,29 @@ fn cors_wildcard_echoes_origin_and_rejects_invalid_config() {
     assert!(bad.validate().is_err());
 }
 
+#[derive(Clone)]
+struct FakeS3Object {
+    bytes: Vec<u8>,
+    etag: String,
+    last_modified: String,
+}
+
+#[derive(Clone)]
+struct FakeS3Upload {
+    key: String,
+    parts: BTreeMap<u32, (Vec<u8>, String)>,
+}
+
+struct FakeS3State {
+    objects: BTreeMap<String, FakeS3Object>,
+    uploads: BTreeMap<String, FakeS3Upload>,
+    version: u64,
+    next_upload: u64,
+}
+
 struct FakeS3 {
     addr: SocketAddr,
-    objects: Arc<std::sync::Mutex<BTreeMap<String, (Vec<u8>, String)>>>,
+    state: Arc<std::sync::Mutex<FakeS3State>>,
     stop: Arc<std::sync::atomic::AtomicBool>,
     join: Option<thread::JoinHandle<()>>,
 }
@@ -3654,13 +3674,16 @@ fn start_fake_s3() -> FakeS3 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let addr = listener.local_addr().unwrap();
-    let objects: Arc<std::sync::Mutex<BTreeMap<String, (Vec<u8>, String)>>> =
-        Arc::new(std::sync::Mutex::new(BTreeMap::new()));
+    let state = Arc::new(std::sync::Mutex::new(FakeS3State {
+        objects: BTreeMap::new(),
+        uploads: BTreeMap::new(),
+        version: 1,
+        next_upload: 1,
+    }));
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let objects_for_thread = Arc::clone(&objects);
+    let state_for_thread = Arc::clone(&state);
     let stop_for_thread = Arc::clone(&stop);
     let join = thread::spawn(move || {
-        let mut revisions = 0u64;
         while !stop_for_thread.load(Ordering::SeqCst) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
@@ -3686,13 +3709,15 @@ fn start_fake_s3() -> FakeS3 {
                     let mut parts = first.split_whitespace();
                     let method = parts.next().unwrap_or("").to_string();
                     let target = parts.next().unwrap_or("/").to_string();
-                    let content_len = lines
-                        .find_map(|line| {
-                            let (name, value) = line.split_once(':')?;
-                            (name.eq_ignore_ascii_case("content-length"))
-                                .then(|| value.trim().parse::<usize>().ok())
-                                .flatten()
-                        })
+                    let mut headers = BTreeMap::new();
+                    for line in lines {
+                        if let Some((name, value)) = line.split_once(':') {
+                            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+                        }
+                    }
+                    let content_len = headers
+                        .get("content-length")
+                        .and_then(|value| value.parse::<usize>().ok())
                         .unwrap_or(0);
                     let mut body = buf[header_end + 4..].to_vec();
                     while body.len() < content_len {
@@ -3704,75 +3729,245 @@ fn start_fake_s3() -> FakeS3 {
                     }
                     body.truncate(content_len);
                     let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+                    let query_pairs: BTreeMap<String, String> = query
+                        .split('&')
+                        .filter(|pair| !pair.is_empty())
+                        .map(|pair| {
+                            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+                            (percent_decode_test(name), percent_decode_test(value))
+                        })
+                        .collect();
                     let bucket_prefix = "/lore-mesh-test";
-                    if method == "PUT" {
-                        let key = path
-                            .strip_prefix(bucket_prefix)
-                            .unwrap_or(path)
-                            .trim_start_matches('/')
-                            .to_string();
-                        revisions += 1;
-                        let stamp = format!("2026-12-31T00:00:00.{revisions:03}Z");
-                        objects_for_thread
-                            .lock()
-                            .unwrap()
-                            .insert(key, (body, stamp));
-                        let response = "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
-                        let _ = stream.write_all(response.as_bytes());
-                    } else if path == bucket_prefix {
-                        let prefix = query
-                            .split('&')
-                            .find_map(|pair| pair.strip_prefix("prefix="))
-                            .map(percent_decode_test)
-                            .unwrap_or_default();
-                        let objects = objects_for_thread.lock().unwrap();
-                        let mut xml = String::from("<ListBucketResult>");
-                        for (key, (bytes, stamp)) in objects.iter() {
-                            if key.starts_with(&prefix) {
-                                xml.push_str(&format!(
-                                    "<Contents><Key>{key}</Key><Size>{}</Size><ETag>\"fake-etag\"</ETag><LastModified>{stamp}</LastModified></Contents>",
-                                    bytes.len()
-                                ));
-                            }
-                        }
-                        xml.push_str("<IsTruncated>false</IsTruncated></ListBucketResult>");
-                        let response = format!(
-                            "HTTP/1.1 200 OK\r\ncontent-type: application/xml\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-                            xml.len(),
-                            xml
-                        );
-                        let _ = stream.write_all(response.as_bytes());
-                    } else if method == "GET" {
-                        let key = path
-                            .strip_prefix(bucket_prefix)
-                            .unwrap_or(path)
-                            .trim_start_matches('/');
-                        let found = objects_for_thread.lock().unwrap().get(key).cloned();
-                        match found {
-                            Some((bytes, _)) => {
-                                let mut response = format!(
-                                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\netag: \"fake-etag\"\r\nconnection: close\r\n\r\n",
-                                    bytes.len()
-                                )
-                                .into_bytes();
-                                response.extend_from_slice(&bytes);
-                                let _ = stream.write_all(&response);
-                            }
-                            None => {
-                                let body = "<Error><Code>NoSuchKey</Code><Message>missing</Message></Error>";
-                                let response = format!(
+                    let key = path
+                        .strip_prefix(bucket_prefix)
+                        .unwrap_or(path)
+                        .trim_start_matches('/')
+                        .to_string();
+                    let response: Vec<u8> = if method == "PUT" {
+                        if let (Some(upload_id), Some(part_number)) =
+                            (query_pairs.get("uploadId"), query_pairs.get("partNumber"))
+                        {
+                            let part_number = part_number.parse::<u32>().unwrap_or(0);
+                            let mut state = state_for_thread.lock().unwrap();
+                            let version = state.version;
+                            state.version += 1;
+                            let etag = format!("etag-{version}");
+                            let Some(upload) = state.uploads.get_mut(upload_id) else {
+                                let body =
+                                    "<Error><Code>NoSuchUpload</Code><Message>missing</Message></Error>";
+                                let raw = format!(
                                     "HTTP/1.1 404 Not Found\r\ncontent-type: application/xml\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                                     body.len(),
                                     body
                                 );
-                                let _ = stream.write_all(response.as_bytes());
+                                let _ = stream.write_all(raw.as_bytes());
+                                continue;
+                            };
+                            upload
+                                .parts
+                                .insert(part_number, (body, etag.clone()));
+                            format!(
+                                "HTTP/1.1 200 OK\r\ncontent-length: 0\r\netag: \"{etag}\"\r\nconnection: close\r\n\r\n"
+                            )
+                            .into_bytes()
+                        } else {
+                            let mut state = state_for_thread.lock().unwrap();
+                            let exists_etag = state
+                                .objects
+                                .get(&key)
+                                .map(|object| format!("\"{}\"", object.etag));
+                            if headers.get("if-none-match").map(String::as_str) == Some("*")
+                                && exists_etag.is_some()
+                            {
+                                fake_s3_error(412, "PreconditionFailed", "object exists")
+                            } else if let Some(expected) = headers.get("if-match") {
+                                if exists_etag.as_deref() != Some(expected.as_str()) {
+                                    fake_s3_error(412, "PreconditionFailed", "etag mismatch")
+                                } else {
+                                    let version = state.version;
+                                    state.version += 1;
+                                    let etag = format!("etag-{version}");
+                                    let stamp = format!("2026-12-31T00:00:00.{version:03}Z");
+                                    state.objects.insert(
+                                        key.clone(),
+                                        FakeS3Object {
+                                            bytes: body,
+                                            etag: etag.clone(),
+                                            last_modified: stamp,
+                                        },
+                                    );
+                                    format!(
+                                        "HTTP/1.1 200 OK\r\ncontent-length: 0\r\netag: \"{etag}\"\r\nconnection: close\r\n\r\n"
+                                    )
+                                    .into_bytes()
+                                }
+                            } else {
+                                let version = state.version;
+                                state.version += 1;
+                                let etag = format!("etag-{version}");
+                                let stamp = format!("2026-12-31T00:00:00.{version:03}Z");
+                                state.objects.insert(
+                                    key.clone(),
+                                    FakeS3Object {
+                                        bytes: body,
+                                        etag: etag.clone(),
+                                        last_modified: stamp,
+                                    },
+                                );
+                                format!(
+                                    "HTTP/1.1 200 OK\r\ncontent-length: 0\r\netag: \"{etag}\"\r\nconnection: close\r\n\r\n"
+                                )
+                                .into_bytes()
                             }
                         }
-                    } else {
-                        let _ = stream.write_all(
-                            b"HTTP/1.1 405 Method Not Allowed\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                    } else if method == "POST" && query_pairs.contains_key("uploads") {
+                        let mut state = state_for_thread.lock().unwrap();
+                        let upload_id = format!("upload-{}", state.next_upload);
+                        state.next_upload += 1;
+                        state.uploads.insert(
+                            upload_id.clone(),
+                            FakeS3Upload {
+                                key: key.clone(),
+                                parts: BTreeMap::new(),
+                            },
                         );
-                    }
+                        let xml = format!(
+                            "<InitiateMultipartUploadResult><UploadId>{upload_id}</UploadId></InitiateMultipartUploadResult>"
+                        );
+                        fake_s3_xml(200, &xml)
+                    } else if method == "POST" && query_pairs.contains_key("uploadId") {
+                        let upload_id = query_pairs.get("uploadId").unwrap();
+                        let text = String::from_utf8_lossy(&body);
+                        let mut state = state_for_thread.lock().unwrap();
+                        let upload = match state.uploads.get(upload_id).cloned() {
+                            Some(upload) => upload,
+                            None => {
+                                let _ = stream.write_all(&fake_s3_error(
+                                    404,
+                                    "NoSuchUpload",
+                                    "upload missing",
+                                ));
+                                continue;
+                            }
+                        };
+                        let mut assembled = Vec::new();
+                        let mut valid = true;
+                        for part_xml in text.split("<Part>").skip(1) {
+                            let part_xml = part_xml.split("</Part>").next().unwrap_or(part_xml);
+                            let number = part_xml
+                                .split("<PartNumber>")
+                                .nth(1)
+                                .and_then(|v| v.split("</PartNumber>").next())
+                                .and_then(|v| v.parse::<u32>().ok())
+                                .unwrap_or(0);
+                            match upload.parts.get(&number) {
+                                Some((bytes, _)) => assembled.extend_from_slice(bytes),
+                                None => {
+                                    valid = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if !valid {
+                            fake_s3_error(400, "InvalidPart", "part missing")
+                        } else {
+                            state.uploads.remove(upload_id);
+                            let version = state.version;
+                            state.version += 1;
+                            let etag = format!("etag-{version}");
+                            let stamp = format!("2026-12-31T00:00:00.{version:03}Z");
+                            state.objects.insert(
+                                upload.key.clone(),
+                                FakeS3Object {
+                                    bytes: assembled,
+                                    etag: etag.clone(),
+                                    last_modified: stamp,
+                                },
+                            );
+                            fake_s3_xml(
+                                200,
+                                &format!(
+                                    "<CompleteMultipartUploadResult><ETag>\"{etag}\"</ETag></CompleteMultipartUploadResult>"
+                                ),
+                            )
+                        }
+                    } else if method == "DELETE" {
+                        let mut state = state_for_thread.lock().unwrap();
+                        if let Some(upload_id) = query_pairs.get("uploadId") {
+                            state.uploads.remove(upload_id);
+                        } else {
+                            state.objects.remove(&key);
+                        }
+                        b"HTTP/1.1 204 No Content\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                            .to_vec()
+                    } else if method == "HEAD" {
+                        let state = state_for_thread.lock().unwrap();
+                        match state.objects.get(&key) {
+                            Some(object) => format!(
+                                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\netag: \"{}\"\r\nx-amz-meta-lore-mesh-content-sha256: {}\r\nconnection: close\r\n\r\n",
+                                object.bytes.len(),
+                                object.etag,
+                                sha_hex(&object.bytes)
+                            )
+                            .into_bytes(),
+                            None => b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                                .to_vec(),
+                        }
+                    } else if path == bucket_prefix {
+                        let prefix = query_pairs.get("prefix").cloned().unwrap_or_default();
+                        let state = state_for_thread.lock().unwrap();
+                        let mut xml = String::from("<ListBucketResult>");
+                        for (key, object) in state.objects.iter() {
+                            if key.starts_with(&prefix) {
+                                xml.push_str(&format!(
+                                    "<Contents><Key>{key}</Key><Size>{}</Size><ETag>\"{}\"</ETag><LastModified>{}</LastModified></Contents>",
+                                    object.bytes.len(),
+                                    object.etag,
+                                    object.last_modified
+                                ));
+                            }
+                        }
+                        xml.push_str("<IsTruncated>false</IsTruncated></ListBucketResult>");
+                        fake_s3_xml(200, &xml)
+                    } else if method == "GET" && query_pairs.contains_key("uploadId") {
+                        let upload_id = query_pairs.get("uploadId").unwrap();
+                        let state = state_for_thread.lock().unwrap();
+                        match state.uploads.get(upload_id) {
+                            Some(upload) => {
+                                let mut xml =
+                                    String::from("<ListPartsResult><IsTruncated>false</IsTruncated>");
+                                for (number, (bytes, etag)) in &upload.parts {
+                                    xml.push_str(&format!(
+                                        "<Part><PartNumber>{number}</PartNumber><ETag>\"{etag}\"</ETag><Size>{}</Size></Part>",
+                                        bytes.len()
+                                    ));
+                                }
+                                xml.push_str("</ListPartsResult>");
+                                fake_s3_xml(200, &xml)
+                            }
+                            None => fake_s3_error(404, "NoSuchUpload", "upload missing"),
+                        }
+                    } else if method == "GET" {
+                        let found = state_for_thread.lock().unwrap().objects.get(&key).cloned();
+                        match found {
+                            Some(object) => {
+                                let mut response = format!(
+                                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\netag: \"{}\"\r\nx-amz-meta-lore-mesh-content-sha256: {}\r\nconnection: close\r\n\r\n",
+                                    object.bytes.len(),
+                                    object.etag,
+                                    sha_hex(&object.bytes)
+                                )
+                                .into_bytes();
+                                response.extend_from_slice(&object.bytes);
+                                response
+                            }
+                            None => fake_s3_error(404, "NoSuchKey", "missing"),
+                        }
+                    } else {
+                        b"HTTP/1.1 405 Method Not Allowed\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                            .to_vec()
+                    };
+                    let _ = stream.write_all(&response);
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(5));
@@ -3783,10 +3978,28 @@ fn start_fake_s3() -> FakeS3 {
     });
     FakeS3 {
         addr,
-        objects,
+        state,
         stop,
         join: Some(join),
     }
+}
+
+fn fake_s3_xml(status: u16, xml: &str) -> Vec<u8> {
+    let body = xml.as_bytes();
+    let mut raw = format!(
+        "HTTP/1.1 {status} OK\r\ncontent-type: application/xml\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    raw.extend_from_slice(body);
+    raw
+}
+
+fn fake_s3_error(status: u16, code: &str, message: &str) -> Vec<u8> {
+    fake_s3_xml(
+        status,
+        &format!("<Error><Code>{code}</Code><Message>{message}</Message></Error>"),
+    )
 }
 
 fn percent_decode_test(value: &str) -> String {
@@ -4016,4 +4229,550 @@ fn objectstore_gateway_uploads_discovers_and_presigns_bundles() {
     let mut bad = ServerConfig::loopback("127.0.0.1:0", tmpdir("gateway-bad"));
     bad.object_store = Some(invalid);
     assert!(bad.validate().is_err());
+}
+
+#[test]
+fn browser_session_cookie_enforces_origin_csrf_and_revocation() {
+    let dir = tmpdir("browser-session");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    cfg.cors_allow_origins = vec!["https://web.example".to_string()];
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let runner = Arc::clone(&srv);
+    thread::spawn(move || runner.serve(listener));
+    let admin = srv.admin_token().to_string();
+
+    let (status, headers, body) = raw(
+        addr,
+        "POST",
+        "/v1/browser-sessions",
+        Some(&admin),
+        b"{}",
+        &[
+            ("origin", "https://web.example"),
+            ("content-type", "application/json"),
+        ],
+    );
+    assert_eq!(status, 201, "{}", String::from_utf8_lossy(&body));
+    let set_cookie = headers.get("set-cookie").expect("set-cookie header");
+    assert!(set_cookie.contains("HttpOnly"), "{set_cookie}");
+    assert!(set_cookie.contains("Secure"), "{set_cookie}");
+    assert!(set_cookie.contains("SameSite=None"), "{set_cookie}");
+    let cookie = set_cookie.split(';').next().unwrap().to_string();
+    assert!(cookie.contains('=') && !cookie.starts_with('='));
+
+    let (status, _, body) = raw(
+        addr,
+        "POST",
+        "/v1/browser-sessions",
+        Some(&admin),
+        b"{}",
+        &[("origin", "https://evil.example")],
+    );
+    assert_eq!(status, 403, "{}", String::from_utf8_lossy(&body));
+
+    let (status, _, _) = raw(
+        addr,
+        "GET",
+        "/v1/whoami",
+        None,
+        b"",
+        &[("cookie", &cookie), ("origin", "https://web.example")],
+    );
+    assert_eq!(status, 200);
+
+    let (status, _, _) = raw(
+        addr,
+        "GET",
+        "/v1/whoami",
+        None,
+        b"",
+        &[("cookie", &cookie)],
+    );
+    assert_eq!(status, 403, "cookie auth without an origin must be rejected");
+
+    let (status, _, body) = raw(
+        addr,
+        "GET",
+        "/v1/whoami",
+        None,
+        b"",
+        &[("cookie", &cookie), ("origin", "https://evil.example")],
+    );
+    assert_eq!(status, 403);
+    let parsed = lo_server_core::json::parse(std::str::from_utf8(&body).unwrap()).unwrap();
+    assert_eq!(parsed.get_str("code"), None);
+    assert_eq!(
+        parsed
+            .get_obj("error")
+            .and_then(|error| error.get_str("code")),
+        Some("ORIGIN_NOT_ALLOWED")
+    );
+
+    let (status, _, body) = raw(
+        addr,
+        "POST",
+        "/v1/repositories",
+        None,
+        br#"{"name":"cookie-repo"}"#,
+        &[
+            ("cookie", &cookie),
+            ("origin", "https://web.example"),
+            ("content-type", "application/json"),
+        ],
+    );
+    assert_eq!(status, 403, "{}", String::from_utf8_lossy(&body));
+    let parsed = lo_server_core::json::parse(std::str::from_utf8(&body).unwrap()).unwrap();
+    assert_eq!(
+        parsed
+            .get_obj("error")
+            .and_then(|error| error.get_str("code")),
+        Some("CSRF_HEADER_REQUIRED")
+    );
+
+    let (status, _, body) = raw(
+        addr,
+        "POST",
+        "/v1/repositories",
+        None,
+        br#"{"name":"cookie-repo"}"#,
+        &[
+            ("cookie", &cookie),
+            ("origin", "https://web.example"),
+            ("x-lore-mesh-session", "1"),
+            ("content-type", "application/json"),
+        ],
+    );
+    assert_eq!(status, 201, "{}", String::from_utf8_lossy(&body));
+
+    let (status, headers, _) = raw(
+        addr,
+        "OPTIONS",
+        "/v1/repositories",
+        None,
+        b"",
+        &[
+            ("origin", "https://web.example"),
+            ("access-control-request-method", "POST"),
+            ("access-control-request-headers", "content-type, x-lore-mesh-session"),
+        ],
+    );
+    assert_eq!(status, 204);
+    assert_eq!(
+        headers.get("access-control-allow-credentials").map(String::as_str),
+        Some("true")
+    );
+    assert!(headers
+        .get("access-control-allow-headers")
+        .unwrap()
+        .contains("x-lore-mesh-session"));
+
+    let (status, created) = call(
+        addr,
+        "POST",
+        "/v1/identities",
+        Some(&admin),
+        &Json::obj(vec![
+            ("issuer", Json::s("local")),
+            ("subject", Json::s("cookie-reader")),
+            ("scopes", Json::Arr(vec![])),
+        ]),
+    );
+    assert_eq!(status, 201, "{}", created.dump());
+    let identity_id = created
+        .get_obj("identity")
+        .and_then(|identity| identity.get_str("identity_id"))
+        .unwrap()
+        .to_string();
+    let user_token = created.get_str("token").unwrap().to_string();
+    let (status, headers, _) = raw(
+        addr,
+        "POST",
+        "/v1/browser-sessions",
+        Some(&user_token),
+        b"{}",
+        &[("origin", "https://web.example")],
+    );
+    assert_eq!(status, 201);
+    let user_cookie = headers
+        .get("set-cookie")
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string();
+    let (status, _) = call(
+        addr,
+        "POST",
+        &format!("/v1/identities/{identity_id}/revoke"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(status, 200);
+    let (status, _, body) = raw(
+        addr,
+        "GET",
+        "/v1/whoami",
+        None,
+        b"",
+        &[("cookie", &user_cookie), ("origin", "https://web.example")],
+    );
+    assert_eq!(status, 403, "{}", String::from_utf8_lossy(&body));
+    let parsed = lo_server_core::json::parse(std::str::from_utf8(&body).unwrap()).unwrap();
+    assert_eq!(
+        parsed
+            .get_obj("error")
+            .and_then(|error| error.get_str("code")),
+        Some("ACCOUNT_REVOKED")
+    );
+
+    let (status, _, body) = raw(
+        addr,
+        "DELETE",
+        "/v1/browser-sessions/current",
+        None,
+        b"",
+        &[
+            ("cookie", &cookie),
+            ("origin", "https://web.example"),
+            ("x-lore-mesh-session", "1"),
+        ],
+    );
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    let parsed = lo_server_core::json::parse(std::str::from_utf8(&body).unwrap()).unwrap();
+    assert_eq!(parsed.get_bool("revoked"), Some(true));
+    let (status, _, _) = raw(
+        addr,
+        "GET",
+        "/v1/whoami",
+        None,
+        b"",
+        &[("cookie", &cookie), ("origin", "https://web.example")],
+    );
+    assert_eq!(status, 401);
+}
+
+#[test]
+fn objectstore_gateway_multipart_resume_index_and_leases() {
+    let s3 = start_fake_s3();
+    let dir = tmpdir("gateway-multipart");
+    let mut cfg = ServerConfig::loopback("127.0.0.1:0", dir.clone());
+    let mut gateway = ObjectStoreGatewayConfig::new(
+        "s3://lore-mesh-test/p5-gateway-multipart",
+        "test-access-key-id",
+        "test-secret-access-key",
+    );
+    gateway.provider = "compatible".into();
+    gateway.region = "us-east-1".into();
+    gateway.endpoint = Some(format!("http://{}", s3.addr));
+    gateway.presign_endpoint = Some(format!("http://{}", s3.addr));
+    gateway.path_style = Some(true);
+    cfg.object_store = Some(gateway);
+    let srv = Arc::new(Server::new(cfg).unwrap());
+    let listener = srv.bind().unwrap();
+    let addr = listener.local_addr().unwrap();
+    let runner = Arc::clone(&srv);
+    thread::spawn(move || runner.serve(listener));
+    let admin = srv.admin_token().to_string();
+    let (status, created) = call(
+        addr,
+        "POST",
+        "/v1/repositories",
+        Some(&admin),
+        &Json::obj(vec![("name", Json::s("multipart-repo"))]),
+    );
+    assert_eq!(status, 201, "{}", created.dump());
+    let repo_id = created.get_str("repo_id").unwrap().to_string();
+    let repo_base = format!("/v1/repositories/{repo_id}/object-bundles");
+    let base = format!("{repo_base}/replica-a");
+
+    let part_one = b"LMWB1\0\0\0multipart-part-one-".to_vec();
+    let part_two = b"multipart-part-two".to_vec();
+    let mut whole = part_one.clone();
+    whole.extend_from_slice(&part_two);
+    let sha = sha_hex(&whole);
+
+    let (status, started) = call(
+        addr,
+        "POST",
+        &format!("{base}/uploads"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("name", Json::s("multi.lmb")),
+            ("content_sha256", Json::s(&sha)),
+        ]),
+    );
+    assert_eq!(status, 201, "{}", started.dump());
+    let upload_id = started.get_str("upload_id").unwrap().to_string();
+    let upload_base = format!("{base}/uploads/{upload_id}");
+
+    for (part_number, bytes) in [(1u32, &part_one), (2u32, &part_two)] {
+        let (status, presigned) = call(
+            addr,
+            "POST",
+            &format!("{upload_base}/parts/{part_number}/presign"),
+            Some(&admin),
+            &Json::obj(vec![
+                ("name", Json::s("multi.lmb")),
+                ("content_sha256", Json::s(&sha)),
+                ("expires_seconds", Json::Num(60)),
+            ]),
+        );
+        assert_eq!(status, 200, "{}", presigned.dump());
+        let url = presigned.get_str("url").unwrap();
+        assert!(url.contains(&format!("partNumber={part_number}")));
+        assert!(url.contains(&format!("uploadId={upload_id}")));
+        let target = url.strip_prefix(&format!("http://{}", s3.addr)).unwrap();
+        let (status, headers, body) = raw(
+            s3.addr,
+            "PUT",
+            target,
+            None,
+            bytes,
+            &[("content-type", "application/octet-stream")],
+        );
+        assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+        assert!(headers.get("etag").is_some());
+    }
+
+    let (status, listed) = call(
+        addr,
+        "GET",
+        &format!("{upload_base}/parts?name=multi.lmb&content_sha256={sha}"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(status, 200, "{}", listed.dump());
+    let parts = listed.get_arr("parts").unwrap();
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0].get_i64("part_number"), Some(1));
+    assert_eq!(parts[1].get_i64("part_number"), Some(2));
+
+    let complete_body = Json::obj(vec![
+        ("name", Json::s("multi.lmb")),
+        ("content_sha256", Json::s(&sha)),
+        (
+            "parts",
+            Json::Arr(
+                parts
+                    .iter()
+                    .map(|part| {
+                        Json::obj(vec![
+                            (
+                                "part_number",
+                                Json::Num(part.get_i64("part_number").unwrap()),
+                            ),
+                            ("etag", Json::s(part.get_str("etag").unwrap())),
+                            ("size", Json::Num(part.get_i64("size").unwrap())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+    ]);
+    let (status, completed) = call(
+        addr,
+        "POST",
+        &format!("{upload_base}/complete"),
+        Some(&admin),
+        &complete_body,
+    );
+    assert_eq!(status, 200, "{}", completed.dump());
+    assert_eq!(completed.get_bool("completed"), Some(true));
+    assert_eq!(completed.get_str("content_sha256"), Some(sha.as_str()));
+    assert!(completed.get_i64("index_revision").unwrap() >= 1);
+
+    let (status, latest) = call(
+        addr,
+        "GET",
+        &format!("{repo_base}/latest"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(status, 200, "{}", latest.dump());
+    assert_eq!(latest.get_str("replica"), Some("replica-a"));
+    assert_eq!(
+        latest
+            .get_obj("object")
+            .and_then(|object| object.get_str("name")),
+        Some("multi.lmb")
+    );
+    let download_url = latest.get_str("url").unwrap();
+    let download_target = download_url
+        .strip_prefix(&format!("http://{}", s3.addr))
+        .unwrap();
+    let (status, _, downloaded) = raw(s3.addr, "GET", download_target, None, b"", &[]);
+    assert_eq!(status, 200);
+    assert_eq!(downloaded, whole);
+
+    let (status, index) = call(
+        addr,
+        "GET",
+        &format!("{repo_base}/index"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(status, 200, "{}", index.dump());
+    assert!(index
+        .get_obj("index")
+        .and_then(|value| value.get_i64("revision"))
+        .unwrap()
+        >= 1);
+    assert_eq!(
+        index
+            .get_obj("index")
+            .and_then(|value| value.get_obj("replicas"))
+            .and_then(|value| value.get_obj("replica-a"))
+            .and_then(|value| value.get_str("name")),
+        Some("multi.lmb")
+    );
+
+    let (status, reconciled) = call(
+        addr,
+        "POST",
+        &format!("{upload_base}/complete"),
+        Some(&admin),
+        &complete_body,
+    );
+    assert_eq!(status, 200, "{}", reconciled.dump());
+    assert_eq!(reconciled.get_bool("reconciled"), Some(true));
+
+    let (status, lease) = call(
+        addr,
+        "POST",
+        &format!("{repo_base}/lease/acquire"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("owner", Json::s("replica-b")),
+            ("ttl_ms", Json::Num(30_000)),
+        ]),
+    );
+    assert_eq!(status, 200, "{}", lease.dump());
+    assert!(lease
+        .get_obj("lease")
+        .and_then(|value| value.get_i64("fencing_token"))
+        .unwrap()
+        >= 1);
+    let (status, unavailable) = call(
+        addr,
+        "POST",
+        &format!("{repo_base}/lease/acquire"),
+        Some(&admin),
+        &Json::obj(vec![("owner", Json::s("replica-c"))]),
+    );
+    assert_eq!(status, 409, "{}", unavailable.dump());
+    assert_eq!(
+        unavailable
+            .get_obj("error")
+            .and_then(|error| error.get_str("code")),
+        Some("OBJECTSTORE_LEASE_UNAVAILABLE")
+    );
+    let (status, renewed) = call(
+        addr,
+        "POST",
+        &format!("{repo_base}/lease/renew"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("lease", lease.get_obj("lease").unwrap().clone()),
+            ("etag", Json::s(lease.get_str("etag").unwrap())),
+            ("ttl_ms", Json::Num(30_000)),
+        ]),
+    );
+    assert_eq!(status, 200, "{}", renewed.dump());
+    let (status, released) = call(
+        addr,
+        "POST",
+        &format!("{repo_base}/lease/release"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("lease", renewed.get_obj("lease").unwrap().clone()),
+            ("etag", Json::s(renewed.get_str("etag").unwrap())),
+        ]),
+    );
+    assert_eq!(status, 200, "{}", released.dump());
+    assert_eq!(
+        released
+            .get_obj("lease")
+            .and_then(|value| value.get_bool("released")),
+        Some(true)
+    );
+    let (status, stale) = call(
+        addr,
+        "POST",
+        &format!("{repo_base}/lease/renew"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("lease", lease.get_obj("lease").unwrap().clone()),
+            ("etag", Json::s(lease.get_str("etag").unwrap())),
+        ]),
+    );
+    assert_eq!(status, 409, "{}", stale.dump());
+    assert_eq!(
+        stale
+            .get_obj("error")
+            .and_then(|error| error.get_str("code")),
+        Some("OBJECTSTORE_LEASE_LOST")
+    );
+
+    let (status, aborted) = call(
+        addr,
+        "POST",
+        &format!("{base}/uploads"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("name", Json::s("aborted.lmb")),
+            ("content_sha256", Json::s(&sha)),
+        ]),
+    );
+    assert_eq!(status, 201);
+    let abort_upload = aborted.get_str("upload_id").unwrap();
+    let (status, aborted_result) = call(
+        addr,
+        "DELETE",
+        &format!("{base}/uploads/{abort_upload}?name=aborted.lmb&content_sha256={sha}"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(status, 200, "{}", aborted_result.dump());
+    assert_eq!(aborted_result.get_bool("aborted"), Some(true));
+    let (status, _) = call(
+        addr,
+        "GET",
+        &format!(
+            "{base}/uploads/{abort_upload}/parts?name=aborted.lmb&content_sha256={sha}"
+        ),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(status, 404);
+
+    let presigned_upload = b"LMWB1\0\0\0presigned-legacy-bundle".to_vec();
+    let (status, presigned) = call(
+        addr,
+        "POST",
+        &format!("{base}/presign"),
+        Some(&admin),
+        &Json::obj(vec![
+            ("method", Json::s("PUT")),
+            ("name", Json::s("legacy.lmb")),
+        ]),
+    );
+    assert_eq!(status, 200, "{}", presigned.dump());
+    let target = presigned
+        .get_str("url")
+        .unwrap()
+        .strip_prefix(&format!("http://{}", s3.addr))
+        .unwrap();
+    let (status, _, _) = raw(s3.addr, "PUT", target, None, &presigned_upload, &[]);
+    assert_eq!(status, 200);
+    let (status, indexed) = call(
+        addr,
+        "POST",
+        &format!("{base}/objects/legacy.lmb/index"),
+        Some(&admin),
+        &Json::Null,
+    );
+    assert_eq!(status, 200, "{}", indexed.dump());
+    assert_eq!(indexed.get_bool("indexed"), Some(true));
 }

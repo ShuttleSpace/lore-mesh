@@ -88,6 +88,19 @@ pub struct ObjectData {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UploadedPart {
+    pub part_number: u32,
+    pub etag: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PutPrecondition {
+    IfNoneMatchStar,
+    IfMatch(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct S3Config {
     pub bucket: String,
     pub key_prefix: String,
@@ -209,6 +222,60 @@ impl S3Client {
                 "presign method must be GET or PUT".to_string(),
             ));
         }
+        self.presign_query_url_at(&method, key, &[], expires_seconds, timestamp)
+    }
+
+    /// Build a presigned URL for one S3 multipart upload part.
+    pub fn presign_multipart_part_url(
+        &self,
+        key: &str,
+        upload_id: &str,
+        part_number: u32,
+        expires_seconds: u64,
+    ) -> Result<String, ObjectStoreError> {
+        self.presign_multipart_part_url_at(
+            key,
+            upload_id,
+            part_number,
+            expires_seconds,
+            self.now_timestamp(),
+        )
+    }
+
+    /// Build a presigned multipart part URL using an explicit timestamp.
+    pub fn presign_multipart_part_url_at(
+        &self,
+        key: &str,
+        upload_id: &str,
+        part_number: u32,
+        expires_seconds: u64,
+        timestamp: Timestamp,
+    ) -> Result<String, ObjectStoreError> {
+        if upload_id.trim().is_empty() {
+            return Err(ObjectStoreError::InvalidConfig(
+                "multipart upload id must not be empty".to_string(),
+            ));
+        }
+        if !(1..=10_000).contains(&part_number) {
+            return Err(ObjectStoreError::InvalidConfig(
+                "multipart part number must be between 1 and 10000".to_string(),
+            ));
+        }
+        let query = vec![
+            ("partNumber".to_string(), part_number.to_string()),
+            ("uploadId".to_string(), upload_id.to_string()),
+        ];
+        self.presign_query_url_at("PUT", key, &query, expires_seconds, timestamp)
+    }
+
+    fn presign_query_url_at(
+        &self,
+        method: &str,
+        key: &str,
+        query: &[(String, String)],
+        expires_seconds: u64,
+        timestamp: Timestamp,
+    ) -> Result<String, ObjectStoreError> {
         if expires_seconds == 0 || expires_seconds > 604_800 {
             return Err(ObjectStoreError::InvalidConfig(
                 "presign expiry must be between 1 and 604800 seconds".to_string(),
@@ -223,7 +290,8 @@ impl S3Client {
         };
         let path = self.object_path_for(endpoint, key);
         let scope = sigv4::credential_scope(&timestamp, &self.region, SERVICE);
-        let mut query: Vec<(String, String)> = vec![
+        let mut query = query.to_vec();
+        query.extend([
             (
                 "X-Amz-Algorithm".to_string(),
                 "AWS4-HMAC-SHA256".to_string(),
@@ -235,13 +303,13 @@ impl S3Client {
             ("X-Amz-Date".to_string(), timestamp.amz_date.clone()),
             ("X-Amz-Expires".to_string(), expires_seconds.to_string()),
             ("X-Amz-SignedHeaders".to_string(), "host".to_string()),
-        ];
+        ]);
         if let Some(token) = &self.credentials.session_token {
             query.push(("X-Amz-Security-Token".to_string(), token.clone()));
         }
         let canonical_query = sigv4::canonical_query(&query);
         let signable = SignableRequest {
-            method,
+            method: method.to_string(),
             canonical_uri: path.clone(),
             canonical_query: canonical_query.clone(),
             headers: vec![("host".to_string(), authority.clone())],
@@ -268,6 +336,19 @@ impl S3Client {
             key.to_string()
         } else {
             format!("{}/{}", self.key_prefix, key)
+        }
+    }
+
+    /// Convert a bucket-relative key returned by list/get into the
+    /// prefix-relative key accepted by presign and put/get methods.
+    pub fn relative_key(&self, key: &str) -> String {
+        let key = key.trim_start_matches('/');
+        if self.key_prefix.is_empty() {
+            key.to_string()
+        } else {
+            key.strip_prefix(&format!("{}/", self.key_prefix))
+                .unwrap_or(key)
+                .to_string()
         }
     }
 
@@ -329,8 +410,38 @@ impl S3Client {
         content_type: Option<&str>,
         metadata: &[(String, String)],
     ) -> Result<http::HttpResponse, ObjectStoreError> {
+        self.execute_with_headers(
+            method,
+            key,
+            query,
+            body,
+            content_type,
+            metadata,
+            &[],
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn execute_with_headers(
+        &self,
+        method: &str,
+        key: &str,
+        query: &[(String, String)],
+        body: &[u8],
+        content_type: Option<&str>,
+        metadata: &[(String, String)],
+        extra_headers: &[(&str, &str)],
+    ) -> Result<http::HttpResponse, ObjectStoreError> {
         let path = self.object_path(key);
-        self.send_signed(method, &path, query, body, content_type, metadata)
+        self.send_signed_with_headers(
+            method,
+            &path,
+            query,
+            body,
+            content_type,
+            metadata,
+            extra_headers,
+        )
     }
 
     fn execute_bucket(
@@ -350,6 +461,20 @@ impl S3Client {
         body: &[u8],
         content_type: Option<&str>,
         metadata: &[(String, String)],
+    ) -> Result<http::HttpResponse, ObjectStoreError> {
+        self.send_signed_with_headers(method, path, query, body, content_type, metadata, &[])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn send_signed_with_headers(
+        &self,
+        method: &str,
+        path: &str,
+        query: &[(String, String)],
+        body: &[u8],
+        content_type: Option<&str>,
+        metadata: &[(String, String)],
+        extra_headers: &[(&str, &str)],
     ) -> Result<http::HttpResponse, ObjectStoreError> {
         let host = self.host_for(&self.endpoint);
         let authority = if self.endpoint.port == 80 || self.endpoint.port == 443 {
@@ -373,6 +498,9 @@ impl S3Client {
             }
             for (name, value) in metadata {
                 headers.push((format!("x-amz-meta-{name}"), value.clone()));
+            }
+            for (name, value) in extra_headers {
+                headers.push((name.to_ascii_lowercase(), (*value).to_string()));
             }
             if let Some(token) = &self.credentials.session_token {
                 headers.push(("x-amz-security-token".to_string(), token.clone()));
@@ -409,6 +537,12 @@ impl S3Client {
             let response = http::parse_response(&raw)?;
             if response.status < 400 {
                 return Ok(response);
+            }
+            if response.status == 412 {
+                return Err(ObjectStoreError::PreconditionFailed(format!(
+                    "conditional request for {} lost its compare-and-swap race",
+                    path
+                )));
             }
             if !retried_clock_skew
                 && response.status == 403
@@ -456,11 +590,88 @@ impl S3Client {
         })
     }
 
+    pub fn put_object_conditional(
+        &self,
+        key: &str,
+        body: &[u8],
+        content_type: &str,
+        metadata: &[(String, String)],
+        precondition: &PutPrecondition,
+    ) -> Result<ObjectInfo, ObjectStoreError> {
+        let (header_name, precondition_value) = match precondition {
+            PutPrecondition::IfNoneMatchStar => ("if-none-match", "*".to_string()),
+            PutPrecondition::IfMatch(etag) => {
+                if etag.trim().is_empty() {
+                    return Err(ObjectStoreError::InvalidConfig(
+                        "conditional put requires a non-empty ETag".to_string(),
+                    ));
+                }
+                ("if-match", format!("\"{}\"", etag.trim_matches('"')))
+            }
+        };
+        let response = self.execute_with_headers(
+            "PUT",
+            key,
+            &[],
+            body,
+            Some(content_type),
+            metadata,
+            &[(header_name, &precondition_value)],
+        )?;
+        Ok(ObjectInfo {
+            key: self.full_key(key),
+            size: body.len() as u64,
+            etag: header_value(&response.headers, "etag"),
+            content_sha256: metadata
+                .iter()
+                .find(|(name, _)| name == "lore-mesh-content-sha256")
+                .map(|(_, value)| value.clone()),
+            last_modified: header_value(&response.headers, "last-modified"),
+        })
+    }
+
     pub fn get_object(&self, key: &str) -> Result<ObjectData, ObjectStoreError> {
         let response = self.execute("GET", key, &[], &[], None, &[])?;
         Ok(ObjectData {
             key: self.full_key(key),
             bytes: response.body,
+            etag: header_value(&response.headers, "etag"),
+            content_sha256: header_value(&response.headers, "x-amz-meta-lore-mesh-content-sha256")
+                .map(|value| value.to_string()),
+        })
+    }
+
+    /// Fetch an inclusive byte range. Used to inspect small bundle headers
+    /// without buffering a large multipart object.
+    pub fn get_object_range(
+        &self,
+        key: &str,
+        start: u64,
+        end_inclusive: u64,
+    ) -> Result<ObjectData, ObjectStoreError> {
+        if start > end_inclusive {
+            return Err(ObjectStoreError::InvalidConfig(
+                "range start must not exceed range end".to_string(),
+            ));
+        }
+        let range = format!("bytes={start}-{end_inclusive}");
+        let response = self.execute_with_headers(
+            "GET",
+            key,
+            &[],
+            &[],
+            None,
+            &[],
+            &[("range", &range)],
+        )?;
+        let expected = (end_inclusive - start + 1) as usize;
+        let mut bytes = response.body;
+        if response.status == 200 && bytes.len() > expected {
+            bytes.truncate(expected);
+        }
+        Ok(ObjectData {
+            key: self.full_key(key),
+            bytes,
             etag: header_value(&response.headers, "etag"),
             content_sha256: header_value(&response.headers, "x-amz-meta-lore-mesh-content-sha256")
                 .map(|value| value.to_string()),
@@ -522,6 +733,187 @@ impl S3Client {
         }
         Ok(out)
     }
+
+    pub fn create_multipart_upload(
+        &self,
+        key: &str,
+        content_type: &str,
+        metadata: &[(String, String)],
+    ) -> Result<String, ObjectStoreError> {
+        let query = vec![("uploads".to_string(), String::new())];
+        let response = self.execute(
+            "POST",
+            key,
+            &query,
+            &[],
+            Some(content_type),
+            metadata,
+        )?;
+        let body = String::from_utf8_lossy(&response.body);
+        xml_value(&body, "UploadId")
+            .or_else(|| xml_value(&body, "UploadID"))
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| {
+                ObjectStoreError::Transport(
+                    "CreateMultipartUpload response is missing UploadId".to_string(),
+                )
+            })
+    }
+
+    pub fn upload_part(
+        &self,
+        key: &str,
+        upload_id: &str,
+        part_number: u32,
+        body: &[u8],
+    ) -> Result<UploadedPart, ObjectStoreError> {
+        if upload_id.trim().is_empty() {
+            return Err(ObjectStoreError::InvalidConfig(
+                "multipart upload id must not be empty".to_string(),
+            ));
+        }
+        if !(1..=10_000).contains(&part_number) {
+            return Err(ObjectStoreError::InvalidConfig(
+                "multipart part number must be between 1 and 10000".to_string(),
+            ));
+        }
+        let query = vec![
+            ("partNumber".to_string(), part_number.to_string()),
+            ("uploadId".to_string(), upload_id.to_string()),
+        ];
+        let response = self.execute(
+            "PUT",
+            key,
+            &query,
+            body,
+            Some("application/octet-stream"),
+            &[],
+        )?;
+        let etag = header_value(&response.headers, "etag").ok_or_else(|| {
+            ObjectStoreError::Transport(format!(
+                "UploadPart {part_number} response is missing ETag"
+            ))
+        })?;
+        Ok(UploadedPart {
+            part_number,
+            etag: normalize_etag(&etag),
+            size: body.len() as u64,
+        })
+    }
+
+    pub fn list_multipart_parts(
+        &self,
+        key: &str,
+        upload_id: &str,
+    ) -> Result<Vec<UploadedPart>, ObjectStoreError> {
+        if upload_id.trim().is_empty() {
+            return Err(ObjectStoreError::InvalidConfig(
+                "multipart upload id must not be empty".to_string(),
+            ));
+        }
+        let mut out = Vec::new();
+        let mut marker: Option<String> = None;
+        loop {
+            let mut query = vec![
+                ("uploadId".to_string(), upload_id.to_string()),
+                ("max-parts".to_string(), "1000".to_string()),
+            ];
+            if let Some(marker) = &marker {
+                query.push(("part-number-marker".to_string(), marker.clone()));
+            }
+            let response = self.execute("GET", key, &query, &[], None, &[])?;
+            let text = String::from_utf8_lossy(&response.body).to_string();
+            out.extend(parse_parts(&text));
+            let truncated = xml_value(&text, "IsTruncated")
+                .map(|value| value.eq_ignore_ascii_case("true"))
+                .unwrap_or(false);
+            if !truncated {
+                break;
+            }
+            match xml_value(&text, "NextPartNumberMarker") {
+                Some(next) if !next.is_empty() => marker = Some(next),
+                _ => break,
+            }
+        }
+        out.sort_by_key(|part| part.part_number);
+        out.dedup_by_key(|part| part.part_number);
+        Ok(out)
+    }
+
+    pub fn complete_multipart_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+        parts: &[UploadedPart],
+    ) -> Result<Option<String>, ObjectStoreError> {
+        if upload_id.trim().is_empty() {
+            return Err(ObjectStoreError::InvalidConfig(
+                "multipart upload id must not be empty".to_string(),
+            ));
+        }
+        if parts.is_empty() {
+            return Err(ObjectStoreError::InvalidConfig(
+                "multipart completion requires at least one part".to_string(),
+            ));
+        }
+        let mut xml = String::from("<CompleteMultipartUpload>");
+        for part in parts {
+            xml.push_str("<Part><PartNumber>");
+            xml.push_str(&part.part_number.to_string());
+            xml.push_str("</PartNumber><ETag>");
+            xml.push_str(&xml_escape(&format!(
+                "\"{}\"",
+                part.etag.trim_matches('"')
+            )));
+            xml.push_str("</ETag></Part>");
+        }
+        xml.push_str("</CompleteMultipartUpload>");
+        let query = vec![("uploadId".to_string(), upload_id.to_string())];
+        let response = self.execute(
+            "POST",
+            key,
+            &query,
+            xml.as_bytes(),
+            Some("application/xml"),
+            &[],
+        )?;
+        let text = String::from_utf8_lossy(&response.body);
+        if text.contains("<Error>") {
+            let code = xml_value(&text, "Code").unwrap_or_else(|| "Unknown".to_string());
+            let message =
+                xml_value(&text, "Message").unwrap_or_else(|| "multipart completion failed".into());
+            return Err(ObjectStoreError::Status {
+                status: response.status,
+                code,
+                message,
+            });
+        }
+        Ok(header_value(&response.headers, "etag")
+            .or_else(|| xml_value(&text, "ETag")))
+    }
+
+    pub fn abort_multipart_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+    ) -> Result<(), ObjectStoreError> {
+        if upload_id.trim().is_empty() {
+            return Err(ObjectStoreError::InvalidConfig(
+                "multipart upload id must not be empty".to_string(),
+            ));
+        }
+        let query = vec![("uploadId".to_string(), upload_id.to_string())];
+        match self.execute("DELETE", key, &query, &[], None, &[]) {
+            Ok(_) => Ok(()),
+            Err(ObjectStoreError::NotFound(_)) => Ok(()),
+            Err(ObjectStoreError::Status {
+                status: 404,
+                code,
+                ..
+            }) if code == "NoSuchUpload" => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 fn header_value(headers: &[(String, String)], name: &str) -> Option<String> {
@@ -529,6 +921,10 @@ fn header_value(headers: &[(String, String)], name: &str) -> Option<String> {
         .iter()
         .find(|(key, _)| key.eq_ignore_ascii_case(name))
         .map(|(_, value)| value.trim_matches('"').to_string())
+}
+
+fn normalize_etag(value: &str) -> String {
+    value.trim().trim_matches('"').to_string()
 }
 
 fn is_safe_retry_method(method: &str) -> bool {
@@ -588,6 +984,41 @@ fn parse_list_entries(xml: &str) -> Vec<ObjectInfo> {
         cursor = end;
     }
     out
+}
+
+fn parse_parts(xml: &str) -> Vec<UploadedPart> {
+    let mut out = Vec::new();
+    let mut cursor = 0usize;
+    while let Some(start) = xml[cursor..].find("<Part>") {
+        let start = cursor + start;
+        let end = match xml[start..].find("</Part>") {
+            Some(index) => start + index,
+            None => break,
+        };
+        let entry = &xml[start..end];
+        if let (Some(part_number), Some(etag)) = (
+            xml_value(entry, "PartNumber").and_then(|value| value.parse::<u32>().ok()),
+            xml_value(entry, "ETag"),
+        ) {
+            let size = xml_value(entry, "Size")
+                .and_then(|value| value.parse::<u64>().ok())
+                .unwrap_or(0);
+            out.push(UploadedPart {
+                part_number,
+                etag: normalize_etag(&etag),
+                size,
+            });
+        }
+        cursor = end;
+    }
+    out
+}
+
+fn xml_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn default_endpoint(provider: Provider, region: &str) -> Result<Endpoint, ObjectStoreError> {

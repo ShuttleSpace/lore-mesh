@@ -65,6 +65,29 @@ impl Identity {
 }
 
 #[derive(Clone, Debug)]
+pub struct BrowserSession {
+    pub identity_id: String,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+impl BrowserSession {
+    pub fn to_json(&self) -> Json {
+        Json::obj(vec![
+            ("identity_id", s(&self.identity_id)),
+            ("created_at", Json::Num(self.created_at)),
+            ("expires_at", Json::Num(self.expires_at)),
+        ])
+    }
+    pub fn from_json(v: &Json) -> Self {
+        Self {
+            identity_id: get_str(v, "identity_id"),
+            created_at: v.get_i64("created_at").unwrap_or(0),
+            expires_at: v.get_i64("expires_at").unwrap_or(0),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Device {
     pub device_id: String,
     pub subject: String,

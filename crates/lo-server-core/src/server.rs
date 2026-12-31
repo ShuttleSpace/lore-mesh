@@ -12,7 +12,9 @@ use lo_domain::{
 };
 use lo_host::LocalHost;
 use lo_remote_objectstore::{
-    parse_target, Credentials, ObjectInfo, ObjectStoreError, ObjectStorePeer, PeerLayout, Provider,
+    parse_target, Credentials, IndexLease, IndexLeaseHandle, MultipartUpload, ObjectInfo,
+    ObjectStoreError, ObjectStorePeer, PeerLayout, Provider, RepoIndexEntry, RepoIndexHandle,
+    UploadedPart, DEFAULT_INDEX_LEASE_TTL_MS,
 };
 use rustls::{ServerConfig as TlsServerConfig, ServerConnection, StreamOwned};
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const CONTRACT_VERSION: &str = "1.0.0";
 pub const CONTROL_DB_FILE: &str = "state.db";
@@ -50,6 +52,9 @@ const SSE_MAX_SECONDS: u64 = 30;
 const DEFAULT_GATEWAY_PRESIGN_SECONDS: u64 = 900;
 const MAX_GATEWAY_PRESIGN_SECONDS: u64 = 3600;
 const WASM_BUNDLE_MAGIC: &[u8; 8] = b"LMWB1\0\0\0";
+const BROWSER_SESSION_COOKIE: &str = "lore_mesh_session";
+const BROWSER_SESSION_HEADER: &str = "x-lore-mesh-session";
+const BROWSER_SESSION_TTL_SECONDS: i64 = 7 * 24 * 60 * 60;
 
 #[derive(Clone)]
 pub struct ObjectStoreGatewayConfig {
@@ -377,6 +382,13 @@ impl HttpRequest {
         h.strip_prefix("Bearer ")
             .or_else(|| h.strip_prefix("bearer "))
     }
+    pub fn cookie(&self, name: &str) -> Option<&str> {
+        let header = self.headers.get("cookie")?;
+        header.split(';').find_map(|pair| {
+            let (key, value) = pair.trim().split_once('=')?;
+            (key == name && !value.is_empty()).then_some(value)
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -494,6 +506,8 @@ pub struct OidcConfig {
 pub struct WebState {
     pub identities: BTreeMap<String, Identity>,
     pub tokens: BTreeMap<String, String>, // sha256(token) -> identity_id
+    pub browser_sessions: BTreeMap<String, BrowserSession>, // sha256(cookie) -> session
+    pub browser_origin_allowlist: Vec<String>, // runtime config, never persisted
     pub devices: BTreeMap<String, Device>,
     pub orgs: BTreeMap<String, Org>,
     pub teams: BTreeMap<String, Team>,
@@ -519,6 +533,8 @@ impl WebState {
         Self {
             identities: BTreeMap::new(),
             tokens: BTreeMap::new(),
+            browser_sessions: BTreeMap::new(),
+            browser_origin_allowlist: Vec::new(),
             devices: BTreeMap::new(),
             orgs: BTreeMap::new(),
             teams: BTreeMap::new(),
@@ -553,6 +569,15 @@ impl WebState {
             (
                 "tokens",
                 Json::Obj(self.tokens.iter().map(|(k, v)| (k.clone(), s(v))).collect()),
+            ),
+            (
+                "browser_sessions",
+                Json::Obj(
+                    self.browser_sessions
+                        .iter()
+                        .map(|(hash, session)| (hash.clone(), session.to_json()))
+                        .collect(),
+                ),
             ),
             (
                 "devices",
@@ -624,6 +649,14 @@ impl WebState {
             for (k, x) in o {
                 if let Some(sv) = x.as_str() {
                     st.tokens.insert(k.clone(), sv.to_string());
+                }
+            }
+        }
+        if let Some(Json::Obj(o)) = v.get("browser_sessions") {
+            for (hash, x) in o {
+                let session = BrowserSession::from_json(x);
+                if !session.identity_id.is_empty() {
+                    st.browser_sessions.insert(hash.clone(), session);
                 }
             }
         }
@@ -739,6 +772,15 @@ fn control_entries(st: &WebState) -> BTreeMap<(String, String), String> {
     for (k, v) in &st.tokens {
         out.insert(("control.token".to_string(), k.clone()), Json::s(v).dump());
     }
+    for (hash, session) in &st.browser_sessions {
+        out.insert(
+            (
+                "control.browser_session".to_string(),
+                hash.clone(),
+            ),
+            session.to_json().dump(),
+        );
+    }
     for (id, x) in &st.devices {
         out.insert(
             ("control.device".to_string(), id.clone()),
@@ -851,6 +893,18 @@ fn load_partitioned_web_state(
             .as_str()
             .ok_or_else(|| "token entry is not a string".to_string())?;
         st.tokens.insert(rec.aggregate_id.clone(), id.to_string());
+    }
+    for rec in store
+        .list_aggregates("control.browser_session")
+        .map_err(|e| format!("load browser sessions: {e}"))?
+    {
+        let v =
+            json::parse(&rec.state_json).map_err(|e| format!("parse browser session: {e}"))?;
+        let session = BrowserSession::from_json(&v);
+        if !session.identity_id.is_empty() {
+            st.browser_sessions
+                .insert(rec.aggregate_id.clone(), session);
+        }
     }
     for rec in store
         .list_aggregates("control.device")
@@ -1634,6 +1688,7 @@ impl Server {
             sync_dir(&config.state_dir).map_err(|e| format!("sync state dir: {e}"))?;
             ws
         };
+        st.browser_origin_allowlist = config.cors_allow_origins.clone();
         if audit_path.exists() {
             private_file(&audit_path)?;
         }
@@ -2751,21 +2806,7 @@ fn verify_oidc_token(st: &WebState, oidc: &OidcConfig, token: &str) -> ApiResult
         .cloned()
         .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "OIDC identity not provisioned"))
 }
-fn authenticate(st: &WebState, req: &HttpRequest) -> ApiResult<Identity> {
-    let token = req
-        .bearer()
-        .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "missing bearer token"))?;
-    let hash = sha256_hex(token.as_bytes());
-    let ident = if let Some(id) = st.tokens.get(&hash) {
-        st.identities
-            .get(id)
-            .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "unknown identity"))?
-            .clone()
-    } else if let Some(oidc) = &st.oidc {
-        verify_oidc_token(st, oidc, token)?
-    } else {
-        return Err(ApiError::new(401, "UNAUTHENTICATED", "invalid token"));
-    };
+fn validate_active_identity(st: &WebState, ident: Identity) -> ApiResult<Identity> {
     if let Some(exp) = ident.expires_at {
         if exp <= now_secs() {
             return Err(ApiError::new(
@@ -2790,6 +2831,91 @@ fn authenticate(st: &WebState, req: &HttpRequest) -> ApiResult<Identity> {
         ));
     }
     Ok(ident)
+}
+
+fn authenticate_bearer(st: &WebState, req: &HttpRequest) -> ApiResult<Identity> {
+    let token = req
+        .bearer()
+        .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "missing bearer token"))?;
+    let hash = sha256_hex(token.as_bytes());
+    let ident = if let Some(id) = st.tokens.get(&hash) {
+        st.identities
+            .get(id)
+            .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "unknown identity"))?
+            .clone()
+    } else if let Some(oidc) = &st.oidc {
+        verify_oidc_token(st, oidc, token)?
+    } else {
+        return Err(ApiError::new(401, "UNAUTHENTICATED", "invalid token"));
+    };
+    validate_active_identity(st, ident)
+}
+
+fn browser_origin_allowed(st: &WebState, req: &HttpRequest) -> bool {
+    let Some(origin) = req.headers.get("origin") else {
+        return false;
+    };
+    st.browser_origin_allowlist
+        .iter()
+        .any(|allowed| allowed != "*" && allowed == origin)
+}
+
+fn authenticate_browser_session(st: &WebState, req: &HttpRequest) -> ApiResult<Identity> {
+    if !browser_origin_allowed(st, req) {
+        return Err(ApiError::new(
+            403,
+            "ORIGIN_NOT_ALLOWED",
+            "browser session requires an explicitly allowed origin",
+        ));
+    }
+    if !matches!(req.method.as_str(), "GET" | "HEAD" | "OPTIONS")
+        && req
+            .headers
+            .get(BROWSER_SESSION_HEADER)
+            .map(String::as_str)
+            != Some("1")
+    {
+        return Err(ApiError::new(
+            403,
+            "CSRF_HEADER_REQUIRED",
+            "browser session writes require x-lore-mesh-session: 1",
+        ));
+    }
+    let token = req
+        .cookie(BROWSER_SESSION_COOKIE)
+        .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "missing session cookie"))?;
+    let hash = sha256_hex(token.as_bytes());
+    let session = st
+        .browser_sessions
+        .get(&hash)
+        .ok_or_else(|| ApiError::new(401, "SESSION_INVALID", "browser session is invalid"))?;
+    if session.expires_at <= now_secs() {
+        return Err(ApiError::new(
+            401,
+            "SESSION_EXPIRED",
+            "browser session expired",
+        ));
+    }
+    let ident = st
+        .identities
+        .get(&session.identity_id)
+        .cloned()
+        .ok_or_else(|| ApiError::new(401, "UNAUTHENTICATED", "unknown identity"))?;
+    validate_active_identity(st, ident)
+}
+
+fn authenticate(st: &WebState, req: &HttpRequest) -> ApiResult<Identity> {
+    if req.bearer().is_some() {
+        return authenticate_bearer(st, req);
+    }
+    if req.cookie(BROWSER_SESSION_COOKIE).is_some() {
+        return authenticate_browser_session(st, req);
+    }
+    Err(ApiError::new(
+        401,
+        "UNAUTHENTICATED",
+        "missing bearer token or browser session",
+    ))
 }
 fn is_admin(i: &Identity) -> bool {
     i.scopes.iter().any(|s| s == "admin" || s == "org:admin")
@@ -2831,6 +2957,21 @@ fn gateway_objectstore_error(error: ObjectStoreError) -> ApiError {
     let message = error.message();
     match error {
         ObjectStoreError::NotFound(_) => ApiError::new(404, "BUNDLE_NOT_FOUND", message),
+        ObjectStoreError::PreconditionFailed(_) => {
+            ApiError::new(409, "OBJECTSTORE_CONFLICT", message).retryable()
+        }
+        ObjectStoreError::LeaseUnavailable {
+            owner,
+            expires_at_ms,
+        } => ApiError::new(
+            409,
+            "OBJECTSTORE_LEASE_UNAVAILABLE",
+            format!("object-store lease is held by {owner} until {expires_at_ms}"),
+        )
+        .retryable(),
+        ObjectStoreError::LeaseLost(_) => {
+            ApiError::new(409, "OBJECTSTORE_LEASE_LOST", message).retryable()
+        }
         ObjectStoreError::InvalidName(_) | ObjectStoreError::InvalidConfig(_) => {
             ApiError::new(400, "INVALID_OBJECTSTORE_REQUEST", message)
         }
@@ -2845,6 +2986,13 @@ fn gateway_objectstore_error(error: ObjectStoreError) -> ApiError {
         ObjectStoreError::Transport(_) => {
             ApiError::new(503, "OBJECTSTORE_UNAVAILABLE", message).retryable()
         }
+        ObjectStoreError::Status {
+            status: 404,
+            code,
+            message,
+        } if code == "NoSuchUpload" => {
+            ApiError::new(404, "MULTIPART_UPLOAD_NOT_FOUND", message)
+        }
         ObjectStoreError::Status { status, .. }
             if status == 429 || status >= 500 =>
         {
@@ -2854,6 +3002,164 @@ fn gateway_objectstore_error(error: ObjectStoreError) -> ApiError {
             ApiError::new(502, "OBJECTSTORE_ERROR", format!("{code}: {message}"))
         }
     }
+}
+
+fn gateway_lease_json(lease: &IndexLease) -> Json {
+    Json::obj(vec![
+        ("schema_version", Json::Num(lease.schema_version as i64)),
+        ("repo_id", s(&lease.repo_id)),
+        ("owner", s(&lease.owner)),
+        ("fencing_token", Json::Num(lease.fencing_token as i64)),
+        ("acquired_at_ms", Json::Num(lease.acquired_at_ms as i64)),
+        ("expires_at_ms", Json::Num(lease.expires_at_ms as i64)),
+        ("released", Json::Bool(lease.released)),
+    ])
+}
+
+fn gateway_lease_handle_json(handle: &IndexLeaseHandle) -> Json {
+    Json::obj(vec![
+        ("lease", gateway_lease_json(&handle.lease)),
+        ("etag", s(&handle.etag)),
+    ])
+}
+
+fn parse_gateway_lease_handle(body: &Json) -> ApiResult<IndexLeaseHandle> {
+    let lease_json = body
+        .get_obj("lease")
+        .ok_or_else(|| ApiError::new(400, "VALIDATION", "field 'lease' is required"))?;
+    let schema_version = lease_json
+        .get_i64("schema_version")
+        .filter(|value| *value > 0)
+        .ok_or_else(|| ApiError::new(400, "VALIDATION", "lease.schema_version is required"))?
+        as u32;
+    let owner = need_str(lease_json, "owner")?.to_string();
+    let repo_id = need_str(lease_json, "repo_id")?.to_string();
+    let fencing_token = lease_json
+        .get_i64("fencing_token")
+        .filter(|value| *value > 0)
+        .ok_or_else(|| ApiError::new(400, "VALIDATION", "lease.fencing_token is required"))?
+        as u64;
+    let acquired_at_ms = lease_json
+        .get_i64("acquired_at_ms")
+        .filter(|value| *value >= 0)
+        .ok_or_else(|| ApiError::new(400, "VALIDATION", "lease.acquired_at_ms is required"))?
+        as u64;
+    let expires_at_ms = lease_json
+        .get_i64("expires_at_ms")
+        .filter(|value| *value >= 0)
+        .ok_or_else(|| ApiError::new(400, "VALIDATION", "lease.expires_at_ms is required"))?
+        as u64;
+    let released = lease_json.get_bool("released").unwrap_or(false);
+    let etag = need_str(body, "etag")?.to_string();
+    Ok(IndexLeaseHandle {
+        lease: IndexLease {
+            schema_version,
+            repo_id,
+            owner,
+            fencing_token,
+            acquired_at_ms,
+            expires_at_ms,
+            released,
+        },
+        etag,
+    })
+}
+
+fn gateway_index_entry_json(entry: &RepoIndexEntry) -> Json {
+    Json::obj(vec![
+        ("name", s(&entry.name)),
+        ("key", s(&entry.key)),
+        ("size", Json::Num(entry.size as i64)),
+        (
+            "content_sha256",
+            entry
+                .content_sha256
+                .as_ref()
+                .map(|hash| s(hash))
+                .unwrap_or(Json::Null),
+        ),
+        ("updated_at_ms", Json::Num(entry.updated_at_ms as i64)),
+    ])
+}
+
+fn gateway_index_handle_json(handle: &RepoIndexHandle) -> Json {
+    let replicas = handle
+        .index
+        .replicas
+        .iter()
+        .map(|(replica, entry)| (replica.clone(), gateway_index_entry_json(entry)))
+        .collect();
+    Json::obj(vec![
+        (
+            "index",
+            Json::obj(vec![
+                (
+                    "schema_version",
+                    Json::Num(handle.index.schema_version as i64),
+                ),
+                ("repo_id", s(&handle.index.repo_id)),
+                ("revision", Json::Num(handle.index.revision as i64)),
+                (
+                    "updated_at_ms",
+                    Json::Num(handle.index.updated_at_ms as i64),
+                ),
+                ("replicas", Json::Obj(replicas)),
+            ]),
+        ),
+        (
+            "etag",
+            handle
+                .etag
+                .as_ref()
+                .map(|etag| s(etag))
+                .unwrap_or(Json::Null),
+        ),
+    ])
+}
+
+fn gateway_multipart_parts(body: &Json) -> ApiResult<Vec<UploadedPart>> {
+    let items = body
+        .get_arr("parts")
+        .ok_or_else(|| ApiError::new(400, "VALIDATION", "field 'parts' is required"))?;
+    if items.is_empty() || items.len() > 10_000 {
+        return Err(ApiError::new(
+            400,
+            "VALIDATION",
+            "field 'parts' must contain 1..10000 entries",
+        ));
+    }
+    let mut parts = Vec::with_capacity(items.len());
+    for item in items {
+        let part_number = item
+            .get_i64("part_number")
+            .filter(|value| (1..=10_000).contains(value))
+            .ok_or_else(|| {
+                ApiError::new(400, "VALIDATION", "part_number must be in 1..10000")
+            })? as u32;
+        let etag = need_str(item, "etag")?.to_string();
+        let size = item
+            .get_i64("size")
+            .filter(|value| *value >= 0)
+            .ok_or_else(|| ApiError::new(400, "VALIDATION", "part size must be non-negative"))?
+            as u64;
+        parts.push(UploadedPart {
+            part_number,
+            etag,
+            size,
+        });
+    }
+    parts.sort_by_key(|part| part.part_number);
+    if parts
+        .windows(2)
+        .any(|pair| pair[0].part_number == pair[1].part_number)
+    {
+        return Err(ApiError::new(
+            400,
+            "VALIDATION",
+            "duplicate multipart part number",
+        ));
+    }
+    Ok(parts)
 }
 
 fn batch_item_error(code: &str, category: &str, message: impl Into<String>) -> Json {
@@ -3268,6 +3574,12 @@ fn optional_str(v: &Json, key: &str) -> Option<String> {
 fn now() -> i64 {
     now_secs()
 }
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis().min(u64::MAX as u128) as u64)
+        .unwrap_or(0)
+}
 fn ref_key(repo: &str, branch: &str) -> String {
     format!("{repo}\n{branch}")
 }
@@ -3356,6 +3668,15 @@ impl Server {
         if let Some(origin) = self.cors_origin(req) {
             resp.headers
                 .push(("access-control-allow-origin".into(), origin));
+            if self
+                .config
+                .cors_allow_origins
+                .iter()
+                .any(|entry| entry != "*" && Some(entry.as_str()) == req.headers.get("origin").map(String::as_str))
+            {
+                resp.headers
+                    .push(("access-control-allow-credentials".into(), "true".into()));
+            }
             resp.headers.push((
                 "access-control-expose-headers".into(),
                 "x-operation-id, etag, x-lore-mesh-content-sha256, retry-after".into(),
@@ -3374,22 +3695,33 @@ impl Server {
             .headers
             .get("access-control-request-headers")
             .cloned()
-            .unwrap_or_else(|| "authorization, content-type, x-operation-id".to_string());
+            .unwrap_or_else(|| {
+                "authorization, content-type, x-operation-id, x-lore-mesh-session".to_string()
+            });
+        let explicit_origin = self
+            .config
+            .cors_allow_origins
+            .iter()
+            .any(|entry| entry != "*" && entry == &origin);
+        let mut headers = vec![
+            ("access-control-allow-origin".into(), origin),
+            (
+                "access-control-allow-methods".into(),
+                "GET, POST, PUT, PATCH, DELETE, OPTIONS".into(),
+            ),
+            ("access-control-allow-headers".into(), allow_headers),
+            ("access-control-max-age".into(), "600".into()),
+            (
+                "vary".into(),
+                "Origin, Access-Control-Request-Method, Access-Control-Request-Headers".into(),
+            ),
+        ];
+        if explicit_origin {
+            headers.push(("access-control-allow-credentials".into(), "true".into()));
+        }
         Some(HttpResponse {
             status: 204,
-            headers: vec![
-                ("access-control-allow-origin".into(), origin),
-                (
-                    "access-control-allow-methods".into(),
-                    "GET, POST, PUT, PATCH, DELETE, OPTIONS".into(),
-                ),
-                ("access-control-allow-headers".into(), allow_headers),
-                ("access-control-max-age".into(), "600".into()),
-                (
-                    "vary".into(),
-                    "Origin, Access-Control-Request-Method, Access-Control-Request-Headers".into(),
-                ),
-            ],
+            headers,
             body: vec![],
             sse_since: None,
         })
@@ -3397,7 +3729,12 @@ impl Server {
 
     fn route(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
         let path = req.path.split('?').next().unwrap_or(&req.path);
-        let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+        let decoded_segs: Vec<String> = path
+            .split('/')
+            .filter(|segment| !segment.is_empty())
+            .map(percent_decode)
+            .collect();
+        let segs: Vec<&str> = decoded_segs.iter().map(String::as_str).collect();
         let method = req.method.as_str();
         match (method, segs.as_slice()) {
             ("GET", ["health"]) => Ok(HttpResponse::json(
@@ -3437,6 +3774,11 @@ impl Server {
                                 ("/version", op(&["get"])),
                                 ("/openapi.json", op(&["get"])),
                                 ("/v1/openapi.json", op(&["get"])),
+                                ("/v1/browser-sessions", op(&["post"])),
+                                (
+                                    "/v1/browser-sessions/current",
+                                    op(&["get", "delete"]),
+                                ),
                                 ("/v1/identities", op(&["get", "post"])),
                                 ("/v1/identities/{id}/revoke", op(&["post"])),
                                 ("/v1/whoami", op(&["get"])),
@@ -3460,6 +3802,30 @@ impl Server {
                                     op(&["get"]),
                                 ),
                                 (
+                                    "/v1/repositories/{repo_id}/object-bundles/index",
+                                    op(&["get"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/latest",
+                                    op(&["get"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/lease",
+                                    op(&["get"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/lease/acquire",
+                                    op(&["post"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/lease/renew",
+                                    op(&["post"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/lease/release",
+                                    op(&["post"]),
+                                ),
+                                (
                                     "/v1/repositories/{repo_id}/object-bundles/{replica_id}/latest",
                                     op(&["get"]),
                                 ),
@@ -3474,6 +3840,30 @@ impl Server {
                                 (
                                     "/v1/repositories/{repo_id}/object-bundles/{replica_id}/objects/{name}",
                                     op(&["get", "put"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/{replica_id}/objects/{name}/index",
+                                    op(&["post"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/{replica_id}/uploads",
+                                    op(&["post"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/{replica_id}/uploads/{upload_id}",
+                                    op(&["delete"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/{replica_id}/uploads/{upload_id}/parts",
+                                    op(&["get"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/{replica_id}/uploads/{upload_id}/parts/{part_number}/presign",
+                                    op(&["post"]),
+                                ),
+                                (
+                                    "/v1/repositories/{repo_id}/object-bundles/{replica_id}/uploads/{upload_id}/complete",
+                                    op(&["post"]),
                                 ),
                                 ("/v1/conflict-sessions", op(&["post"])),
                                 ("/v1/conflict-sessions/{session_id}", op(&["get"])),
@@ -3511,6 +3901,13 @@ impl Server {
                 ))
             }
             ("POST", ["v1", "identities"]) => self.create_identity(req),
+            ("POST", ["v1", "browser-sessions"]) => self.create_browser_session(req),
+            ("GET", ["v1", "browser-sessions", "current"]) => {
+                self.current_browser_session(req)
+            }
+            ("DELETE", ["v1", "browser-sessions", "current"]) => {
+                self.delete_browser_session(req)
+            }
             ("GET", ["v1", "identities"]) => {
                 let st = self.state.lock().unwrap();
                 let who = authenticate(&st, req)?;
@@ -3581,6 +3978,36 @@ impl Server {
             {
                 self.gateway_capabilities(req, id)
             }
+            ("GET", ["v1", "repositories", id, "object-bundles", "index"])
+                if segs.len() == 5 =>
+            {
+                self.gateway_repo_index(req, id)
+            }
+            ("GET", ["v1", "repositories", id, "object-bundles", "latest"])
+                if segs.len() == 5 =>
+            {
+                self.gateway_repo_latest(req, id)
+            }
+            ("GET", ["v1", "repositories", id, "object-bundles", "lease"])
+                if segs.len() == 5 =>
+            {
+                self.gateway_read_lease(req, id)
+            }
+            ("POST", ["v1", "repositories", id, "object-bundles", "lease", "acquire"])
+                if segs.len() == 6 =>
+            {
+                self.gateway_acquire_lease_endpoint(req, id)
+            }
+            ("POST", ["v1", "repositories", id, "object-bundles", "lease", "renew"])
+                if segs.len() == 6 =>
+            {
+                self.gateway_renew_lease_endpoint(req, id)
+            }
+            ("POST", ["v1", "repositories", id, "object-bundles", "lease", "release"])
+                if segs.len() == 6 =>
+            {
+                self.gateway_release_lease_endpoint(req, id)
+            }
             ("GET", ["v1", "repositories", id, "object-bundles", replica, "latest"])
                 if segs.len() == 6 =>
             {
@@ -3605,6 +4032,66 @@ impl Server {
                 if segs.len() == 7 =>
             {
                 self.gateway_download(req, id, replica, name)
+            }
+            (
+                "POST",
+                ["v1", "repositories", id, "object-bundles", replica, "objects", name, "index"],
+            ) if segs.len() == 8 => self.gateway_index_object(req, id, replica, name),
+            (
+                "POST",
+                ["v1", "repositories", id, "object-bundles", replica, "uploads"],
+            ) if segs.len() == 6 => self.gateway_multipart_start(req, id, replica),
+            (
+                "DELETE",
+                ["v1", "repositories", id, "object-bundles", replica, "uploads", upload_id],
+            ) if segs.len() == 7 => self.gateway_multipart_abort(req, id, replica, upload_id),
+            (
+                "GET",
+                [
+                    "v1",
+                    "repositories",
+                    id,
+                    "object-bundles",
+                    replica,
+                    "uploads",
+                    upload_id,
+                    "parts",
+                ],
+            ) if segs.len() == 8 => self.gateway_multipart_parts(req, id, replica, upload_id),
+            (
+                "POST",
+                [
+                    "v1",
+                    "repositories",
+                    id,
+                    "object-bundles",
+                    replica,
+                    "uploads",
+                    upload_id,
+                    "parts",
+                    part_number,
+                    "presign",
+                ],
+            ) if segs.len() == 10 => {
+                let part_number = part_number.parse::<u32>().map_err(|_| {
+                    ApiError::new(400, "VALIDATION", "part_number must be an integer")
+                })?;
+                self.gateway_multipart_presign_part(req, id, replica, upload_id, part_number)
+            }
+            (
+                "POST",
+                [
+                    "v1",
+                    "repositories",
+                    id,
+                    "object-bundles",
+                    replica,
+                    "uploads",
+                    upload_id,
+                    "complete",
+                ],
+            ) if segs.len() == 8 => {
+                self.gateway_multipart_complete(req, id, replica, upload_id)
             }
             ("GET", ["v1", "repositories", id, "branches"]) if segs.len() == 4 => {
                 self.list_branches(req, id)
@@ -4161,12 +4648,318 @@ impl Server {
         })
     }
 
+    fn create_browser_session(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let _ = body_json(req)?;
+        let mut st = self.state.lock().unwrap();
+        let who = authenticate_bearer(&st, req)?;
+        if !browser_origin_allowed(&st, req) {
+            return Err(ApiError::new(
+                403,
+                "ORIGIN_NOT_ALLOWED",
+                "browser sessions require an explicitly allowed CORS origin",
+            ));
+        }
+        let token = random_token("browser");
+        let created_at = now_secs();
+        let expires_at = created_at.saturating_add(BROWSER_SESSION_TTL_SECONDS);
+        let hash = sha256_hex(token.as_bytes());
+        st.browser_sessions.insert(
+            hash,
+            BrowserSession {
+                identity_id: who.identity_id.clone(),
+                created_at,
+                expires_at,
+            },
+        );
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            "browser.session.create",
+            &who.identity_id,
+            None,
+            "OK",
+            &who.identity_id,
+        )
+        .map_err(|error| ApiError::new(503, "AUDIT_UNAVAILABLE", error))?;
+        self.persist(&st)
+            .map_err(|error| ApiError::new(500, "PERSIST_FAILED", error))?;
+        let mut response = HttpResponse::json(
+            201,
+            Json::obj(vec![
+                ("authenticated", Json::Bool(true)),
+                ("credential", s("cookie")),
+                ("expires_at", Json::Num(expires_at)),
+            ]),
+        );
+        response
+            .headers
+            .push(("cache-control".into(), "no-store".into()));
+        response.headers.push((
+            "set-cookie".into(),
+            format!(
+                "{BROWSER_SESSION_COOKIE}={token}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age={BROWSER_SESSION_TTL_SECONDS}"
+            ),
+        ));
+        Ok(response)
+    }
+
+    fn current_browser_session(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let st = self.state.lock().unwrap();
+        let who = authenticate(&st, req)?;
+        let mut credential = "bearer";
+        let mut expires_at = None;
+        if let Some(token) = req.cookie(BROWSER_SESSION_COOKIE) {
+            let hash = sha256_hex(token.as_bytes());
+            if let Some(session) = st.browser_sessions.get(&hash) {
+                credential = "cookie";
+                expires_at = Some(session.expires_at);
+            }
+        }
+        Ok(Self::gateway_json(
+            200,
+            Json::obj(vec![
+                ("authenticated", Json::Bool(true)),
+                ("credential", s(credential)),
+                ("identity_id", s(&who.identity_id)),
+                (
+                    "expires_at",
+                    expires_at.map(Json::Num).unwrap_or(Json::Null),
+                ),
+            ]),
+        ))
+    }
+
+    fn delete_browser_session(&self, req: &HttpRequest) -> ApiResult<HttpResponse> {
+        let mut st = self.state.lock().unwrap();
+        let who = if req.bearer().is_some() {
+            authenticate_bearer(&st, req)?
+        } else {
+            authenticate_browser_session(&st, req)?
+        };
+        let removed = if let Some(token) = req.cookie(BROWSER_SESSION_COOKIE) {
+            let hash = sha256_hex(token.as_bytes());
+            if let Some(session) = st.browser_sessions.get(&hash) {
+                if req.bearer().is_some() && session.identity_id != who.identity_id {
+                    return Err(ApiError::new(
+                        403,
+                        "FORBIDDEN",
+                        "cannot revoke another identity's browser session",
+                    ));
+                }
+            }
+            st.browser_sessions.remove(&hash).is_some()
+        } else {
+            false
+        };
+        if removed {
+            self.append_audit(
+                &mut st,
+                &who.subject,
+                &who.kind,
+                "",
+                "browser.session.revoke",
+                &who.identity_id,
+                None,
+                "OK",
+                &who.identity_id,
+            )
+            .map_err(|error| ApiError::new(503, "AUDIT_UNAVAILABLE", error))?;
+            self.persist(&st)
+                .map_err(|error| ApiError::new(500, "PERSIST_FAILED", error))?;
+        }
+        let mut response = HttpResponse::json(
+            200,
+            Json::obj(vec![
+                ("authenticated", Json::Bool(false)),
+                ("revoked", Json::Bool(removed)),
+            ]),
+        );
+        response
+            .headers
+            .push(("cache-control".into(), "no-store".into()));
+        response.headers.push((
+            "set-cookie".into(),
+            format!(
+                "{BROWSER_SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0"
+            ),
+        ));
+        Ok(response)
+    }
+
     fn gateway_json(status: u16, body: Json) -> HttpResponse {
         let mut response = HttpResponse::json(status, body);
         response
             .headers
             .push(("cache-control".into(), "no-store".into()));
         response
+    }
+
+    fn gateway_expires(
+        &self,
+        body: &Json,
+        gateway: &ObjectStoreGatewayState,
+    ) -> ApiResult<u64> {
+        let expires = match body.get_i64("expires_seconds") {
+            Some(value) if value > 0 => value as u64,
+            Some(_) => {
+                return Err(ApiError::new(
+                    400,
+                    "VALIDATION",
+                    "field 'expires_seconds' must be greater than zero",
+                ))
+            }
+            None => gateway.default_presign_seconds,
+        };
+        if expires > gateway.max_presign_seconds {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                format!(
+                    "field 'expires_seconds' exceeds maximum {}",
+                    gateway.max_presign_seconds
+                ),
+            ));
+        }
+        Ok(expires)
+    }
+
+    fn gateway_multipart_upload(
+        gateway: &ObjectStoreGatewayState,
+        repo_id: &str,
+        replica: &str,
+        upload_id: &str,
+        name: &str,
+        content_sha256: &str,
+    ) -> ApiResult<MultipartUpload> {
+        let key = gateway
+            .peer
+            .layout()
+            .wasm_bundle_key(repo_id, replica, name)
+            .map_err(gateway_objectstore_error)?;
+        Ok(MultipartUpload {
+            repository: repo_id.to_string(),
+            replica: replica.to_string(),
+            name: name.to_string(),
+            key,
+            upload_id: upload_id.to_string(),
+            content_sha256: content_sha256.to_string(),
+        })
+    }
+
+    fn gateway_multipart_from_query(
+        req: &HttpRequest,
+        gateway: &ObjectStoreGatewayState,
+        repo_id: &str,
+        replica: &str,
+        upload_id: &str,
+    ) -> ApiResult<MultipartUpload> {
+        let name = req
+            .query
+            .get("name")
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| ApiError::new(400, "VALIDATION", "query field 'name' is required"))?;
+        let sha = req
+            .query
+            .get("content_sha256")
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| {
+                ApiError::new(
+                    400,
+                    "VALIDATION",
+                    "query field 'content_sha256' is required",
+                )
+            })?;
+        Self::gateway_multipart_upload(gateway, repo_id, replica, upload_id, name, sha)
+    }
+
+    fn gateway_acquire_lease(
+        gateway: &ObjectStoreGatewayState,
+        repo_id: &str,
+        owner: &str,
+    ) -> ApiResult<IndexLeaseHandle> {
+        gateway
+            .peer
+            .acquire_index_lease(repo_id, owner, DEFAULT_INDEX_LEASE_TTL_MS)
+            .map_err(gateway_objectstore_error)
+    }
+
+    fn gateway_release_lease(gateway: &ObjectStoreGatewayState, lease: &IndexLeaseHandle) {
+        let _ = gateway.peer.release_index_lease(lease);
+    }
+
+    fn gateway_index_bundle(
+        gateway: &ObjectStoreGatewayState,
+        lease: &IndexLeaseHandle,
+        repo_id: &str,
+        replica: &str,
+        name: &str,
+        bundle: &lo_remote_objectstore::PublishedBundle,
+    ) -> ApiResult<RepoIndexHandle> {
+        let key = gateway
+            .peer
+            .layout()
+            .wasm_bundle_key(repo_id, replica, name)
+            .map_err(gateway_objectstore_error)?;
+        let size = bundle.size;
+        let content_sha256 = bundle.content_sha256.clone();
+        let updated_at_ms = now_ms();
+        gateway
+            .peer
+            .update_wasm_repo_index(lease, |index| {
+                index.replicas.insert(
+                    replica.to_string(),
+                    RepoIndexEntry {
+                        name: name.to_string(),
+                        key: key.clone(),
+                        size,
+                        content_sha256: Some(content_sha256.clone()),
+                        updated_at_ms,
+                    },
+                );
+            })
+            .map_err(gateway_objectstore_error)
+    }
+
+    fn gateway_record_event(
+        &self,
+        who: &Identity,
+        repo_id: &str,
+        operation: &str,
+        resource: &str,
+        event_type: &str,
+        payload: Json,
+        req: &HttpRequest,
+    ) -> ApiResult<()> {
+        let operation_id = req
+            .headers
+            .get("x-operation-id")
+            .cloned()
+            .unwrap_or_default();
+        let mut st = self.state.lock().unwrap();
+        self.append_audit(
+            &mut st,
+            &who.subject,
+            &who.kind,
+            "",
+            operation,
+            resource,
+            Some(1),
+            "OK",
+            &operation_id,
+        )
+        .map_err(|error| ApiError::new(503, "AUDIT_UNAVAILABLE", error))?;
+        self.add_event(
+            &mut st,
+            event_type,
+            &operation_id,
+            Some(repo_id),
+            None,
+            payload,
+        )
+        .map_err(|error| ApiError::new(500, "PERSIST_FAILED", error))?;
+        Ok(())
     }
 
     fn gateway_capabilities(&self, req: &HttpRequest, repo_id: &str) -> ApiResult<HttpResponse> {
@@ -4188,6 +4981,18 @@ impl Server {
                 (
                     "max_presign_seconds",
                     Json::Num(gateway.max_presign_seconds as i64),
+                ),
+                ("multipart", Json::Bool(true)),
+                ("resumable", Json::Bool(true)),
+                ("mutable_index", Json::Bool(true)),
+                ("cross_replica_latest", Json::Bool(true)),
+                (
+                    "index_lease_ttl_ms",
+                    Json::Num(DEFAULT_INDEX_LEASE_TTL_MS as i64),
+                ),
+                (
+                    "browser_session_credentials",
+                    Json::Bool(!self.config.cors_allow_origins.is_empty()),
                 ),
                 ("max_bundle_bytes", Json::Num(self.config.max_body as i64)),
             ]),
@@ -4361,10 +5166,12 @@ impl Server {
             .layout()
             .wasm_bundle_key(repo_id, replica, name)
             .map_err(gateway_objectstore_error)?;
-        let published = gateway
+        let lease = Self::gateway_acquire_lease(gateway, repo_id, replica)?;
+        let indexed = gateway
             .peer
-            .publish_wasm_bundle(repo_id, replica, name, &req.body)
-            .map_err(gateway_objectstore_error)?;
+            .publish_indexed_wasm_bundle(repo_id, replica, name, &req.body, &lease);
+        Self::gateway_release_lease(gateway, &lease);
+        let published = indexed.map_err(gateway_objectstore_error)?.bundle;
         let payload = Json::obj(vec![
             ("repo_id", s(repo_id)),
             ("replica", s(replica)),
@@ -4373,35 +5180,15 @@ impl Server {
             ("size", Json::Num(published.size as i64)),
             ("content_sha256", s(&published.content_sha256)),
         ]);
-        let operation_id = req
-            .headers
-            .get("x-operation-id")
-            .cloned()
-            .unwrap_or_default();
-        {
-            let mut st = self.state.lock().unwrap();
-            self.append_audit(
-                &mut st,
-                &who.subject,
-                &who.kind,
-                "",
-                "objectstore.bundle.upload",
-                &published.key,
-                Some(1),
-                "OK",
-                &operation_id,
-            )
-            .map_err(|e| ApiError::new(503, "AUDIT_UNAVAILABLE", e))?;
-            self.add_event(
-                &mut st,
-                "objectstore.bundle.uploaded",
-                &operation_id,
-                Some(repo_id),
-                None,
-                payload.clone(),
-            )
-            .map_err(|e| ApiError::new(500, "PERSIST_FAILED", e))?;
-        }
+        self.gateway_record_event(
+            &who,
+            repo_id,
+            "objectstore.bundle.upload",
+            &published.key,
+            "objectstore.bundle.uploaded",
+            payload.clone(),
+            req,
+        )?;
         Ok(Self::gateway_json(
             201,
             Json::obj(vec![
@@ -4456,6 +5243,507 @@ impl Server {
             body: fetched.bytes,
             sse_since: None,
         })
+    }
+
+    fn gateway_repo_index(&self, req: &HttpRequest, repo_id: &str) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, false)?;
+        let gateway = self.gateway_state()?;
+        let handle = gateway
+            .peer
+            .read_wasm_repo_index(repo_id)
+            .map_err(gateway_objectstore_error)?;
+        Ok(Self::gateway_json(200, gateway_index_handle_json(&handle)))
+    }
+
+    fn gateway_repo_latest(&self, req: &HttpRequest, repo_id: &str) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, false)?;
+        let gateway = self.gateway_state()?;
+        let latest = gateway
+            .peer
+            .latest_wasm_bundle_across_replicas(repo_id)
+            .map_err(gateway_objectstore_error)?;
+        let Some(bundle) = latest else {
+            return Ok(Self::gateway_json(
+                200,
+                Json::obj(vec![
+                    ("object", Json::Null),
+                    ("replica", Json::Null),
+                    ("url", Json::Null),
+                ]),
+            ));
+        };
+        let name = bundle
+            .object
+            .key
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        let expires = gateway.default_presign_seconds;
+        let url = gateway
+            .peer
+            .client()
+            .presign_object_url("GET", &bundle.object.key, expires)
+            .map_err(gateway_objectstore_error)?;
+        Ok(Self::gateway_json(
+            200,
+            Json::obj(vec![
+                ("object", gateway_object_json(&bundle.object, &name)),
+                ("replica", s(&bundle.replica)),
+                ("url", s(url)),
+                ("expires_in", Json::Num(expires as i64)),
+                (
+                    "expires_at",
+                    Json::Num(now_secs().saturating_add(expires as i64)),
+                ),
+            ]),
+        ))
+    }
+
+    fn gateway_read_lease(&self, req: &HttpRequest, repo_id: &str) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, false)?;
+        let gateway = self.gateway_state()?;
+        let current = gateway
+            .peer
+            .read_index_lease(repo_id)
+            .map_err(gateway_objectstore_error)?;
+        let body = match current {
+            Some(handle) => gateway_lease_handle_json(&handle),
+            None => Json::obj(vec![
+                ("lease", Json::Null),
+                ("etag", Json::Null),
+            ]),
+        };
+        Ok(Self::gateway_json(200, body))
+    }
+
+    fn gateway_acquire_lease_endpoint(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+    ) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, true)?;
+        let body = body_json(req)?;
+        let owner = need_str(&body, "owner")?;
+        let ttl_ms = body
+            .get_i64("ttl_ms")
+            .map(|value| {
+                if value <= 0 {
+                    Err(ApiError::new(
+                        400,
+                        "VALIDATION",
+                        "field 'ttl_ms' must be positive",
+                    ))
+                } else {
+                    Ok(value as u64)
+                }
+            })
+            .transpose()?
+            .unwrap_or(DEFAULT_INDEX_LEASE_TTL_MS);
+        let gateway = self.gateway_state()?;
+        let handle = gateway
+            .peer
+            .acquire_index_lease(repo_id, owner, ttl_ms)
+            .map_err(gateway_objectstore_error)?;
+        Ok(Self::gateway_json(200, gateway_lease_handle_json(&handle)))
+    }
+
+    fn gateway_renew_lease_endpoint(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+    ) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, true)?;
+        let body = body_json(req)?;
+        let handle = parse_gateway_lease_handle(&body)?;
+        if handle.lease.repo_id != repo_id {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "lease repo_id does not match the request path",
+            ));
+        }
+        let ttl_ms = body
+            .get_i64("ttl_ms")
+            .map(|value| {
+                if value <= 0 {
+                    Err(ApiError::new(
+                        400,
+                        "VALIDATION",
+                        "field 'ttl_ms' must be positive",
+                    ))
+                } else {
+                    Ok(value as u64)
+                }
+            })
+            .transpose()?
+            .unwrap_or(DEFAULT_INDEX_LEASE_TTL_MS);
+        let gateway = self.gateway_state()?;
+        let renewed = gateway
+            .peer
+            .renew_index_lease(&handle, ttl_ms)
+            .map_err(gateway_objectstore_error)?;
+        Ok(Self::gateway_json(200, gateway_lease_handle_json(&renewed)))
+    }
+
+    fn gateway_release_lease_endpoint(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+    ) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, true)?;
+        let body = body_json(req)?;
+        let handle = parse_gateway_lease_handle(&body)?;
+        if handle.lease.repo_id != repo_id {
+            return Err(ApiError::new(
+                400,
+                "VALIDATION",
+                "lease repo_id does not match the request path",
+            ));
+        }
+        let gateway = self.gateway_state()?;
+        let released = gateway
+            .peer
+            .release_index_lease(&handle)
+            .map_err(gateway_objectstore_error)?;
+        Ok(Self::gateway_json(
+            200,
+            gateway_lease_handle_json(&released),
+        ))
+    }
+
+    fn gateway_index_object(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+        replica: &str,
+        name: &str,
+    ) -> ApiResult<HttpResponse> {
+        let who = self.gateway_auth(req, repo_id, true)?;
+        let gateway = self.gateway_state()?;
+        let fetched = gateway
+            .peer
+            .fetch_wasm_bundle(repo_id, replica, name)
+            .map_err(gateway_objectstore_error)?;
+        if fetched.bytes.len() < WASM_BUNDLE_MAGIC.len()
+            || &fetched.bytes[..WASM_BUNDLE_MAGIC.len()] != WASM_BUNDLE_MAGIC
+        {
+            return Err(ApiError::new(
+                502,
+                "OBJECTSTORE_INVALID_BUNDLE",
+                "stored object is not an LMWB1 bundle",
+            ));
+        }
+        let bundle = lo_remote_objectstore::PublishedBundle {
+            key: fetched.key,
+            size: fetched.bytes.len() as u64,
+            content_sha256: fetched.content_sha256,
+        };
+        let lease = Self::gateway_acquire_lease(gateway, repo_id, replica)?;
+        let indexed = Self::gateway_index_bundle(
+            gateway, &lease, repo_id, replica, name, &bundle,
+        );
+        Self::gateway_release_lease(gateway, &lease);
+        let index = indexed?;
+        let payload = Json::obj(vec![
+            ("repo_id", s(repo_id)),
+            ("replica", s(replica)),
+            ("name", s(name)),
+            ("key", s(&bundle.key)),
+            ("size", Json::Num(bundle.size as i64)),
+            ("content_sha256", s(&bundle.content_sha256)),
+        ]);
+        self.gateway_record_event(
+            &who,
+            repo_id,
+            "objectstore.bundle.index",
+            &bundle.key,
+            "objectstore.bundle.indexed",
+            payload.clone(),
+            req,
+        )?;
+        Ok(Self::gateway_json(
+            200,
+            Json::obj(vec![
+                ("indexed", Json::Bool(true)),
+                ("object", payload),
+                ("revision", Json::Num(index.index.revision as i64)),
+            ]),
+        ))
+    }
+
+    fn gateway_multipart_start(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+        replica: &str,
+    ) -> ApiResult<HttpResponse> {
+        let who = self.gateway_auth(req, repo_id, true)?;
+        let body = body_json(req)?;
+        let name = need_str(&body, "name")?;
+        let content_sha256 = need_str(&body, "content_sha256")?;
+        let gateway = self.gateway_state()?;
+        let upload = gateway
+            .peer
+            .start_wasm_multipart_upload(repo_id, replica, name, content_sha256)
+            .map_err(gateway_objectstore_error)?;
+        let payload = Json::obj(vec![
+            ("repo_id", s(repo_id)),
+            ("replica", s(replica)),
+            ("name", s(name)),
+            ("key", s(&upload.key)),
+            ("upload_id", s(&upload.upload_id)),
+            ("content_sha256", s(&upload.content_sha256)),
+        ]);
+        self.gateway_record_event(
+            &who,
+            repo_id,
+            "objectstore.multipart.start",
+            &upload.key,
+            "objectstore.multipart.started",
+            payload.clone(),
+            req,
+        )?;
+        Ok(Self::gateway_json(
+            201,
+            Json::obj(vec![
+                ("started", Json::Bool(true)),
+                ("repo_id", s(repo_id)),
+                ("replica", s(replica)),
+                ("name", s(name)),
+                ("key", s(&upload.key)),
+                ("upload_id", s(&upload.upload_id)),
+                ("content_sha256", s(&upload.content_sha256)),
+            ]),
+        ))
+    }
+
+    fn gateway_multipart_parts(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+        replica: &str,
+        upload_id: &str,
+    ) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, false)?;
+        let gateway = self.gateway_state()?;
+        let upload = Self::gateway_multipart_from_query(
+            req, gateway, repo_id, replica, upload_id,
+        )?;
+        let parts = gateway
+            .peer
+            .list_wasm_multipart_parts(&upload)
+            .map_err(gateway_objectstore_error)?;
+        let items = parts
+            .iter()
+            .map(|part| {
+                Json::obj(vec![
+                    ("part_number", Json::Num(part.part_number as i64)),
+                    ("etag", s(&part.etag)),
+                    ("size", Json::Num(part.size as i64)),
+                ])
+            })
+            .collect();
+        Ok(Self::gateway_json(
+            200,
+            Json::obj(vec![
+                ("upload_id", s(upload_id)),
+                ("name", s(&upload.name)),
+                ("content_sha256", s(&upload.content_sha256)),
+                ("parts", Json::Arr(items)),
+            ]),
+        ))
+    }
+
+    fn gateway_multipart_presign_part(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+        replica: &str,
+        upload_id: &str,
+        part_number: u32,
+    ) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, true)?;
+        let body = body_json(req)?;
+        let name = need_str(&body, "name")?;
+        let content_sha256 = need_str(&body, "content_sha256")?;
+        let gateway = self.gateway_state()?;
+        let upload = Self::gateway_multipart_upload(
+            gateway,
+            repo_id,
+            replica,
+            upload_id,
+            name,
+            content_sha256,
+        )?;
+        let expires = self.gateway_expires(&body, gateway)?;
+        let url = gateway
+            .peer
+            .presign_wasm_multipart_part_url(&upload, part_number, expires)
+            .map_err(gateway_objectstore_error)?;
+        Ok(Self::gateway_json(
+            200,
+            Json::obj(vec![
+                ("method", s("PUT")),
+                ("repo_id", s(repo_id)),
+                ("replica", s(replica)),
+                ("name", s(name)),
+                ("upload_id", s(upload_id)),
+                ("part_number", Json::Num(part_number as i64)),
+                ("url", s(url)),
+                ("expires_in", Json::Num(expires as i64)),
+                (
+                    "expires_at",
+                    Json::Num(now_secs().saturating_add(expires as i64)),
+                ),
+            ]),
+        ))
+    }
+
+    fn gateway_multipart_complete(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+        replica: &str,
+        upload_id: &str,
+    ) -> ApiResult<HttpResponse> {
+        let who = self.gateway_auth(req, repo_id, true)?;
+        let body = body_json(req)?;
+        let name = need_str(&body, "name")?;
+        let content_sha256 = need_str(&body, "content_sha256")?;
+        let parts = gateway_multipart_parts(&body)?;
+        let gateway = self.gateway_state()?;
+        let upload = Self::gateway_multipart_upload(
+            gateway,
+            repo_id,
+            replica,
+            upload_id,
+            name,
+            content_sha256,
+        )?;
+        let lease = Self::gateway_acquire_lease(gateway, repo_id, replica)?;
+        let mut reconciled = false;
+        let completed = match gateway
+            .peer
+            .complete_wasm_multipart_upload(&upload, &parts)
+        {
+            Ok(published) => published,
+            Err(ObjectStoreError::Status {
+                status: 404,
+                code,
+                ..
+            }) if code == "NoSuchUpload" => {
+                reconciled = true;
+                match gateway
+                    .peer
+                    .fetch_wasm_bundle(repo_id, replica, name)
+                {
+                    Ok(fetched) if fetched.content_sha256 == upload.content_sha256 => {
+                        lo_remote_objectstore::PublishedBundle {
+                            key: fetched.key,
+                            size: fetched.bytes.len() as u64,
+                            content_sha256: fetched.content_sha256,
+                        }
+                    }
+                    Ok(_) => {
+                        Self::gateway_release_lease(gateway, &lease);
+                        return Err(ApiError::new(
+                            409,
+                            "MULTIPART_INTEGRITY_MISMATCH",
+                            "completed multipart object does not match the requested SHA-256",
+                        ));
+                    }
+                    Err(error) => {
+                        Self::gateway_release_lease(gateway, &lease);
+                        return Err(gateway_objectstore_error(error));
+                    }
+                }
+            }
+            Err(error) => {
+                Self::gateway_release_lease(gateway, &lease);
+                return Err(gateway_objectstore_error(error));
+            }
+        };
+        let header = gateway
+            .peer
+            .client()
+            .get_object_range(&completed.key, 0, (WASM_BUNDLE_MAGIC.len() - 1) as u64);
+        match header {
+            Ok(header) if header.bytes == WASM_BUNDLE_MAGIC => {}
+            Ok(_) => {
+                Self::gateway_release_lease(gateway, &lease);
+                return Err(ApiError::new(
+                    502,
+                    "OBJECTSTORE_INVALID_BUNDLE",
+                    "completed object is not an LMWB1 bundle",
+                ));
+            }
+            Err(error) => {
+                Self::gateway_release_lease(gateway, &lease);
+                return Err(gateway_objectstore_error(error));
+            }
+        }
+        let indexed =
+            Self::gateway_index_bundle(gateway, &lease, repo_id, replica, name, &completed);
+        Self::gateway_release_lease(gateway, &lease);
+        let index = indexed?;
+        let payload = Json::obj(vec![
+            ("repo_id", s(repo_id)),
+            ("replica", s(replica)),
+            ("name", s(name)),
+            ("key", s(&completed.key)),
+            ("size", Json::Num(completed.size as i64)),
+            ("content_sha256", s(&completed.content_sha256)),
+            ("reconciled", Json::Bool(reconciled)),
+        ]);
+        self.gateway_record_event(
+            &who,
+            repo_id,
+            "objectstore.multipart.complete",
+            &completed.key,
+            "objectstore.bundle.uploaded",
+            payload.clone(),
+            req,
+        )?;
+        Ok(Self::gateway_json(
+            200,
+            Json::obj(vec![
+                ("completed", Json::Bool(true)),
+                ("reconciled", Json::Bool(reconciled)),
+                ("repo_id", s(repo_id)),
+                ("replica", s(replica)),
+                ("name", s(name)),
+                ("key", s(&completed.key)),
+                ("size", Json::Num(completed.size as i64)),
+                ("content_sha256", s(&completed.content_sha256)),
+                ("index_revision", Json::Num(index.index.revision as i64)),
+            ]),
+        ))
+    }
+
+    fn gateway_multipart_abort(
+        &self,
+        req: &HttpRequest,
+        repo_id: &str,
+        replica: &str,
+        upload_id: &str,
+    ) -> ApiResult<HttpResponse> {
+        self.gateway_auth(req, repo_id, true)?;
+        let gateway = self.gateway_state()?;
+        let upload = Self::gateway_multipart_from_query(
+            req, gateway, repo_id, replica, upload_id,
+        )?;
+        gateway
+            .peer
+            .abort_wasm_multipart_upload(&upload)
+            .map_err(gateway_objectstore_error)?;
+        Ok(Self::gateway_json(
+            200,
+            Json::obj(vec![
+                ("aborted", Json::Bool(true)),
+                ("upload_id", s(upload_id)),
+            ]),
+        ))
     }
 
     fn list_branches(&self, req: &HttpRequest, id: &str) -> ApiResult<HttpResponse> {

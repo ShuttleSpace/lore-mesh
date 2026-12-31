@@ -786,6 +786,8 @@ name = "lo-remote-objectstore"
 version = "0.1.0"
 dependencies = [
  "rustls",
+ "serde",
+ "serde_json",
  "sha2",
  "webpki-roots 0.26.11",
 ]

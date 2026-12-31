@@ -241,6 +241,8 @@
       "zstd"
     ],
     "lo-remote-objectstore": [
+      "serde",
+      "serde_json",
       "sha2",
       "rustls",
       "webpki-roots"

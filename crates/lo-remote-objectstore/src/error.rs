@@ -19,6 +19,15 @@ pub enum ObjectStoreError {
     },
     /// The object was not found.
     NotFound(String),
+    /// A conditional write lost a compare-and-swap race.
+    PreconditionFailed(String),
+    /// Another replica currently owns the repository coordination lease.
+    LeaseUnavailable {
+        owner: String,
+        expires_at_ms: u64,
+    },
+    /// The caller no longer owns the active coordination lease.
+    LeaseLost(String),
     /// The stored bytes did not match the hash recorded with the object.
     IntegrityMismatch {
         key: String,
@@ -36,6 +45,9 @@ impl ObjectStoreError {
             ObjectStoreError::Transport(_) => "TRANSPORT_ERROR",
             ObjectStoreError::Status { .. } => "REMOTE_STATUS",
             ObjectStoreError::NotFound(_) => "NOT_FOUND",
+            ObjectStoreError::PreconditionFailed(_) => "PRECONDITION_FAILED",
+            ObjectStoreError::LeaseUnavailable { .. } => "LEASE_UNAVAILABLE",
+            ObjectStoreError::LeaseLost(_) => "LEASE_LOST",
             ObjectStoreError::IntegrityMismatch { .. } => "INTEGRITY_MISMATCH",
         }
     }
@@ -45,10 +57,16 @@ impl ObjectStoreError {
             ObjectStoreError::InvalidConfig(m)
             | ObjectStoreError::InvalidName(m)
             | ObjectStoreError::Transport(m)
-            | ObjectStoreError::NotFound(m) => m.clone(),
+            | ObjectStoreError::NotFound(m)
+            | ObjectStoreError::PreconditionFailed(m)
+            | ObjectStoreError::LeaseLost(m) => m.clone(),
             ObjectStoreError::MissingCredentials => {
                 "no object store credentials configured".to_string()
             }
+            ObjectStoreError::LeaseUnavailable {
+                owner,
+                expires_at_ms,
+            } => format!("object store lease is held by {owner} until {expires_at_ms}"),
             ObjectStoreError::Status {
                 status,
                 code,

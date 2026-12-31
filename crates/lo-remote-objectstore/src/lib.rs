@@ -12,17 +12,27 @@
 
 mod error;
 mod http;
+mod index;
 mod peer;
 mod s3;
 mod sigv4;
 
 pub use error::ObjectStoreError;
 pub use http::{Endpoint, HttpResponse, TcpTransport, Transport};
-pub use peer::{
-    FetchedBundle, ObjectStorePeer, PeerLayout, PeerTarget, PublishedBundle, BUNDLE_CONTENT_TYPE,
-    CONTENT_SHA256_METADATA, DEFAULT_BASE_PREFIX,
+pub use index::{
+    IndexLease, IndexLeaseHandle, RepoIndex, RepoIndexEntry, INDEX_LEASE_SCHEMA_VERSION,
+    REPO_INDEX_SCHEMA_VERSION,
 };
-pub use s3::{Credentials, ObjectData, ObjectInfo, Provider, S3Client, S3Config};
+pub use peer::{
+    FetchedBundle, IndexedPublishedBundle, MultipartUpload, ObjectStorePeer, PeerLayout,
+    PeerTarget, PublishedBundle, ReplicaBundle, RepoIndexHandle, BUNDLE_CONTENT_TYPE,
+    CONTENT_SHA256_METADATA, DEFAULT_BASE_PREFIX, DEFAULT_INDEX_LEASE_TTL_MS,
+    MAX_INDEX_LEASE_TTL_MS,
+};
+pub use s3::{
+    Credentials, ObjectData, ObjectInfo, Provider, PutPrecondition, S3Client, S3Config,
+    UploadedPart,
+};
 pub use sigv4::sha256_hex as content_sha256_hex;
 
 /// Parse an `s3://bucket/prefix` peer target.
