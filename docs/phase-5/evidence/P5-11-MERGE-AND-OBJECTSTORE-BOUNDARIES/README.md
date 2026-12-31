@@ -55,3 +55,14 @@ See `docs/adr/ADR-020-browser-line-merge-policy.md` and
 - Large browser bundles are memory-buffered; streaming/multipart/resumable transport is deferred.
 - The browser presigned PUT does not attach optional S3 SHA-256 metadata under the current
   host-only signature; `LMWB1` manifest/object hashes remain authoritative.
+
+## Addendum 2026-12-31 — P5-12 superseding coverage
+
+Added by implementation agent Codex; independent reviewer: pending.
+
+The merged evidence for streaming OPFS export, S3 multipart/resumable uploads, a mutable
+repository index with ETag CAS + fencing lease, bounded real-disk browser tests and native storage
+usage metadata is recorded in `../P5-12-WEB-BACKGROUND-SYNC-MULTIPART-STORAGE/README.md`
+(`bounded-storage-result.json`, `objectstore-tests.log`, `server-conformance.log`, `cli-tests.log`).
+The original P5-11 limits and results above remain unchanged; real cloud providers, full
+browser-process background wakeup and physical devices remain unverified.

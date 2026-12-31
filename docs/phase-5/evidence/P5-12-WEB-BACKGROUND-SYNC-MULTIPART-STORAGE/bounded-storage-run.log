@@ -1,0 +1,128 @@
+{
+  "schema_version": "1.0",
+  "kind": "REAL",
+  "generated_at": "2026-12-31T04:38:25.411Z",
+  "origin": "http://127.0.0.1:58885",
+  "bounds": {
+    "quota_override_bytes": 2097152,
+    "max_quota_probe_bytes": 8388608,
+    "profile_limit_bytes": 67108864,
+    "profile_bytes": 3362683,
+    "profile_removed": true
+  },
+  "isolation": {
+    "normal": {
+      "metadata_names": [
+        "isolation-normal"
+      ]
+    },
+    "private_probe": {
+      "normal_visible": false,
+      "private_names": [
+        "isolation-private"
+      ],
+      "private_visible": true,
+      "persisted": false
+    },
+    "after_dispose": {
+      "private_visible": false,
+      "normal_text": "normal\n",
+      "normal_visible": true
+    }
+  },
+  "quota": {
+    "cdp_usage_and_quota": {
+      "usage": 4400,
+      "quota": 2097152,
+      "overrideActive": true,
+      "usageBreakdown": [
+        {
+          "storageType": "file_systems",
+          "usage": 1170
+        },
+        {
+          "storageType": "indexeddb",
+          "usage": 3230
+        },
+        {
+          "storageType": "cache_storage",
+          "usage": 0
+        },
+        {
+          "storageType": "service_workers",
+          "usage": 0
+        }
+      ]
+    },
+    "result": {
+      "failure_code": "STORAGE_QUOTA_EXCEEDED",
+      "failure_name": "QuotaExceededError",
+      "attempted_bytes": 2097152,
+      "max_probe_bytes": 8388608,
+      "file_exists": true,
+      "file_size": 0,
+      "estimate_before": {
+        "usage_bytes": 4400,
+        "quota_bytes": 10737422640
+      },
+      "estimate_after": {
+        "usage_bytes": 4734,
+        "quota_bytes": 10737422974
+      }
+    }
+  },
+  "eviction": {
+    "prepared": {
+      "repo_id": "repo-eviction-probe",
+      "store_id": "store-7420cfebfc4c46579ffb5f0f7c3c10b9",
+      "metadata_present": true,
+      "metadata_has_usage": true,
+      "usage_bytes": 262844,
+      "queue_jobs": 1,
+      "opfs_files": 4,
+      "upload_files": 1
+    },
+    "after_clear": {
+      "metadata_absent": true,
+      "open_failed": true,
+      "opfs_files": 0,
+      "upload_files": 0,
+      "queue_jobs": 0,
+      "metadata_names": []
+    }
+  },
+  "multi_tab": {
+    "prepared": {
+      "job_id": "bundle:repo-race/replica-race/race.lmb/8027abbcb17ff5a4c6bf2a5a8761dbd29e465336b0bfbf9bcd77e0d8a622f2ff",
+      "queue_jobs": 1
+    },
+    "tab_a": {
+      "tab_id": "A",
+      "result": {
+        "uploaded": 1,
+        "retry_scheduled": 0,
+        "failed": 0,
+        "blocked": 0,
+        "skipped": 0
+      },
+      "remaining": 0
+    },
+    "tab_b": {
+      "tab_id": "B",
+      "result": {
+        "uploaded": 0,
+        "retry_scheduled": 0,
+        "failed": 0,
+        "blocked": 0,
+        "skipped": 1
+      },
+      "remaining": 1
+    },
+    "server_uploads": 1,
+    "uploads_by_tab": {
+      "A": 1
+    },
+    "remaining_after_both_tabs": 0
+  },
+  "ok": true
+}

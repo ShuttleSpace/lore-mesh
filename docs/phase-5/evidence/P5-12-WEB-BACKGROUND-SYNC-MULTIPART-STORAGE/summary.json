@@ -1,0 +1,298 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P5-12-WEB-BACKGROUND-SYNC-MULTIPART-STORAGE",
+  "status": "REVIEW",
+  "generated_at": "2026-12-31T04:40:04Z",
+  "scope": "Chromium closed-page Background Sync via HttpOnly session cookie and Service Worker, honest Firefox/Safari page-open fallback, OPFS streaming and S3 multipart/resumable upload, mutable cross-replica repository index with ETag CAS and fencing lease, bounded real-disk quota/private/eviction/multi-tab tests, and native/browser storage usage repository metadata",
+  "test_case_record": "test-cases.md",
+  "background_sync": {
+    "chrome": {
+      "verified": true,
+      "page_target_closed": true,
+      "before_close_object_absent": true,
+      "uploaded_after_close": true,
+      "indexed_after_close": true,
+      "dispatch_mechanism": "replacement-blank-target",
+      "evidence": "chrome-result.json"
+    },
+    "firefox": {
+      "verified": false,
+      "mode": "page-open-queue",
+      "reason": "background-sync-unsupported",
+      "evidence": "firefox-result.json"
+    },
+    "safari": {
+      "verified": false,
+      "mode": "page-open-queue",
+      "reason": "browser-session-cookie-unavailable",
+      "cookie_session": {
+        "supported": false,
+        "error_code": "UNAUTHENTICATED"
+      },
+      "evidence": "safari-result.json"
+    }
+  },
+  "browser_matrix": {
+    "chrome": {
+      "ok": true,
+      "user_agent": "HeadlessChrome/159.0.0.0",
+      "driver": "CDP",
+      "background_sync_api": true,
+      "multipart_parts": 3,
+      "multipart_repeat_completed": true,
+      "index_revision": 4,
+      "cross_replica_latest": "chrome-1798691845798-second",
+      "lease_fencing_token": 7,
+      "lease_contention": "OBJECTSTORE_LEASE_UNAVAILABLE",
+      "queue": {
+        "auto_started": true,
+        "retry_uploads": 1,
+        "ambiguous_blocked": 1,
+        "reconciled_uploads": 1,
+        "secrets_persisted": false
+      },
+      "stress": {
+        "files": 160,
+        "bytes": 10541062,
+        "verified_files": 160
+      }
+    },
+    "firefox": {
+      "ok": true,
+      "user_agent": "Firefox/162.0",
+      "driver": "geckodriver 0.37.1",
+      "background_sync_api": false,
+      "multipart_parts": 3,
+      "multipart_repeat_completed": true,
+      "index_revision": 4,
+      "cross_replica_latest": "firefox-1798691845798-second",
+      "lease_fencing_token": 7,
+      "lease_contention": "OBJECTSTORE_LEASE_UNAVAILABLE",
+      "queue": {
+        "auto_started": true,
+        "retry_uploads": 1,
+        "ambiguous_blocked": 1,
+        "reconciled_uploads": 1,
+        "secrets_persisted": false
+      },
+      "stress": {
+        "files": 160,
+        "bytes": 10541064,
+        "verified_files": 160
+      }
+    },
+    "safari": {
+      "ok": true,
+      "user_agent": "Version/27.0 Safari/605.1.15",
+      "driver": "real Safari app (SafariDriver unavailable: Allow remote automation disabled)",
+      "safari_driver": false,
+      "background_sync_api": false,
+      "multipart_parts": 3,
+      "multipart_repeat_completed": true,
+      "index_revision": 4,
+      "cross_replica_latest": "safari-1798691845798-second",
+      "lease_fencing_token": 7,
+      "lease_contention": "OBJECTSTORE_LEASE_UNAVAILABLE",
+      "queue": {
+        "auto_started": true,
+        "retry_uploads": 1,
+        "ambiguous_blocked": 1,
+        "reconciled_uploads": 1,
+        "secrets_persisted": false
+      },
+      "stress": {
+        "files": 160,
+        "bytes": 10541062,
+        "verified_files": 160
+      }
+    }
+  },
+  "multipart_and_resumable": {
+    "export": "OPFS incremental SHA-256 and bounded chunk stream",
+    "transport": "gateway-issued per-part presigned PUT",
+    "default_part_size_bytes": 5242880,
+    "max_part_size_bytes": 5368709120,
+    "max_parts": 10000,
+    "browser_scenario_parts": 3,
+    "repeat_completion_reconciled": true,
+    "persisted_part_state": true,
+    "ambiguous_part_reconciliation": true,
+    "provider_operations": [
+      "CreateMultipartUpload",
+      "UploadPart",
+      "ListParts",
+      "CompleteMultipartUpload",
+      "AbortMultipartUpload"
+    ]
+  },
+  "repository_index": {
+    "granularity": "one mutable index.json and lease.json per (bucket/prefix, repository); immutable bundle objects per (repo_id, replica_id, name)",
+    "index_cas": "ETag If-Match / If-None-Match: *",
+    "lease": "owner + monotonically increasing fencing token + TTL + acquire/renew/release; expired or released takeover",
+    "cross_replica_latest": "mutable index preferred; replica namespace listing fallback when index is absent",
+    "bundle_objects_authoritative": true,
+    "index_entries_namespace_validated": true
+  },
+  "bounded_real_disk": {
+    "kind": "REAL",
+    "profile_limit_bytes": 67108864,
+    "profile_bytes": 3362683,
+    "profile_removed": true,
+    "quota_override_bytes": 2097152,
+    "quota_cdp_override_active": true,
+    "max_quota_probe_bytes": 8388608,
+    "quota_failure": {
+      "name": "QuotaExceededError",
+      "normalized_code": "STORAGE_QUOTA_EXCEEDED",
+      "attempted_bytes": 2097152,
+      "file_size_after_abort": 0
+    },
+    "private_context": {
+      "normal_visible_to_private": false,
+      "private_visible_in_private": true,
+      "private_persisted": false,
+      "private_visible_after_dispose": false,
+      "normal_intact_after_dispose": true
+    },
+    "eviction": {
+      "method": "Storage.clearDataForOrigin(all)",
+      "metadata_absent": true,
+      "repository_open_failed_cleanly": true,
+      "opfs_files_remaining": 0,
+      "staged_upload_files_remaining": 0,
+      "queue_jobs_remaining": 0
+    },
+    "multi_tab_race": {
+      "server_uploads": 1,
+      "tab_a_uploaded": 1,
+      "tab_b_skipped": 1,
+      "remaining_after_both_tabs": 0
+    },
+    "evidence": [
+      "bounded-storage-result.json",
+      "bounded-storage-run.log"
+    ]
+  },
+  "storage_usage": {
+    "cli_command": "lo storage [path]",
+    "measurement": "logical-file-bytes",
+    "sections": [
+      ".lore",
+      "worktree excluding .lore",
+      "control state"
+    ],
+    "shared_state_attribution": "reported with scope=shared and included_in_total=false",
+    "dedicated_state_attribution": "scope=repository and included_in_total=true",
+    "explicit_db_attribution": "scope=custom and included_in_total=true",
+    "metadata_property": "repository aggregate metadata.storage_usage",
+    "browser_measurement": "logical OPFS file bytes plus state metadata bytes; advisory navigator.storage.estimate() kept separate",
+    "cli_checks": 228,
+    "cli_schema_validations": 27
+  },
+  "checks": [
+    {
+      "name": "objectstore_unit_and_integration",
+      "status": "PASS",
+      "detail": "20 unit + 11 integration tests",
+      "log": "objectstore-tests.log"
+    },
+    {
+      "name": "server_conformance",
+      "status": "PASS",
+      "detail": "1 unit + 41 conformance tests",
+      "log": "server-conformance.log"
+    },
+    {
+      "name": "cli_cargo_tests",
+      "status": "PASS",
+      "detail": "cargo test -p lo-cli --offline",
+      "log": "cli-cargo-tests.log"
+    },
+    {
+      "name": "cli_integration_and_schema",
+      "status": "PASS",
+      "detail": "228 checks, 27 schema validations",
+      "log": "cli-tests.log"
+    },
+    {
+      "name": "remote_client_unit",
+      "status": "PASS",
+      "log": "remote-client-tests.log"
+    },
+    {
+      "name": "host_bridge_tests",
+      "status": "PASS",
+      "log": "host-bridge-tests.log"
+    },
+    {
+      "name": "browser_local_vcs_regression",
+      "status": "PASS",
+      "log": "browser-wasm.log"
+    },
+    {
+      "name": "orbstack_real_browser_matrix",
+      "status": "PASS",
+      "detail": "Chrome/Firefox/Safari ok=true; Chrome closed-page Background Sync verified; Firefox/Safari fallback recorded",
+      "log": "run.log",
+      "results": "browser-results.json"
+    },
+    {
+      "name": "bounded_real_disk_storage",
+      "status": "PASS",
+      "detail": "quota 2 MiB override, 64 MiB profile cap, real QuotaExceededError, private context, eviction, two-tab race",
+      "log": "bounded-storage-run.log",
+      "results": "bounded-storage-result.json"
+    },
+    {
+      "name": "architecture_check",
+      "status": "PASS",
+      "log": "architecture-check.log"
+    },
+    {
+      "name": "contract_gen_check",
+      "status": "PASS",
+      "log": "contract-gen-check.log"
+    },
+    {
+      "name": "lo_dev_check",
+      "status": "PASS",
+      "log": "lo-dev-check.log"
+    },
+    {
+      "name": "lo_dev_test",
+      "status": "PASS",
+      "log": "lo-dev-test.log"
+    },
+    {
+      "name": "lo_dev_test_conformance",
+      "status": "PASS",
+      "log": "lo-dev-test-conformance.log"
+    },
+    {
+      "name": "evidence_schema_tests",
+      "status": "PASS",
+      "log": "evidence-schema-tests.log"
+    },
+    {
+      "name": "work_package_validation",
+      "status": "PASS",
+      "log": "wp-validate.log"
+    }
+  ],
+  "not_verified": [
+    "Background Sync wakeup after the entire browser process exits or OS reboot; the verified proof closes the application page target while the Service Worker/browser context remains alive and dispatches the sync event via CDP",
+    "Firefox or Safari closed-page background upload (Firefox has no SyncManager; Safari cross-site HttpOnly cookie probe returned UNAUTHENTICATED and SafariDriver automation is disabled)",
+    "real AWS S3, Cloudflare R2, Alibaba OSS and Tencent COS credentials, conditional PUT behavior, multipart, TLS/CORS and clock-skew quirks",
+    "OS-pressure storage eviction and cross-origin storage partitioning (bounded CDP quota override and clearDataForOrigin were tested instead)",
+    "physical iOS and OHOS devices; Android can use ADB, while physical iOS/OHOS validation is deferred to the final physical-device pass",
+    "true provider filesystem block allocation accounting (storage usage is logical file bytes)"
+  ],
+  "material_limits": [
+    "Chromium closed-page proof uses CDP ServiceWorker.dispatchSyncEvent after page-target closure with a replacement blank target for attachment; it does not claim host/OS-level wakeup after full browser exit.",
+    "Firefox and Safari honestly fall back to the page-open IndexedDB queue; browser capabilities report backgroundUploadRequiresOpenPage=true on those engines.",
+    "The mutable index/lease relies on S3-compatible conditional PUT semantics; immutable bundles remain the recovery source if an index is absent or inconsistent.",
+    "Browser downloads/imports remain memory-buffered even though export and multipart upload use bounded streaming/OPFS staging.",
+    "Bounded quota tests enforce a 2 MiB CDP origin quota and 64 MiB disposable profile cap instead of filling the host disk; navigator.storage.estimate may still show the host quota.",
+    "Physical iOS/OHOS device validation and real cloud provider validation remain outstanding; no PASS is claimed for them."
+  ]
+}

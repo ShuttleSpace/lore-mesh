@@ -1,0 +1,127 @@
+{
+  "ok": true,
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "repo_id": "repo-2",
+  "replica_id": "chrome-1798691845798",
+  "features": {
+    "opfs": true,
+    "indexeddb": true,
+    "storage_manager": true,
+    "crypto_subtle": true,
+    "service_worker": true,
+    "background_sync_api": true
+  },
+  "storage": {
+    "persisted": {
+      "supported": true,
+      "outcome": "denied"
+    },
+    "estimate_before": {
+      "quota": 10737418240,
+      "usage": 0,
+      "usageDetails": {}
+    },
+    "estimate_after": {
+      "quota": 10741538330,
+      "usage": 4120090,
+      "usageDetails": {
+        "fileSystem": 1309783,
+        "indexedDB": 2724878,
+        "serviceWorkerRegistrations": 85429
+      }
+    },
+    "quota_error_code": "STORAGE_QUOTA_EXCEEDED",
+    "quota_aborted": true,
+    "indexeddb_quota_error_code": "STORAGE_QUOTA_EXCEEDED"
+  },
+  "gateway": {
+    "configured": true,
+    "multi_repository": true,
+    "upload_sha256": "4bce3d20a04c7fe72bb0c9b58b2826a3a1096c6f773bbd40ebc33b81c8149e66",
+    "presigned_upload_sha256": "4bce3d20a04c7fe72bb0c9b58b2826a3a1096c6f773bbd40ebc33b81c8149e66",
+    "multipart_sha256": "71fa4691536d089fbef41924020e3c799372d28f21a6f6bdf1f80e08699364ec",
+    "multipart_parts": 3,
+    "multipart_repeat_completed": true,
+    "multipart_reconciled": false,
+    "index_revision": 4,
+    "cross_replica_latest": "chrome-1798691845798-second",
+    "lease_fencing_token": 7,
+    "lease_contention": "OBJECTSTORE_LEASE_UNAVAILABLE",
+    "lease_released": true,
+    "latest_name": "latest.lmb",
+    "latest_expires_in": 900,
+    "listed_count": 3
+  },
+  "cookie_session": {
+    "supported": true,
+    "credential": "cookie",
+    "gateway_authorized": true,
+    "error_code": null
+  },
+  "background": {
+    "mode": "service-worker-background-sync",
+    "registered": true,
+    "tag": "loremesh-upload-chrome-1798691845798",
+    "scope": "https://loremesh-web.orb.local/",
+    "db_name": "loremesh-background-chrome-1798691845798",
+    "job_name": "background-sync.lmb",
+    "job_id": "bundle:repo-2/chrome-1798691845798/background-sync.lmb/e98703d6b7f90f12ff9a1d8eeafcf365c2216f9055dddf2f36465469eb8c621c",
+    "ready_at_ms": 1798691854467
+  },
+  "presign_refresh": {
+    "initial_expires_in": 1,
+    "expired_auth_failures": 1,
+    "presign_calls": 2,
+    "sha256": "20176c4fccf328b1d53418626b5bc76938927ba1876b21474364b59ae8f2e1fd"
+  },
+  "sync": {
+    "status": "merged",
+    "discovered": true,
+    "peer_verify_objects": 6
+  },
+  "sse": {
+    "live_event_id": "evt-10",
+    "live_seq": 10,
+    "resumed_seq": 11,
+    "resumed_id": "evt-11",
+    "events_observed": 10,
+    "resume_events_observed": 1
+  },
+  "queue": {
+    "first_upload": 1,
+    "auto_started": true,
+    "retry_uploads": 1,
+    "retry_presign_failures": 2,
+    "ambiguous_blocked": 1,
+    "ambiguous_retried": 0,
+    "reconciled_uploads": 1,
+    "secrets_persisted": false
+  },
+  "stress": {
+    "files": 160,
+    "bytes": 10541062,
+    "write_ms": 419,
+    "stage_commit_ms": 245,
+    "export_ms": 213,
+    "import_ms": 282,
+    "verify_ms": 153,
+    "verified_files": 160
+  },
+  "elapsed_ms": 5123,
+  "limits": [
+    "Closed-page Background Sync is verified only on Chromium via HttpOnly cookie + Service Worker; other browsers report the page-open queue fallback.",
+    "Presigned URLs and bearer tokens are not persisted by the queue.",
+    "Ambiguous PUT outcomes are reconciled and blocked rather than automatically retried.",
+    "Lo Server gateway uploads are bounded by server max_body (8 MiB by default); use presigned uploads for larger bundles.",
+    "Large browser bundles use OPFS-backed streaming export, multipart, and resumable uploads."
+  ],
+  "background_closed_page": {
+    "verified": true,
+    "page_target_closed": true,
+    "before_close_object_absent": true,
+    "uploaded_after_close": true,
+    "indexed_after_close": true,
+    "dispatch_mechanism": "replacement-blank-target",
+    "registration_id": "3"
+  }
+}

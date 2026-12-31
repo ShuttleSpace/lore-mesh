@@ -1,0 +1,112 @@
+{
+  "ok": true,
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:162.0) Gecko/20100101 Firefox/162.0",
+  "repo_id": "repo-2",
+  "replica_id": "firefox-1798691845798",
+  "features": {
+    "opfs": true,
+    "indexeddb": true,
+    "storage_manager": true,
+    "crypto_subtle": true,
+    "service_worker": true,
+    "background_sync_api": false
+  },
+  "storage": {
+    "persisted": {
+      "supported": true,
+      "outcome": "timeout"
+    },
+    "estimate_before": {
+      "quota": 10737418240,
+      "usage": 0
+    },
+    "estimate_after": {
+      "quota": 10737418240,
+      "usage": 2490210
+    },
+    "quota_error_code": "STORAGE_QUOTA_EXCEEDED",
+    "quota_aborted": true,
+    "indexeddb_quota_error_code": "STORAGE_QUOTA_EXCEEDED"
+  },
+  "gateway": {
+    "configured": true,
+    "multi_repository": true,
+    "upload_sha256": "e3ec1da7f5228996c747f71b4e703c7dfc1a3cdf7bf31d67b39c4106983fed27",
+    "presigned_upload_sha256": "e3ec1da7f5228996c747f71b4e703c7dfc1a3cdf7bf31d67b39c4106983fed27",
+    "multipart_sha256": "cf5e8b9c42e83c7a4e6827f0b1d17e034b1dcc0cf0de5d97dceb9041a96cd772",
+    "multipart_parts": 3,
+    "multipart_repeat_completed": true,
+    "multipart_reconciled": false,
+    "index_revision": 16,
+    "cross_replica_latest": "firefox-1798691845798-second",
+    "lease_fencing_token": 20,
+    "lease_contention": "OBJECTSTORE_LEASE_UNAVAILABLE",
+    "lease_released": true,
+    "latest_name": "latest.lmb",
+    "latest_expires_in": 900,
+    "listed_count": 3
+  },
+  "cookie_session": {
+    "supported": true,
+    "credential": "cookie",
+    "gateway_authorized": true,
+    "error_code": null
+  },
+  "background": {
+    "mode": "page-open-queue",
+    "registered": false,
+    "reason": "background-sync-unsupported",
+    "tag": "loremesh-upload-firefox-1798691845798",
+    "db_name": "loremesh-background-firefox-1798691845798",
+    "job_name": "background-sync.lmb",
+    "job_id": "bundle:repo-2/firefox-1798691845798/background-sync.lmb/54feef15c300a6cc285c3f8d65ad5dbcc5e3ddd618644e101ac2d993078c043b",
+    "ready_at_ms": 1798691867607
+  },
+  "presign_refresh": {
+    "initial_expires_in": 1,
+    "expired_auth_failures": 1,
+    "presign_calls": 2,
+    "sha256": "5ba04228a05cc955928e4ccec32514797e5694c3bda698dc55de342f3d34b486"
+  },
+  "sync": {
+    "status": "merged",
+    "discovered": true,
+    "peer_verify_objects": 6
+  },
+  "sse": {
+    "live_event_id": "evt-10",
+    "live_seq": 10,
+    "resumed_seq": 11,
+    "resumed_id": "evt-11",
+    "events_observed": 10,
+    "resume_events_observed": 1
+  },
+  "queue": {
+    "first_upload": 1,
+    "auto_started": true,
+    "retry_uploads": 1,
+    "retry_presign_failures": 2,
+    "ambiguous_blocked": 1,
+    "ambiguous_retried": 0,
+    "reconciled_uploads": 1,
+    "secrets_persisted": false
+  },
+  "stress": {
+    "files": 160,
+    "bytes": 10541064,
+    "write_ms": 1052,
+    "stage_commit_ms": 389,
+    "export_ms": 305,
+    "import_ms": 712,
+    "verify_ms": 138,
+    "verified_files": 160
+  },
+  "elapsed_ms": 8629,
+  "limits": [
+    "Closed-page Background Sync is verified only on Chromium via HttpOnly cookie + Service Worker; other browsers report the page-open queue fallback.",
+    "Presigned URLs and bearer tokens are not persisted by the queue.",
+    "Ambiguous PUT outcomes are reconciled and blocked rather than automatically retried.",
+    "Lo Server gateway uploads are bounded by server max_body (8 MiB by default); use presigned uploads for larger bundles.",
+    "Large browser bundles use OPFS-backed streaming export, multipart, and resumable uploads."
+  ]
+}

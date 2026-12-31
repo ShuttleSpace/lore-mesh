@@ -99,3 +99,16 @@ All three result files report `ok: true`; see `browser-results.json`, `chrome-re
 - `*-result.json`: per-engine raw results (sanitized; no token or presigned URL).
 - `run.log`: runner progress and pass/fail summary.
 - `lo-server.log`, `orbstack-topology.log`, `chrome-process.log`: environment logs.
+
+## Addendum 2026-12-31 — P5-12 superseding coverage
+
+Added by implementation agent Codex; independent reviewer: pending.
+
+The P5-10 limits that said page-open-only queue, no streaming/multipart/resumable transport,
+simulated quota tests and no cross-replica latest index are superseded for the implemented
+experimental path by `P5-12-WEB-BACKGROUND-SYNC-MULTIPART-STORAGE`. See
+`../P5-12-WEB-BACKGROUND-SYNC-MULTIPART-STORAGE/README.md`, `chrome-result.json` (Chrome
+closed-page Background Sync) and `bounded-storage-result.json` (bounded real-disk quota/private/
+eviction/multi-tab result). The original P5-10 claims and PASS/REVIEW records above are not
+rewritten; Safari/Firefox background execution and real cloud-provider/device validation remain
+unverified as stated in P5-12.

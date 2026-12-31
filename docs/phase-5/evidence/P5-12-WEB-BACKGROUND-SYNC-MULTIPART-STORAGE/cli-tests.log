@@ -1,0 +1,265 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:36:1
+   |
+36 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+PASS exit 0 == 0: lo --json version
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo', '--json', 'version']
+PASS success envelope has ok=true, error=null
+PASS envelope+schema (version): version
+PASS exit 0 == 0: lo --json doctor
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo', '--json', 'doctor']
+PASS envelope+schema (doctor): doctor
+PASS exit 0 == 0: lo --json task-status RUNNING
+PASS stdout has exactly one JSON/JSONL envelope line for: ['RUNNING']
+PASS RUNNING task is non-terminal
+PASS envelope+schema (task_status): task-status RUNNING
+PASS exit 0 == 0: lo --json task-status OUTCOME_UNKNOWN
+PASS stdout has exactly one JSON/JSONL envelope line for: ['OUTCOME_UNKNOWN']
+PASS OUTCOME_UNKNOWN requires query before retry
+PASS envelope+schema (task_status): task-status OUTCOME_UNKNOWN
+PASS exit 0 == 0: lo --json capabilities
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo', '--json', 'capabilities']
+PASS envelope+schema (capabilities): capabilities
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws scan
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'scan']
+PASS envelope+schema (scan): scan
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws storage
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'storage']
+PASS storage uses logical file byte measurement
+PASS storage counts .lore files
+PASS storage counts worktree files excluding .lore
+PASS shared LO_STATE_DIR state is reported but not attributed to one repository
+PASS shared storage total excludes non-attributable state DB bytes
+PASS storage metadata advances repository aggregate version
+PASS storage usage is persisted as a repository metadata property
+PASS envelope+schema (storage_usage): storage shared-state
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws storage
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'storage']
+PASS per-repository state directory is attributed to the repository
+PASS per-repository control state has measured bytes
+PASS dedicated storage total includes lore, worktree and state
+PASS envelope+schema (storage_usage): storage repository-state
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws storage
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'storage']
+PASS LO_STATE_DB override is reported as an explicit custom state database
+PASS custom state database has measured bytes
+PASS envelope+schema (storage_usage): storage explicit-db
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task create task-cli
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'create', 'task-cli']
+PASS durable task create persists CREATED
+PASS envelope+schema (task_record): task create
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task transition task-cli VALIDATING
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'transition', 'task-cli', 'VALIDATING']
+PASS durable task transitions to VALIDATING
+PASS envelope+schema (task_record): task transition
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task show task-cli
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'show', 'task-cli']
+PASS durable task readback survives process restart
+PASS envelope+schema (task_record): task show
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task list
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'list']
+PASS task list includes durable task
+PASS envelope+schema (task_list): task list
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task cancel task-cli
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'cancel', 'task-cli']
+PASS durable task cancel reaches terminal state
+PASS envelope+schema (task_record): task cancel
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task create task-run-echo
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'create', 'task-run-echo']
+PASS durable task echo created
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task run task-run-echo echo
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'run', 'task-run-echo', 'echo']
+PASS durable task run echo reaches COMPLETED through host executor
+PASS envelope+schema (task_record): task run echo
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task create task-run-fail
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'create', 'task-run-fail']
+PASS durable task fail created
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task run task-run-fail fail
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'run', 'task-run-fail', 'fail']
+PASS durable task run fail reaches FAILED_PERMANENT through host executor
+PASS envelope+schema (task_record): task run fail
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task create task-run-unknown
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'create', 'task-run-unknown']
+PASS durable task unknown created
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task run task-run-unknown unknown
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'run', 'task-run-unknown', 'unknown']
+PASS durable task run unknown reaches OUTCOME_UNKNOWN through host executor
+PASS envelope+schema (task_record): task run unknown
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task create task-run-background
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'create', 'task-run-background']
+PASS background task created
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task run task-run-background echo --background
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'run', 'task-run-background', 'echo', '--background']
+PASS background task submission returns immediately
+PASS envelope+schema (task_record): task run background
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task show task-run-background
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'show', 'task-run-background']
+PASS background task completes through detached host worker
+PASS exit 5 == 5: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task run task-run-echo echo
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'task', 'run', 'task-run-echo', 'echo']
+PASS durable task run rejects already-terminal task
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws workflow /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/workflow.json
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'workflow', '/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/workflow.json']
+PASS JSON workflow runs ordered CLI commands
+PASS envelope+schema (workflow): workflow
+PASS exit 3 == 3: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws workflow /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/workflow-bad.json
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'workflow', '/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/workflow-bad.json']
+PASS workflow stops at first failing step
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws --branch feature-test workflow /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/workflow-aggregates.json
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', '--branch', 'feature-test', 'workflow', '/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/workflow-aggregates.json']
+PASS workflow DSL persists conflict and sync aggregates
+PASS workflow DSL inherits branch selection
+PASS workflow DSL aggregates persist in state store
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws batch preview --input /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/batch.json
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'batch', 'preview', '--input', '/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/batch.json']
+PASS batch preview counts items
+PASS envelope+schema (batch_preview): batch preview
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws batch submit --operation batch-cli --input /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/batch.json
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'batch', 'submit', '--operation', 'batch-cli', '--input', '/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/batch.json']
+PASS batch submit persists partial results
+PASS envelope+schema (batch_result): batch submit
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws batch show --operation batch-cli
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'batch', 'show', '--operation', 'batch-cli']
+PASS batch show replays durable result
+PASS envelope+schema (batch_result): batch show
+PASS exit 5 == 5: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws batch submit --operation batch-cli --input /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/batch-bad.json
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'batch', 'submit', '--operation', 'batch-cli', '--input', '/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/batch-bad.json']
+PASS durable batch rejects conflicting request hash
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws branch archive feature --dry-run
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'branch', 'archive', 'feature', '--dry-run']
+PASS archive --dry-run is non-mutating preview
+PASS envelope+schema (archive_preview): branch archive --dry-run
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws branch create feature-test
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws branch archive feature-test --confirm
+PASS branch lifecycle persists through domain branch aggregate
+PASS branch lifecycle ensures repository aggregate exists
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws --branch feature-test conflict create cfs-cli-test rev-local rev-remote rev-base
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', '--branch', 'feature-test', 'conflict', 'create', 'cfs-cli-test', 'rev-local', 'rev-remote', 'rev-base']
+PASS conflict create persists open session
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws conflict resolve cfs-cli-test merged rev-merged rule-1 validator 1.0 cfg-1
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'conflict', 'resolve', 'cfs-cli-test', 'merged', 'rev-merged', 'rule-1', 'validator', '1.0', 'cfg-1']
+PASS conflict resolve records decision and validator
+PASS exit 5 == 5: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws conflict publish cfs-cli-test
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'conflict', 'publish', 'cfs-cli-test']
+PASS merged conflict publish requires approval
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws conflict approve cfs-cli-test approval-1
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'conflict', 'approve', 'cfs-cli-test', 'approval-1']
+PASS conflict approve records approval
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws conflict publish cfs-cli-test
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'conflict', 'publish', 'cfs-cli-test']
+PASS conflict publish records published revision
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws conflict show cfs-cli-test
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'conflict', 'show', 'cfs-cli-test']
+PASS conflict show reloads durable session
+PASS envelope+schema (conflict_session): conflict show
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws conflict create cfs-cli-cancel rev-local-2 rev-remote-2
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'conflict', 'create', 'cfs-cli-cancel', 'rev-local-2', 'rev-remote-2']
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws conflict cancel cfs-cli-cancel
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'conflict', 'cancel', 'cfs-cli-cancel']
+PASS conflict cancel closes open session
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws conflict list
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'conflict', 'list']
+PASS conflict list returns repository sessions
+PASS envelope+schema (conflict_list): conflict list
+PASS conflict lifecycle persists through conflict_session aggregate
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws --branch feature-test sync-session create ss-cli-test remote-1 replica-1 caps-1 policy-1 deps-1 rev-local rev-remote
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', '--branch', 'feature-test', 'sync-session', 'create', 'ss-cli-test', 'remote-1', 'replica-1', 'caps-1', 'policy-1', 'deps-1', 'rev-local', 'rev-remote']
+PASS sync-session create persists planned session
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws sync-session start ss-cli-test
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'sync-session', 'start', 'ss-cli-test']
+PASS sync-session start enters transferring
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws sync-session transition ss-cli-test verifying
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'sync-session', 'transition', 'ss-cli-test', 'verifying']
+PASS sync-session transition reaches VERIFYING
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws sync-session transition ss-cli-test applying
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'sync-session', 'transition', 'ss-cli-test', 'applying']
+PASS sync-session transition reaches APPLYING
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws sync-session transition ss-cli-test completed
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'sync-session', 'transition', 'ss-cli-test', 'completed']
+PASS sync-session transition reaches COMPLETED
+PASS exit 5 == 5: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws sync-session transition ss-cli-test APPLYING
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'sync-session', 'transition', 'ss-cli-test', 'APPLYING']
+PASS sync-session rejects invalid transition
+PASS exit 0 == 0: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws sync-session show ss-cli-test
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'sync-session', 'show', 'ss-cli-test']
+PASS sync-session show reloads durable session
+PASS envelope+schema (sync_session): sync-session show
+PASS sync lifecycle persists through sync_session aggregate
+PASS exit 0 == 0: lo --jsonl version
+PASS jsonl stdout is one line
+PASS stdout has exactly one JSON/JSONL envelope line for: ['/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo', '--jsonl', 'version']
+PASS envelope+schema (version): jsonl version
+PASS envelope schema_version 1.0
+PASS exit 3 == 3: lo --json task-status BOGUS
+PASS stderr has exactly one JSON/JSONL envelope line for: ['BOGUS']
+PASS validation error envelope
+PASS exit 3 == 3: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws --non-interactive branch archive feature
+PASS non-interactive archive without confirm is exit 3
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', '--non-interactive', 'branch', 'archive', 'feature']
+PASS non-interactive archive requires confirmation, no hang
+PASS exit 3 == 3: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws --non-interactive --force branch archive feature
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', '--non-interactive', '--force', 'branch', 'archive', 'feature']
+PASS --force does not bypass safety confirmation
+PASS exit 7 == 7: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws branch rename a b
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws', 'branch', 'rename', 'a', 'b']
+PASS unsupported capability maps to UNSUPPORTED
+PASS UNSUPPORTED exit code matches contract
+PASS exit 3 == 3: lo --json nonesuch
+PASS stderr has exactly one JSON/JSONL envelope line for: ['/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo', '--json', 'nonesuch']
+PASS unknown command error
+PASS exit 2 == 2: lo --json --definitely-unknown-option version
+PASS parse error emits one JSON usage envelope on stderr
+PASS parse error is USAGE_ERROR exit 2
+PASS exit 0 == 0: lo --help
+PASS help is git-style grouped with English descriptions
+PASS help is multi-line grouped output, not a one-line command list
+PASS help includes command descriptions
+PASS exit 0 == 0: lo --lang zh --help
+PASS --lang zh renders grouped Chinese help
+PASS exit 0 == 0: lo --help
+PASS LO_LANG locale selects Chinese help
+PASS exit 0 == 0: lo help commit
+PASS help <command> shows command usage
+PASS exit 0 == 0: lo commit --help
+PASS <command> --help shows localized command usage
+PASS exit 0 == 0: lo --json --lang zh help init
+PASS stdout has exactly one JSON/JSONL envelope line for: ['zh', 'help', 'init']
+PASS JSON help envelope carries localized usage and language
+PASS exit 2 == 2: lo --json --lang zh help nonesuch
+PASS stderr has exactly one JSON/JSONL envelope line for: ['zh', 'help', 'nonesuch']
+PASS unknown help topic is USAGE_ERROR
+PASS exit 0 == 0: lo branch --help
+PASS lo branch --help lists grouped subcommands
+PASS exit 0 == 0: lo fragment --help
+PASS lo fragment --help lists grouped subcommands
+PASS exit 0 == 0: lo recovery --help
+PASS lo recovery --help lists grouped subcommands
+PASS exit 0 == 0: lo operation --help
+PASS lo operation --help lists grouped subcommands
+PASS exit 0 == 0: lo server --help
+PASS lo server --help lists grouped subcommands
+PASS exit 0 == 0: lo bundle --help
+PASS lo bundle --help lists grouped subcommands
+PASS exit 0 == 0: lo conflict --help
+PASS lo conflict --help lists grouped subcommands
+PASS exit 0 == 0: lo sync-session --help
+PASS lo sync-session --help lists grouped subcommands
+PASS exit 0 == 0: lo --lang zh help server
+PASS lo help server renders grouped Chinese subcommands
+PASS exit 0 == 0: lo --lang zh branch create --help
+PASS lo branch create --help renders localized leaf subcommand usage and options
+PASS exit 0 == 0: lo --json --lang zh help server config validate
+PASS stdout has exactly one JSON/JSONL envelope line for: ['zh', 'help', 'server', 'config', 'validate']
+PASS lo help can target nested subcommands and JSON carries localized usage
+PASS exit 0 == 0: lo --help
+PASS top-level help points to subcommand help
+PASS exit-codes table success=0, usage=2
+PASS exit 3 == 3: lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws --non-interactive branch archive feature
+PASS non-interactive refusal returns in 0.00s without waiting for input
+PASS non-interactive refusal writes nothing to stdout
+P1-04 CLI tests passed: 228 checks, 27 schema validations

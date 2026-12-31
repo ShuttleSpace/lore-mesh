@@ -1,0 +1,161 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:36:1
+   |
+36 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+   Compiling lo-contracts-generated v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/bindings/generated/rust)
+   Compiling lo-server-core v0.1.0 (/Users/humphrey/Project/Combine/lore-mesh/crates/lo-server-core)
+warning: use of deprecated associated function `rustls::ServerConfig::builder`: use `builder_with_provider()` instead
+   --> crates/lo-server-core/src/server.rs:313:22
+    |
+313 |     TlsServerConfig::builder()
+    |                      ^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+
+warning: use of deprecated associated function `rustls::ClientConfig::builder`: use `builder_with_provider()` instead
+    --> crates/lo-server-core/src/server.rs:2479:41
+     |
+2479 |         let cfg = rustls::ClientConfig::builder()
+     |                                         ^^^^^^^
+
+warning: variable does not need to be mutable
+    --> crates/lo-server-core/src/server.rs:1714:13
+     |
+1714 |         let mut full_events = if has_event_files {
+     |             ----^^^^^^^^^^^
+     |             |
+     |             help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `to_json` is never used
+   --> crates/lo-server-core/src/server.rs:564:8
+    |
+531 | impl WebState {
+    | ------------- method in this implementation
+...
+564 |     fn to_json(&self) -> Json {
+    |        ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `ensure_repository_aggregate` is never used
+    --> crates/lo-server-core/src/server.rs:1911:8
+     |
+1604 | impl Server {
+     | ----------- method in this implementation
+...
+1911 |     fn ensure_repository_aggregate(&self, repo: &Repo) -> Result<(), String> {
+     |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `lo-server-core` (lib test) generated 5 warnings (2 duplicates) (run `cargo fix --lib -p lo-server-core --tests` to apply 1 suggestion)
+warning: `lo-server-core` (lib) generated 5 warnings (3 duplicates)
+warning: use of deprecated associated function `rustls::ClientConfig::builder`: use `builder_with_provider()` instead
+    --> crates/lo-server-core/tests/server_conformance.rs:1978:36
+     |
+1978 |     let client_cfg = ClientConfig::builder()
+     |                                    ^^^^^^^
+     |
+     = note: `#[warn(deprecated)]` on by default
+
+warning: unused variable: `head`
+   --> crates/lo-server-core/tests/server_conformance.rs:471:10
+    |
+471 |         |head: &str, expected: &str, new_head: &str, ids: Vec<&str>, tok: &str| -> (u16, Json) {
+    |          ^^^^ help: if this is intentional, prefix it with an underscore: `_head`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `c1`
+   --> crates/lo-server-core/tests/server_conformance.rs:469:9
+    |
+469 |     let c1 = mk(&charlie, "rev-1");
+    |         ^^ help: if this is intentional, prefix it with an underscore: `_c1`
+
+warning: field `srv` is never read
+  --> crates/lo-server-core/tests/server_conformance.rs:79:5
+   |
+78 | struct TestServer {
+   |        ---------- field in this struct
+79 |     srv: Arc<Server>,
+   |     ^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `state` is never read
+    --> crates/lo-server-core/tests/server_conformance.rs:3659:5
+     |
+3657 | struct FakeS3 {
+     |        ------ field in this struct
+3658 |     addr: SocketAddr,
+3659 |     state: Arc<std::sync::Mutex<FakeS3State>>,
+     |     ^^^^^
+
+warning: `lo-server-core` (test "server_conformance") generated 5 warnings (run `cargo fix --test "server_conformance" -p lo-server-core` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.60s
+     Running unittests src/lib.rs (target/debug/build/lo-server-core/1bff42685a6a0758/out/lo_server_core-1bff42685a6a0758)
+
+running 1 test
+test server::atomic_file_tests::private_atomic_write_replaces_and_cleans_failed_temp ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/server_conformance.rs (target/debug/build/lo-server-core/ce24bac05146d59b/out/server_conformance-ce24bac05146d59b)
+
+running 41 tests
+test audit_worm_config_requires_https_outside_loopback_and_nonzero_retention ... ok
+test direct_tls_serves_health_and_rejects_plaintext ... ok
+test cors_wildcard_echoes_origin_and_rejects_invalid_config ... ok
+test audit_http_worm_anchor_failure_blocks_critical_write ... ok
+test browser_session_cookie_enforces_origin_csrf_and_revocation ... ok
+test branch_heads_read_from_domain_aggregates_survive_restart ... ok
+test authz_identity_device_revocation_and_audit ... ok
+test cors_is_disabled_by_default_and_allowlisted_per_origin ... ok
+test conflict_and_sync_session_endpoints_use_domain_aggregates ... ok
+test audit_checkpoint_signing_and_anchor_fail_closed ... ok
+test audit_key_rotation_preserves_old_checkpoints_and_anchor ... ok
+test audit_retention_archives_old_records_and_restart_verifies_full_chain ... ok
+test graceful_shutdown_stops_accepting_and_joins ... ok
+test durable_domain_aggregates_track_repository_and_branch ... ok
+test event_retention_archives_old_events_and_paginates_across_archive ... ok
+test events_and_audit_pagination_are_stable_and_bounded ... ok
+test health_openapi_and_secure_config ... ok
+test multi_client_sse_replay_and_resume_are_consistent ... ok
+test oauth_device_flow_and_refresh_replay_revokes_family ... ok
+test grpc_streaming_data_plane_flow_control_cancel_and_resume ... ok
+test oidc_discovery_fetches_jwks_at_startup ... ok
+test oauth_pkce_authorization_code_flow_is_one_time_and_verified ... ok
+test oidc_jwks_rsa_token_validation ... ok
+test oidc_jwks_eddsa_token_validation ... ok
+test legacy_state_json_migrates_to_sqlite_single_authority ... ok
+test objectstore_gateway_uploads_discovers_and_presigns_bundles ... ok
+test oidc_unknown_kid_refreshes_jwks ... ok
+test objectstore_gateway_multipart_resume_index_and_leases ... ok
+test organization_recovery_key_rotates_and_is_one_time ... ok
+test rejects_new_connections_at_configured_limit ... ok
+test partitioned_control_state_uses_versioned_aggregates_and_reloads ... ok
+test concurrent_clients_and_connection_limit_are_bounded ... ok
+test persistence_restart_revocation_and_audit_tamper_detection ... ok
+test sse_replay_live_and_last_event_id ... ok
+test server_batch_transitions_are_durable_and_idempotent ... ok
+test repository_aggregates_are_authoritative_and_migrate_legacy_control_state ... ok
+test load_many_concurrent_clients_remain_bounded_and_consistent ... ok
+test tasks_create_read_and_survive_restart ... ok
+test publish_idempotency_and_operation_journal_reconcile ... ok
+test transfer_capability_window_dedupe_hash_limits_and_confirmation ... ok
+test policy_approval_bound_publish_cas_and_revocation_recheck ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.70s
+
+   Doc-tests lo_server_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,6 @@
+write: WRITE_PASS {"caps":"experimental-lore-free-local-vcs","objects":4,"bundleBytes":1903,"fileMethod":"download"}
+read: READ_PASS
+merge: MERGE_PASS {"auto":"merged","explicit":"merged","estimate":{"quota":10737670215,"usage":251975,"usageDetails":{"fileSystem":17441,"indexedDB":234534}}}
+worker: {"ok":true,"text":"hello\n","message":"first commit"}
+sync: SYNC_PASS {"sync":"merged","resolved":"merged","back":"fast_forward","topic":"up_to_date"}
+BROWSER_LOCAL_VCS PASS
