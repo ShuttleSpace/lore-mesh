@@ -1,0 +1,90 @@
+build iOS app rc=0
++ xcrun --sdk iphonesimulator --show-sdk-path
++ xcrun swiftc -sdk /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator27.3.sdk -target arm64-apple-ios17.0-simulator -module-name LoMeshMobile -framework UIKit -framework BackgroundTasks -o /Users/humphrey/Project/Combine/lore-mesh/platforms/ios/build/LoMeshMobile.app/LoMeshMobile /Users/humphrey/Project/Combine/lore-mesh/bindings/swift/Sources/Lo/LoVcs.swift /Users/humphrey/Project/Combine/lore-mesh/platforms/ios/LoMeshMobile/main.swift /Users/humphrey/Project/Combine/lore-mesh/platforms/ios/LoMeshMobile/AppDelegate.swift /Users/humphrey/Project/Combine/lore-mesh/platforms/ios/LoMeshMobile/MainViewController.swift /Users/humphrey/Project/Combine/lore-mesh/platforms/ios/LoMeshMobile/AutoSync.swift /Users/humphrey/Project/Combine/lore-mesh/platforms/ios/LoMeshMobile/BackgroundSync.swift
++ codesign --force --sign - /Users/humphrey/Project/Combine/lore-mesh/platforms/ios/build/LoMeshMobile.app/lo
++ codesign --force --sign - /Users/humphrey/Project/Combine/lore-mesh/platforms/ios/build/LoMeshMobile.app/lore
++ codesign --force --sign - /Users/humphrey/Project/Combine/lore-mesh/platforms/ios/build/LoMeshMobile.app
+/Users/humphrey/Project/Combine/lore-mesh/platforms/ios/build/LoMeshMobile.app
+clang: warning: using sysroot for 'macOS 27.3' but targeting 'arm64-apple-ios17.0.0-simulator' [-Wincompatible-sysroot]
+/Users/humphrey/Project/Combine/lore-mesh/platforms/ios/build/LoMeshMobile.app/lo: replacing existing signature
+/Users/humphrey/Project/Combine/lore-mesh/platforms/ios/build/LoMeshMobile.app/lore: replacing existing signature
+/Users/humphrey/Project/Combine/lore-mesh/platforms/ios/build/LoMeshMobile.app: replacing existing signature
+
+install iOS app rc=0: 
+app=/Users/humphrey/Library/Developer/CoreSimulator/Devices/6D7192EF-7F90-4033-A7FC-AA70017D9C6F/data/Containers/Bundle/Application/87FE91B8-0B5B-44E1-A82E-3E83008A0527/LoMeshMobile.app
+data=/Users/humphrey/Library/Developer/CoreSimulator/Devices/6D7192EF-7F90-4033-A7FC-AA70017D9C6F/data/Containers/Data/Application/F3D6D7E7-15EB-4484-899F-90072CD85E16
+repo=/Users/humphrey/Library/Developer/CoreSimulator/Devices/6D7192EF-7F90-4033-A7FC-AA70017D9C6F/data/Containers/Data/Application/F3D6D7E7-15EB-4484-899F-90072CD85E16/Documents/autosync-home/repo
+PASS real loreserver starts for iOS simulator autosync
+$ host lo init grpc://127.0.0.1:50410/ios-autosync-1798698020 /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-autosync-bx2a5ufp/host-repo -> rc=0
+{"schema_version":"1.0","ok":true,"command":"init","data":{"stdout":"Created repository ios-autosync-1798698020 in /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-autosync-bx2a5ufp/host-repo with ID 01a2cac1adaa74c8b7dac8b627fa204c\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo stage mobile-ui-sync.txt -> rc=0
+{"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state 0c3983ba4ea7e77305f74225f3562c5f52e4333a3550fecec4a90d3a28c0253e\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo commit ios autosync seed -> rc=0
+{"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 7 bytes/7 bytes (1 modified, 0 deleted)\nRepository: 01a2cac1adaa74c8b7dac8b627fa204c\nRevision  : 1\nSignature : db5cc14c84199fd0b071031df85c2265c9a8f1e5f955f63a76c72126852bafe8\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 31 Dec 2026 06:20:20 +0000\n    ios autosync seed\nCreator   : ios-autosync-host@localhost\nCommitter : ios-autosync-host@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo push -> rc=0
+{"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing db5cc14c84199fd0b071031df85c2265c9a8f1e5f955f63a76c72126852bafe8 to branch main\nPushed revision 1 -> db5cc14c84199fd0b071031df85c2265c9a8f1e5f955f63a76c72126852bafe8 to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS host publishes initial repository revision
+$ simulator lo --json clone grpc://127.0.0.1:50410/ios-autosync-1798698020 /Users/humphrey/Library/Developer/CoreSimulator/Devices/6D7192EF-7F90-4033-A7FC-AA70017D9C6F/data/Containers/Data/Application/F3D6D7E7-15EB-4484-899F-90072CD85E16/Documents/autosync-home/repo -> rc=0
+{"schema_version":"1.0","ok":true,"command":"clone","data":{"stdout":"Cloning repository 01a2cac1adaa74c8b7dac8b627fa204c branch main into /Users/humphrey/Library/Developer/CoreSimulator/Devices/6D7192EF-7F90-4033-A7FC-AA70017D9C6F/data/Containers/Data/Application/F3D6D7E7-15EB-4484-899F-90072CD85E16/Documents/autosync-home/repo\nPull state db5cc14c84199fd0b071031df85c2265c9a8f1e5f955f63a76c72126852bafe8\nCloned 1/1 files (7 bytes/7 bytes)\nBranch main revision db5cc14c84199fd0b071031df85c2265c9a8f1e5f955f63a76c72126852bafe8\nCloned in 0.04s\n","stderr":"","exit_code":0},"error":null}
+
+PASS booted iOS simulator CLI clones shared repository into app container
+launch app rc=0: com.loremesh.lomesh: 48893
+idb tap repo_path_input -> rc=0 
+idb set-value repo_path_input -> rc=0 
+PASS iOS UI accepts repository path
+idb tap enable_auto_sync -> rc=0 
+PASS iOS UI enables automatic sync toggle
+idb tap save_schedule_button -> rc=0 
+schedule_text=Background schedule: NOT SCHEDULED
+detail_text=BGTaskScheduler rejected scheduling: Error Domain=BGTaskSchedulerErrorDomain Code=1 "BGTaskScheduler is not available on this platform." UserInfo={NSLocalizedDescription=BGTaskScheduler is not available on this platform.} · updated 2026年12月31日 14:20:25
+PASS iOS simulator honestly reports BGTaskScheduler unavailable
+$ host lo stage mobile-ui-sync.txt -> rc=0
+{"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (1 modified, 0 added, 0 deleted, 0 moved)\nStaged repository state 9fcae771185de53a1b20ef0ba54773b1a09aea67735269c0e2afbb4fef25f802\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo commit foreground v2 -> rc=0
+{"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 13 bytes/13 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a2cac1adaa74c8b7dac8b627fa204c\nRevision  : 2\nSignature : 6ab57fe54d629b37a677981e7f8ed17f2ed76e44cc90190afe6a5d3e15e25dd2\nParent    : db5cc14c84199fd0b071031df85c2265c9a8f1e5f955f63a76c72126852bafe8\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 31 Dec 2026 06:20:27 +0000\n    foreground v2\nCreator   : ios-autosync-host@localhost\nCommitter : ios-autosync-host@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo push -> rc=0
+{"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a2cac1adaa74c8b7dac8b627fa204c\nPushing 6ab57fe54d629b37a677981e7f8ed17f2ed76e44cc90190afe6a5d3e15e25dd2 to branch main\nPushed revision 2 -> 6ab57fe54d629b37a677981e7f8ed17f2ed76e44cc90190afe6a5d3e15e25dd2 to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS host publishes foreground-v2
+idb tap sync_now_button -> rc=0 
+foreground status=SUCCEEDED detail=Repository synchronized · updated 2026年12月31日 14:20:28 content=foreground-v2
+PASS iOS UI Sync now updates repository and renders SUCCEEDED
+terminate app rc=0: 
+relaunch app rc=0: com.loremesh.lomesh: 49330
+PASS iOS UI persists status, repository path and auto-sync toggle
+$ host lo stage mobile-ui-sync.txt -> rc=0
+{"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (1 modified, 0 added, 0 deleted, 0 moved)\nStaged repository state 4bbaff879ea193536a1d4bfc74e204774b1ada979a391e897f3b573e52d8e5a6\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo commit background v3 -> rc=0
+{"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 13 bytes/13 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a2cac1adaa74c8b7dac8b627fa204c\nRevision  : 3\nSignature : c957ee8c7b4d828aa503d7b3a92a3c439b60881a35dff10f0c1967c5d93d505f\nParent    : 6ab57fe54d629b37a677981e7f8ed17f2ed76e44cc90190afe6a5d3e15e25dd2\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 31 Dec 2026 06:20:33 +0000\n    background v3\nCreator   : ios-autosync-host@localhost\nCommitter : ios-autosync-host@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo push -> rc=0
+{"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a2cac1adaa74c8b7dac8b627fa204c\nPushing c957ee8c7b4d828aa503d7b3a92a3c439b60881a35dff10f0c1967c5d93d505f to branch main\nPushed revision 3 -> c957ee8c7b4d828aa503d7b3a92a3c439b60881a35dff10f0c1967c5d93d505f to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS host publishes background-v3
+terminate before background hook rc=0: 
+launch with LO_IOS_SIMULATE_BG=1 rc=0: com.loremesh.lomesh: 49392
+background content=background-v3
+PASS iOS app-level background handler applies background-v3 without a UI tap
+PASS iOS UI reflects persisted background handler success
+screenshot rc=0: Detected file type from extension: PNG
+Note: No display specified. Defaulting to display: 84C8E6D7-B9A9-4EB7-B0D8-65A9BE335A16 (screenID: 1, name: LCD)
+Wrote screenshot to: /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-autosync-bx2a5ufp/ios-autosync-ui.png
+PASS iOS UI screenshot captured
+== loreserver.log ==
+metrics/meter.rs"}},"instrument_name":"lore.io.pool.started","meter_name":"lore.io.pool","name":"InstrumentCreationFailed"}
+{"@timestamp":"2026-12-31T06:20:19.943563000Z","message":"Callbacks for this ObservableCounter will not be invoked. Check View Configuration.","log.level":"ERROR","log.logger":"opentelemetry_sdk","log.origin":{"file":{"line":144,"name":"/Users/humphrey/.cargo/registry/src/rsproxy.cn-e3de039b2554c837/opentelemetry_sdk-0.31.0/src/metrics/meter.rs"}},"instrument_name":"lore.io.pool.saturated","meter_name":"lore.io.pool","name":"InstrumentCreationFailed"}
+{"@timestamp":"2026-12-31T06:20:19.943565000Z","message":"Callbacks for this ObservableCounter will not be invoked. Check View Configuration.","log.level":"ERROR","log.logger":"opentelemetry_sdk","log.origin":{"file":{"line":144,"name":"/Users/humphrey/.cargo/registry/src/rsproxy.cn-e3de039b2554c837/opentelemetry_sdk-0.31.0/src/metrics/meter.rs"}},"instrument_name":"lore.io.pool.spawn_refused","meter_name":"lore.io.pool","name":"InstrumentCreationFailed"}
+{"@timestamp":"2026-12-31T06:20:19.943569000Z","message":"Callbacks for this ObservableCounter will not be invoked. Check View Configuration.","log.level":"ERROR","log.logger":"opentelemetry_sdk","log.origin":{"file":{"line":144,"name":"/Users/humphrey/.cargo/registry/src/rsproxy.cn-e3de039b2554c837/opentelemetry_sdk-0.31.0/src/metrics/meter.rs"}},"instrument_name":"lore.io.pool.queue_wait_seconds","meter_name":"lore.io.pool","name":"InstrumentCreationFailed"}
+{"@timestamp":"2026-12-31T06:20:19.943588000Z","message":"No local store path is configured for the 'immutable' store, so the server generated /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-autosync-bx2a5ufp/server/lore-server. Configure an explicit path for production.","log.level":"WARN","log.logger":"lore_server::server","log.origin":{"file":{"line":1406,"name":"lore-server/src/server.rs"}},"path":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-autosync-bx2a5ufp/server/lore-server","store":"immutable"}
+{"@timestamp":"2026-12-31T06:20:19.943658000Z","message":"The 'immutable' local store is at /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-autosync-bx2a5ufp/server/lore-server, inside a system temporary directory. This data is EPHEMERAL and not persisted across reboots. Configure a persistent location for production.","log.level":"WARN","log.logger":"lore_server::server","log.origin":{"file":{"line":1417,"name":"lore-server/src/server.rs"}},"path":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-autosync-bx2a5ufp/server/lore-server","store":"immutable"}
+{"@timestamp":"2026-12-31T06:20:19.943664000Z","message":"No local store path is configured for the 'mutable' store, so the server generated /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-autosync-bx2a5ufp/server/lore-server. Configure an explicit path for production.","log.level":"WARN","log.logger":"lore_server::server","log.origin":{"file":{"line":1406,"name":"lore-server/src/server.rs"}},"path":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-autosync-bx2a5ufp/server/lore-server","store":"mutable"}
+{"@timestamp":"2026-12-31T06:20:19.943693000Z","message":"The 'mutable' local store is at /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-autosync-bx2a5ufp/server/lore-server, inside a system temporary directory. This data is EPHEMERAL and not persisted across reboots. Configure a persistent location for production.","log.level":"WARN","log.logger":"lore_server::server","log.origin":{"file":{"line":1417,"name":"lore-server/src/server.rs"}},"path":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ios-autosync-bx2a5ufp/server/lore-server","store":"mutable"}
+{"@timestamp":"2026-12-31T06:20:20.191207000Z","message":"No JWT verifier - Admin Service RPCs including obliterate will be unauthenticated","log.level":"WARN","log.logger":"lore_server::grpc::admin_service","log.origin":{"file":{"line":104,"name":"lore-server/src/grpc/admin_service.rs"}}}
+

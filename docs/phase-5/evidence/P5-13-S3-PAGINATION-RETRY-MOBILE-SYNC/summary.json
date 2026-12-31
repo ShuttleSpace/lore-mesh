@@ -1,0 +1,267 @@
+{
+  "schema_version": "1.0",
+  "task_id": "P5-13-S3-PAGINATION-RETRY-MOBILE-SYNC",
+  "status": "REVIEW",
+  "generated_at": "2026-12-31T06:36:07Z",
+  "scope": "ListObjectsV2 pagination beyond 1000 objects, S3 retry policy and provider clock-skew variants, provider aliases, and Android/iOS/OHOS background auto-sync with UI flows",
+  "test_case_record": "test-cases.md",
+  "object_store": {
+    "unit_tests": {
+      "passed": 26,
+      "failed": 0,
+      "ignored": 1,
+      "evidence": "objectstore-tests.log"
+    },
+    "integration_tests": {
+      "passed": 11,
+      "failed": 0,
+      "evidence": "objectstore-tests.log"
+    },
+    "list_objects_v2_pagination": {
+      "implementation": "strict NextContinuationToken loop; rejects truncated missing/empty/repeated/cyclic tokens",
+      "live_rustfs": {
+        "verified": true,
+        "endpoint": "http://127.0.0.1:19000",
+        "bucket": "lore-mesh-test",
+        "objects_created": 1005,
+        "objects_listed": 1005,
+        "first_key": "p5-13-list-pagination-76503-1798698848/object-0000",
+        "last_key": "p5-13-list-pagination-76503-1798698848/object-1004",
+        "evidence": "rustfs-list-pagination-live.log"
+      }
+    },
+    "retry_policy": {
+      "default_max_attempts": 4,
+      "default_base_delay_ms": 200,
+      "default_max_delay_ms": 5000,
+      "jitter": "50-100% exponential backoff using atomic counter",
+      "retry_after_headers": [
+        "Retry-After",
+        "x-amz-retry-after"
+      ],
+      "retry_after_formats": [
+        "integer seconds",
+        "HTTP-date"
+      ],
+      "safe_read_retries": "GET/HEAD transport failures, 408, 5xx, throttling",
+      "write_retries": "throttled 429/SlowDown only; ambiguous PUT/POST 5xx are not retried",
+      "verified": true,
+      "evidence": "objectstore-tests.log"
+    },
+    "clock_skew": {
+      "recognized_codes": [
+        "RequestTimeTooSkewed",
+        "SignatureDoesNotMatch with time-skew message",
+        "InvalidArgument with time-skew message",
+        "AccessDenied with time-skew message"
+      ],
+      "server_time_sources": [
+        "x-amz-date header",
+        "Date header",
+        "RFC3339 ServerTime error body"
+      ],
+      "max_skew_seconds": 604800,
+      "single_correction_retry": true,
+      "verified": true,
+      "evidence": "objectstore-tests.log"
+    },
+    "provider_aliases": {
+      "aws": ["aws", "s3"],
+      "r2": ["r2", "cloudflare", "cloudflarer2", "cloudflare-r2", "cloudflare_r2", "cf-r2"],
+      "oss": ["oss", "aliyun"],
+      "cos": ["cos", "tencent"],
+      "compatible": ["compatible", "s3-compatible", "custom", "cloudnext", "rustfs"],
+      "verified": true,
+      "evidence": "objectstore-tests.log"
+    },
+    "real_cloud_providers": {
+      "aws_s3": "NOT_VERIFIED",
+      "cloudflare_r2": "NOT_VERIFIED",
+      "alibaba_oss": "NOT_VERIFIED",
+      "tencent_cos": "NOT_VERIFIED",
+      "cloudnext": "NOT_VERIFIED",
+      "reason": "No authorized cloud credentials or provider TLS buckets supplied; only local RustFS and protocol-format unit tests",
+      "matrix": "provider-matrix.md"
+    }
+  },
+  "mobile": {
+    "android": {
+      "verified": true,
+      "device": "Redmi K30 Pro Zoom Edition",
+      "adb_serial": "3acc2e3b",
+      "checks_passed": 17,
+      "checks_total": 17,
+      "ui": {
+        "repo_path": "configured",
+        "auto_sync_toggle": true,
+        "save_and_schedule": true,
+        "sync_now": true,
+        "persisted_status": "SUCCEEDED",
+        "schedule_label": "SCHEDULED (periodic, network required)",
+        "screenshot": "android-autosync-ui.png"
+      },
+      "background_sync": {
+        "mechanism": "JobScheduler periodic SyncJobService (jobId 5101)",
+        "registered": true,
+        "system_started": true,
+        "applied_revision": "background-v3",
+        "verified_without_ui": true
+      },
+      "evidence": [
+        "android-autosync-e2e.log",
+        "android-autosync-summary.json",
+        "android-autosync-ui.png"
+      ]
+    },
+    "ios": {
+      "verified": true,
+      "device_type": "iOS Simulator",
+      "udid": "6D7192EF-7F90-4033-A7FC-AA70017D9C6F",
+      "device": "iPhone 17",
+      "ios_version": "27.0",
+      "checks_passed": 13,
+      "checks_total": 13,
+      "ui": {
+        "repo_path": "configured",
+        "auto_sync_toggle": true,
+        "sync_now": true,
+        "persisted_status": "SUCCEEDED",
+        "screenshot": "ios-autosync-ui.png"
+      },
+      "foreground_sync": {
+        "verified": true,
+        "revision_marker": "foreground-v2"
+      },
+      "persistence": {
+        "verified": true,
+        "across_terminate_relaunch": true
+      },
+      "background_sync": {
+        "handler_verified": true,
+        "revision_marker": "background-v3",
+        "trigger": "LO_IOS_SIMULATE_BG=1 app-level handler body",
+        "registered_task_identifier": "com.loremesh.lomesh.sync.refresh",
+        "os_bg_task_scheduler_available": false,
+        "os_bg_task_scheduler_verified": false,
+        "limitation": "BGTaskScheduler is unavailable on iOS Simulator; OS-scheduled wakeup requires a physical iPhone"
+      },
+      "evidence": [
+        "ios-autosync-e2e.log",
+        "ios-autosync-summary.json",
+        "ios-autosync-ui.png"
+      ]
+    },
+    "ohos": {
+      "verified": true,
+      "device_type": "HarmonyOS emulator",
+      "target": "127.0.0.1:5555",
+      "model": "Mate X7",
+      "arch": "aarch64",
+      "checks_passed": 21,
+      "checks_total": 21,
+      "hap": {
+        "path": "platforms/ohos/entry/build/default/outputs/default/entry-default-unsigned.hap",
+        "size_bytes": 105444033,
+        "sha256": "9ae28ad8803c3cc9461299e5c4a7ba8ec570637844a620a6bba312bd624b32bb",
+        "contains_bundled_clis": true,
+        "work_scheduler_extension": "SyncWorkAbility"
+      },
+      "ui": {
+        "repo_path": "configured",
+        "auto_sync_toggle": true,
+        "save_and_schedule": true,
+        "sync_now": true,
+        "persisted_status": "FAILED",
+        "failure_reason": "unsigned emulator SELinux blocks app-sandbox exec: Permission denied (os error 13)",
+        "schedule_label": "background schedule: SCHEDULED (WorkScheduler workId 5102)",
+        "persisted_across_relaunch": true,
+        "screenshot": "ohos-autosync-ui.jpeg"
+      },
+      "work_scheduler": {
+        "work_id": 5102,
+        "ability_name": "SyncWorkAbility",
+        "extension_type": "workScheduler",
+        "repeat_cycle_ms": 1200000,
+        "registered_and_queryable": true,
+        "extension_process_started": true,
+        "system_callback_verified": false,
+        "limitation": "Unsigned emulator blocks app-sandbox exec; OS-triggered onWorkStart completion requires a signed HAP or physical device"
+      },
+      "hdc_cli_sync": {
+        "verified": true,
+        "revisions": ["seed-v1", "emulator-v2"]
+      },
+      "evidence": [
+        "ohos-autosync-e2e.log",
+        "ohos-autosync-summary.json",
+        "ohos-autosync-ui.jpeg"
+      ]
+    }
+  },
+  "gates": {
+    "architecture_check": {
+      "ok": true,
+      "detail": "architecture check passed: 26 workspace crates",
+      "evidence": "architecture-check.log"
+    },
+    "lo_dev_check": {
+      "ok": true,
+      "detail": "{\"kind\":\"check\",\"ok\":true,\"steps\":[\"cargo-metadata\",\"codegen-check\",\"arch-check\",\"contract-lint\"]}",
+      "evidence": "lo-dev-check.log"
+    },
+    "lo_dev_test": {
+      "ok": true,
+      "detail": "{\"kind\":\"test\",\"ok\":true,\"steps\":[\"cargo-test\",\"contract-tests\",\"architecture-tests\"]}",
+      "evidence": "lo-dev-test.log"
+    },
+    "lo_dev_test_conformance": {
+      "ok": true,
+      "detail": "4 MOCK cases, 1 REAL placeholder (NOT_RUN), fault demo repeatable and cleaned",
+      "evidence": "lo-dev-test-conformance.log"
+    },
+    "evidence_schema": {
+      "ok": true,
+      "evidence": "evidence-schema-tests.log"
+    },
+    "wp_validate": {
+      "ok": true,
+      "evidence": "wp-validate.log"
+    },
+    "cli_crate": {
+      "ok": true,
+      "detail": "compiled and 0 tests passed",
+      "evidence": "cli-tests.log"
+    }
+  },
+  "not_verified": [
+    "Real AWS S3, Cloudflare R2, Alibaba OSS, Tencent COS and CloudNext TLS/IAM/throttling/clock-skew behavior (no authorized cloud credentials)",
+    "iOS BGTaskScheduler OS-scheduled wakeup (unavailable on iOS Simulator; requires physical iPhone)",
+    "OHOS app-sandbox exec and OS-triggered WorkScheduler onWorkStart completion (unsigned emulator SELinux EACCES; requires signed HAP/device)",
+    "Physical iOS and OHOS devices (leave for final physical-device pass; Android real device was validated via ADB)",
+    "Rebuilding upstream OHOS Lore CLI via platforms/ohos/build_ohos.py --vcs (missing /tmp/lore-upstream-ohos sources referenced by lore-ohos.patch; staged CLIs and plain HAP build used)"
+  ],
+  "evidence_files": [
+    "README.md",
+    "test-cases.md",
+    "provider-matrix.md",
+    "summary.json",
+    "objectstore-tests.log",
+    "rustfs-list-pagination-live.log",
+    "cli-tests.log",
+    "android-autosync-e2e.log",
+    "android-autosync-summary.json",
+    "android-autosync-ui.png",
+    "ios-autosync-e2e.log",
+    "ios-autosync-summary.json",
+    "ios-autosync-ui.png",
+    "ohos-autosync-e2e.log",
+    "ohos-autosync-summary.json",
+    "ohos-autosync-ui.jpeg",
+    "architecture-check.log",
+    "lo-dev-check.log",
+    "lo-dev-test.log",
+    "lo-dev-test-conformance.log",
+    "evidence-schema-tests.log",
+    "wp-validate.log"
+  ]
+}

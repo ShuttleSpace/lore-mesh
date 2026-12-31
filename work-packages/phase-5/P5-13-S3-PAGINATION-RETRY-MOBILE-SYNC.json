@@ -1,0 +1,113 @@
+{
+  "schema_version": "1.0",
+  "id": "P5-13-S3-PAGINATION-RETRY-MOBILE-SYNC",
+  "title": "S3 ListObjectsV2 超千对象分页、云厂商时钟偏差/重试策略与移动端后台自动同步 UI 流程",
+  "phase": "Phase 5",
+  "status": "REVIEW",
+  "priority": "P2",
+  "risk_level": "HIGH",
+  "owner_role": "Platform Lead",
+  "depends_on": [
+    "P5-04-OBJECT-STORE-PEER",
+    "P5-08-RUSTFS-OBJECTSTORE-E2E",
+    "P5-09-MOBILE-OBJECTSTORE",
+    "P5-11-MERGE-AND-OBJECTSTORE-BOUNDARIES",
+    "P5-12-WEB-BACKGROUND-SYNC-MULTIPART-STORAGE"
+  ],
+  "parallel_group": null,
+  "objective": "在 P5-11 基础上补齐 S3 兼容对象存储的真实分页与云厂商差异处理（超 1000 对象 continuation-token 分页、Retry-After 与指数抖动重试、Provider 变体时钟偏差纠正），并为 Android/iOS/OHOS 增加可配置、可持久化、带后台调度与 UI 流程的自动同步。",
+  "scope": [
+    "S3 ListObjectsV2 严格按 NextContinuationToken 连续分页超过 1000 个对象；遇到截断但缺失 token、空 token 或重复/循环 token 时 fail closed，不再静默截断或死循环。",
+    "新增公开 RetryPolicy（默认 4 次尝试、200ms 基础延迟、5s 上限、指数抖动），支持 Retry-After / x-amz-retry-after（秒数与 HTTP-date），对 GET/HEAD 传输失败及 408/5xx/限流响应重试，对 429/SlowDown 限流写请求重试，但绝不盲目重试结果不确定的 PUT/POST 5xx。",
+    "时钟偏差识别覆盖 RequestTimeTooSkewed 以及 OSS/COS/R2 等 provider 的 SignatureDoesNotMatch/InvalidArgument/AccessDenied + 时间偏差消息变体；从 x-amz-date、Date 头、RFC3339 ServerTime 错误体读取服务端时间，7 天内只纠正并重试一次。",
+    "Provider 别名覆盖 aws/s3、cloudflare R2 变体、oss/aliyun、cos/tencent、compatible/s3-compatible/custom/cloudnext/rustfs，并更新 CLI 未知 provider 错误提示。",
+    "Android 增加 AutoSyncStore/AutoSyncRunner/AutoSyncScheduler、JobScheduler SyncJobService 与 MainActivity UI：仓库路径配置、自动同步开关、保存并调度、Sync now、持久化状态与调度显示、前后台并发保护与可重试错误分类。",
+    "iOS 增加 UIKit 应用（MainViewController/AutoSyncStore/BGAppRefreshTask 注册与提交），在模拟器验证 UI、持久化、前台同步以及同一后台 handler 体；为模拟器安装清除执行位的问题增加 0755 staging 辅助可执行文件。",
+    "OHOS 增加 AutoSync.ets、WorkSchedulerExtensionAbility SyncWorkAbility、Index UI 配置/调度/状态展示；NAPI 宿主在无预置 /data/local/tmp CLI 时回退到 HAP 内置 CLI staging 与 musl loader。",
+    "记录 P5-13 测试用例、provider 矩阵、ADR-023 与机器证据；work package 保持 REVIEW，不宣称真实云厂商、iOS 模拟器 OS 调度或 OHOS 未签名模拟器 app-sandbox exec 已验证。"
+  ],
+  "allowed_paths": [
+    "apps/lo-cli/src/cli/objectstore_commands.rs",
+    "crates/lo-napi-ohos/**",
+    "crates/lo-remote-objectstore/**",
+    "docs/adr/ADR-023-s3-pagination-retry-mobile-autosync.md",
+    "docs/phase-5/evidence/P5-13-S3-PAGINATION-RETRY-MOBILE-SYNC/**",
+    "platforms/android/**",
+    "platforms/ios/**",
+    "platforms/ohos/**",
+    "tests/platform/android/**",
+    "tests/platform/ios/**",
+    "tests/platform/ohos/**",
+    "work-packages/phase-5/**"
+  ],
+  "forbidden_paths": [],
+  "assumptions": [
+    "对象存储仍是 bucket/prefix 级多仓库后端；分页与重试只影响发现/传输层，不改变 repo_id/replica_id/bundle 命名空间或不可变 bundle 数据模型。",
+    "本地 RustFS（127.0.0.1:19000，bucket lore-mesh-test）是唯一真实 S3 兼容服务；AWS S3、Cloudflare R2、Alibaba OSS、Tencent COS、CloudNext 的真实账号/TLS/限流行为未提供凭据，只能做 provider 协议格式合成测试。",
+    "Android 真机可通过 ADB（设备 3acc2e3b）验证；iOS 与 OHOS 只有模拟器，物理真机留待最终真机阶段验证。",
+    "iOS Simulator 不提供 BGTaskScheduler，因此模拟器只验证真实 UI、持久化、前台同步和同一后台 handler 体；OS 调度唤醒必须在物理设备验证。",
+    "OHOS 未签名模拟器 SELinux 阻止 app sandbox exec，因此只验证 WorkScheduler 注册、extension 进程启动、UI/持久化、taskpool NAPI 错误上报与 hdc CLI 同步；OS 触发 onWorkStart 完成必须等待已签名 HAP/真机。"
+  ],
+  "acceptance_criteria": [
+    "ListObjectsV2 对超过 1000 个对象连续分页：本地 RustFS 实测 1005 个对象全部按序返回；截断页缺 token、空 token、重复 token、A-B-A 循环 token 均返回明确错误且不会静默截断。",
+    "RetryPolicy 默认与自定义配置生效：GET/HEAD 对传输失败、408/5xx 与限流重试；429/SlowDown 写请求重试；PUT 5xx 结果不确定时不自动重试；Retry-After 支持秒数与 HTTP-date；退避带抖动且不超过上限。",
+    "时钟偏差对 RequestTimeTooSkewed 与 provider 消息变体生效，支持 x-amz-date、Date 与 RFC3339 ServerTime 体；偏差在 7 天内仅纠正并重试一次，超界不改写签名。",
+    "Provider 解析接受 aws/s3、r2/cloudflare/cloudflare-r2/cloudflare_r2/cf-r2、oss/aliyun、cos/tencent、compatible/s3-compatible/custom/cloudnext/rustfs；CLI 提示包含 cloudnext。",
+    "Android 真机通过 UI 配置仓库路径并启用自动同步，注册周期 JobScheduler；Sync now 与系统启动的 SyncJobService 均能应用新 revision 并在 UI 显示持久化 SUCCEEDED 与调度状态。",
+    "iOS 模拟器通过真实 UIKit UI 配置并启用自动同步，Sync now 更新 revision 且显示 SUCCEEDED；终止重启后配置/状态持久化；BGAppRefreshTask 已注册/提交，模拟器通过 LO_IOS_SIMULATE_BG=1 运行同一后台 handler 体并应用新 revision；UI 如实显示 BGTaskScheduler 不可用。",
+    "OHOS 模拟器 HAP 包含 WorkScheduler extension 与内置 CLI；UI 可配置、启用、注册重复持久 workId 5102 并显示 SCHEDULED；重启后持久化；extension 进程可启动；hdc CLI clone/sync 验证通过；app-sandbox exec 受限时 UI 明确显示 Permission denied 失败而非假装成功。",
+    "架构检查、lo-dev check/test/test-conformance、证据 schema、wp_validate 全部通过；所有证据文件非空；work package 保持 REVIEW。"
+  ],
+  "verification": [
+    "cargo test -p lo-remote-objectstore --offline",
+    "LORE_MESH_TEST_S3_ENDPOINT=http://127.0.0.1:19000 LORE_MESH_TEST_S3_BUCKET=lore-mesh-test LORE_MESH_AWS_ACCESS_KEY_ID=<local> LORE_MESH_AWS_SECRET_ACCESS_KEY=<local> cargo test -p lo-remote-objectstore --offline --lib -- --ignored --nocapture live_list_objects_v2_paginates_beyond_one_thousand_objects",
+    "python3 tests/platform/android/run_android_autosync_e2e.py --device 3acc2e3b",
+    "python3 tests/platform/ios/run_ios_autosync_e2e.py",
+    "python3 tests/platform/ohos/run_ohos_autosync_emulator_test.py",
+    "python3 tools/architecture-check/check_arch.py",
+    "python3 tools/lo-dev check",
+    "python3 tools/lo-dev test",
+    "python3 tools/lo-dev test-conformance",
+    "python3 tests/conformance/test_evidence_schema.py",
+    "python3 tools/agent/wp_validate.py work-packages/phase-5/*.json"
+  ],
+  "expected_evidence": [
+    "objectstore-tests.log",
+    "rustfs-list-pagination-live.log",
+    "android-autosync-e2e.log",
+    "android-autosync-summary.json",
+    "android-autosync-ui.png",
+    "ios-autosync-e2e.log",
+    "ios-autosync-summary.json",
+    "ios-autosync-ui.png",
+    "ohos-autosync-e2e.log",
+    "ohos-autosync-summary.json",
+    "ohos-autosync-ui.jpeg",
+    "provider-matrix.md",
+    "architecture-check.log",
+    "lo-dev-check.log",
+    "lo-dev-test.log",
+    "lo-dev-test-conformance.log",
+    "evidence-schema-tests.log",
+    "wp-validate.log",
+    "summary.json",
+    "README.md",
+    "test-cases.md"
+  ],
+  "resource_budget": {
+    "network": "loopback RustFS (127.0.0.1:19000), local loreserver, ADB device LAN, local iOS simulator and HarmonyOS emulator",
+    "credentials": "ephemeral local Lo Server admin token and synthetic local RustFS credentials only",
+    "destructive_actions": "none; temporary repositories, server state, simulator app containers and RustFS test prefixes are isolated per run",
+    "max_concurrent_agents": 1
+  },
+  "rollback_and_recovery": "RetryPolicy 默认值可在 S3Config 中关闭/调小，provider 别名为增量解析；移动端自动同步是新增 UI 与后台调度入口，不改动 .lore 仓库格式或控制状态。回退对应 crate/platform 文件即可恢复旧行为；已注册的 JobScheduler/WorkScheduler work 可在 UI 关闭自动同步时取消。",
+  "blocker_policy": "真实 AWS S3/R2/OSS/COS/CloudNext 账号与 TLS 端点未提供；iOS Simulator 无 BGTaskScheduler；OHOS 未签名模拟器 SELinux 阻止 app sandbox exec；物理 iOS/OHOS 真机暂缺。上述均如实记录为未验证并留待最终真机阶段，不得用本地合成测试或模拟器分支冒充。Android 已通过 ADB 真机验证。",
+  "forbidden_actions": [
+    "无云厂商凭据时宣称真实 AWS/R2/OSS/COS/CloudNext 已验证",
+    "在 iOS 模拟器宣称 BGTaskScheduler OS 唤醒已验证",
+    "在 OHOS 未签名模拟器宣称 app-sandbox exec 或 OS 触发 onWorkStart 已完成",
+    "在 PUT/写请求结果不确定时自动重试或覆盖未知对象",
+    "把访问密钥、Bearer token 或预签名 URL 写入证据或日志",
+    "仅靠模型声明把 work package 改为 PASSED"
+  ]
+}

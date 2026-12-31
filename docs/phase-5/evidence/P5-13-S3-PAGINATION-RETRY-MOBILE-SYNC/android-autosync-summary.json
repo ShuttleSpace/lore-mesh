@@ -1,0 +1,89 @@
+{
+  "schema_version": "1.0",
+  "device": "3acc2e3b",
+  "remote": "lore://192.168.8.102:63787/android-autosync-1798697592",
+  "marker": "mobile-ui-sync.txt",
+  "phases": [
+    "autosync_setup",
+    "autosync_ui",
+    "jobservice",
+    "autosync_verify"
+  ],
+  "checks": [
+    {
+      "name": "real loreserver starts for Android autosync",
+      "passed": true
+    },
+    {
+      "name": "host initializes shared repository",
+      "passed": true
+    },
+    {
+      "name": "host stages initial marker",
+      "passed": true
+    },
+    {
+      "name": "host commits initial marker",
+      "passed": true
+    },
+    {
+      "name": "host pushes initial revision",
+      "passed": true
+    },
+    {
+      "name": "Android target and instrumentation APKs installed",
+      "passed": true
+    },
+    {
+      "name": "Android UI configures repository and schedules periodic JobScheduler work",
+      "passed": true
+    },
+    {
+      "name": "host publishes foreground-v2",
+      "passed": true
+    },
+    {
+      "name": "host pushes foreground-v2",
+      "passed": true
+    },
+    {
+      "name": "Android UI Sync now updates repository and renders SUCCEEDED",
+      "passed": true
+    },
+    {
+      "name": "host publishes background-v3",
+      "passed": true
+    },
+    {
+      "name": "host pushes background-v3",
+      "passed": true
+    },
+    {
+      "name": "periodic SyncJobService is registered with JobScheduler",
+      "passed": true
+    },
+    {
+      "name": "Android system starts periodic job for background sync",
+      "passed": true
+    },
+    {
+      "name": "background SyncJobService applies background-v3 without the app UI",
+      "passed": true
+    },
+    {
+      "name": "Android UI shows persisted background success and periodic schedule",
+      "passed": true
+    },
+    {
+      "name": "Android UI screenshot captured",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "started_at": "2026-12-31T06:13:12Z",
+  "finished_at": "2026-12-31T06:13:35Z",
+  "artifacts": {
+    "target_apk_sha256": "7a499da999f80f2efb485fe28d69ca690422fe8d890079686271de5d5e78e5cf",
+    "test_apk_sha256": "b43358c1e6247fe11bdbbfc8048b925af9e1c3714dff815743e3de8e22b52e81"
+  }
+}

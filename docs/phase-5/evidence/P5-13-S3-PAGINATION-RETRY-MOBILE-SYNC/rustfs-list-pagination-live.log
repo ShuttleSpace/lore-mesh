@@ -1,0 +1,19 @@
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+warning: unused field `license` in `workspace.package`
+  --> Cargo.toml:36:1
+   |
+36 | license = "Apache-2.0"
+   | ^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.license`
+warning: workspace (manifest) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running unittests src/lib.rs (target/debug/build/lo-remote-objectstore/cb295555bc4968e9/out/lo_remote_objectstore-cb295555bc4968e9)
+
+running 1 test
+listed=1005 first=p5-13-list-pagination-76503-1798698848/object-0000 last=p5-13-list-pagination-76503-1798698848/object-1004
+test s3::tests::live_list_objects_v2_paginates_beyond_one_thousand_objects ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 5.59s
+

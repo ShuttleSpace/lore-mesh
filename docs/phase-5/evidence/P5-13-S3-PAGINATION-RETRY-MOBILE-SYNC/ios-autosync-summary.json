@@ -1,0 +1,89 @@
+{
+  "schema_version": "1.0",
+  "device_type": "iOS Simulator",
+  "udid": "6D7192EF-7F90-4033-A7FC-AA70017D9C6F",
+  "bundle_id": "com.loremesh.lomesh",
+  "remote": "grpc://127.0.0.1:50410/ios-autosync-1798698020",
+  "marker": "mobile-ui-sync.txt",
+  "checks": [
+    {
+      "name": "real loreserver starts for iOS simulator autosync",
+      "passed": true
+    },
+    {
+      "name": "host publishes initial repository revision",
+      "passed": true
+    },
+    {
+      "name": "booted iOS simulator CLI clones shared repository into app container",
+      "passed": true
+    },
+    {
+      "name": "iOS UI accepts repository path",
+      "passed": true
+    },
+    {
+      "name": "iOS UI enables automatic sync toggle",
+      "passed": true
+    },
+    {
+      "name": "iOS simulator honestly reports BGTaskScheduler unavailable",
+      "passed": true
+    },
+    {
+      "name": "host publishes foreground-v2",
+      "passed": true
+    },
+    {
+      "name": "iOS UI Sync now updates repository and renders SUCCEEDED",
+      "passed": true
+    },
+    {
+      "name": "iOS UI persists status, repository path and auto-sync toggle",
+      "passed": true
+    },
+    {
+      "name": "host publishes background-v3",
+      "passed": true
+    },
+    {
+      "name": "iOS app-level background handler applies background-v3 without a UI tap",
+      "passed": true
+    },
+    {
+      "name": "iOS UI reflects persisted background handler success",
+      "passed": true
+    },
+    {
+      "name": "iOS UI screenshot captured",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "foreground_sync": {
+    "verified": true,
+    "revision_marker": "foreground-v2",
+    "ui_state": "SUCCEEDED"
+  },
+  "persistence": {
+    "verified": true,
+    "across_terminate_relaunch": true
+  },
+  "background_sync": {
+    "handler_verified": true,
+    "ui_reflected": true,
+    "revision_marker": "background-v3",
+    "trigger": "LO_IOS_SIMULATE_BG=1 app-level handler on didFinishLaunching",
+    "os_bg_task_scheduler_available": false,
+    "os_bg_task_scheduler_verified": false,
+    "limitation": "BGTaskScheduler is unavailable on iOS Simulator. The app registers BGAppRefreshTask and submits com.loremesh.lomesh.sync.refresh; OS-scheduled background wakeup remains a physical-device validation item."
+  },
+  "started_at": "2026-12-31T06:20:16Z",
+  "finished_at": "2026-12-31T06:20:37Z",
+  "artifacts": {
+    "app_bundle": "/Users/humphrey/Project/Combine/lore-mesh/platforms/ios/build/LoMeshMobile.app",
+    "app_binary_sha256": "da9800770115018bec3d29e6d25319d7d0a2a5c619479e3c01f40de70ebeee36",
+    "lo_sha256": "3858903414a0c91fb8fdb6b1f277bc69f634eada5f6afd059a364057c157e3d6",
+    "lore_sha256": "def346d58e894efab7795f051748a383c563a1a6effbb28382812683dadbb94f"
+  }
+}

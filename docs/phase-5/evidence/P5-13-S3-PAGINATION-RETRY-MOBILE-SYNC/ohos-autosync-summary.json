@@ -1,0 +1,145 @@
+{
+  "schema_version": "1.0",
+  "device_type": "HarmonyOS emulator",
+  "target": "127.0.0.1:5555",
+  "model": "emulator",
+  "arch": "aarch64",
+  "remote": "grpc://192.168.8.102:55848/ohos-autosync-1798698764",
+  "marker": "ohos-autosync-marker.txt",
+  "checks": [
+    {
+      "name": "OHOS HAP contains WorkScheduler extension and bundled CLIs",
+      "passed": true
+    },
+    {
+      "name": "real loreserver starts for OHOS emulator autosync",
+      "passed": true
+    },
+    {
+      "name": "host publishes initial repository revision",
+      "passed": true
+    },
+    {
+      "name": "OHOS CLI clones shared repository via hdc",
+      "passed": true
+    },
+    {
+      "name": "OHOS CLI clone content matches seed",
+      "passed": true
+    },
+    {
+      "name": "OHOS CLI sync pulls new revision via hdc",
+      "passed": true
+    },
+    {
+      "name": "OHOS CLI sync applies emulator-v2 content",
+      "passed": true
+    },
+    {
+      "name": "OHOS UI renders NAPI capabilities",
+      "passed": true
+    },
+    {
+      "name": "OHOS UI renders repository, toggle, buttons and sync status controls",
+      "passed": true
+    },
+    {
+      "name": "OHOS NAPI host smoke still passes",
+      "passed": true
+    },
+    {
+      "name": "OHOS UI accepts repository path",
+      "passed": true
+    },
+    {
+      "name": "OHOS UI enables automatic sync toggle",
+      "passed": true
+    },
+    {
+      "name": "OHOS WorkScheduler registers periodic work and UI reports SCHEDULED",
+      "passed": true
+    },
+    {
+      "name": "OHOS UI records scheduling confirmation",
+      "passed": true
+    },
+    {
+      "name": "OHOS persisted repository path and auto-sync setting",
+      "passed": true
+    },
+    {
+      "name": "OHOS bundle registers SyncWorkAbility as a workScheduler extension",
+      "passed": true
+    },
+    {
+      "name": "OHOS UI persists path, toggle and WorkScheduler state across relaunch",
+      "passed": true
+    },
+    {
+      "name": "OHOS taskpool Sync now runs NAPI and reports an explicit failure state",
+      "passed": true
+    },
+    {
+      "name": "OHOS unsigned-emulator sync failure is the known sandbox exec denial",
+      "passed": true
+    },
+    {
+      "name": "OHOS UI screenshot captured",
+      "passed": true
+    },
+    {
+      "name": "OHOS WorkScheduler extension process launches on emulator",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "hap": {
+    "path": "/Users/humphrey/Project/Combine/lore-mesh/platforms/ohos/entry/build/default/outputs/default/entry-default-unsigned.hap",
+    "sha256": "9ae28ad8803c3cc9461299e5c4a7ba8ec570637844a620a6bba312bd624b32bb",
+    "extension_abilities": [
+      {
+        "exported": false,
+        "srcEntry": "./ets/workability/SyncWorkAbility.ets",
+        "name": "SyncWorkAbility",
+        "type": "workScheduler"
+      }
+    ],
+    "size": 105444033
+  },
+  "ui": {
+    "repo_path": "/data/storage/el2/base/haps/entry/files/autosync-home/repo",
+    "auto_sync": true,
+    "schedule_text": "background schedule: SCHEDULED (WorkScheduler workId 5102)",
+    "sync_status": "sync: FAILED",
+    "sync_detail": "Error: spawn lo failed (bin=/data/storage/el2/base/haps/entry/files/autosync-home/bin/liblo_cli.so, loader=/lib/ld-musl-aarch64.so.1): Permission denied (os error 13) \u00b7 updated 2026-12-31T06:33:12.984Z",
+    "persisted_across_relaunch": true,
+    "screenshot": "ohos-autosync-ui.jpeg"
+  },
+  "work_scheduler": {
+    "work_id": 5102,
+    "ability_name": "SyncWorkAbility",
+    "extension_type": "workScheduler",
+    "repeat_cycle_ms": 1200000,
+    "is_repeat": true,
+    "is_persisted": true,
+    "registered_and_queryable": true,
+    "extension_process_started": true,
+    "system_callback_verified": false,
+    "limitation": "Unsigned emulator policy blocks app-sandbox exec of bundled/ad-hoc OHOS CLIs (SELinux EACCES), so WorkScheduler registration and extension process launch are verified, but an OS-triggered onWorkStart sync cannot complete until a signed HAP/device with exec permission is available."
+  },
+  "hdc_cli_sync": {
+    "verified": true,
+    "transport": "grpc",
+    "exec_path": "hdc shell pre-staged /data/local/tmp CLIs",
+    "revisions": [
+      "seed-v1",
+      "emulator-v2"
+    ]
+  },
+  "started_at": "2026-12-31T06:32:42Z",
+  "finished_at": "2026-12-31T06:33:15Z",
+  "not_verified": [
+    "OS-triggered WorkScheduler onWorkStart completion on the unsigned emulator (app-sandbox exec blocked by SELinux; requires signed HAP/device)",
+    "physical HarmonyOS device"
+  ]
+}

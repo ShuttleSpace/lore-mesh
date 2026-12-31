@@ -1,0 +1,120 @@
+build HAP rc=0
+> hvigor [32mUP-TO-DATE :entry:default@PreBuild...  [39m
+> hvigor [32mFinished :entry:default@CreateModuleInfo... after 1 ms [39m
+> hvigor [32mUP-TO-DATE :entry:default@GenerateMetadata...  [39m
+> hvigor [32mFinished :entry:default@ConfigureCmake... after 1 ms [39m
+> hvigor [32mUP-TO-DATE :entry:default@MergeProfile...  [39m
+> hvigor [32mUP-TO-DATE :entry:default@CreateBuildProfile...  [39m
+> hvigor [32mFinished :entry:default@PreCheckSyscap... after 1 ms [39m
+> hvigor [32mUP-TO-DATE :entry:default@GeneratePkgContextInfo...  [39m
+> hvigor [32mFinished :entry:default@GeneratePkgSdkInfo... after 1 ms [39m
+> hvigor [32mFinished :entry:default@ProcessIntegratedHsp... after 1 ms [39m
+> hvigor [32mFinished :entry:default@BuildNativeWithCmake... after 1 ms [39m
+> hvigor [32mUP-TO-DATE :entry:default@MakePackInfo...  [39m
+> hvigor [32mFinished :entry:default@SyscapTransform... after 13 ms [39m
+> hvigor [32mUP-TO-DATE :entry:default@ProcessProfile...  [39m
+> hvigor [32mUP-TO-DATE :entry:default@ProcessRouterMap...  [39m
+> hvigor [32mUP-TO-DATE :entry:default@ProcessShareConfig...  [39m
+> hvigor [32mFinished :entry:default@ProcessStartupConfig... after 1 ms [39m
+> hvigor [32mFinished :entry:default@BuildNativeWithNinja... after 1 ms [39m
+> hvigor [32mUP-TO-DATE :entry:default@ProcessResource...  [39m
+> hvigor [32mUP-TO-DATE :entry:default@GenerateLoaderJson...  [39m
+> hvigor [32mUP-TO-DATE :entry:default@ProcessLibs...  [39m
+> hvigor [32mUP-TO-DATE :entry:default@CompileResource...  [39m
+> hvigor [32mUP-TO-DATE :entry:default@DoNativeStrip...  [39m
+> hvigor [32mUP-TO-DATE :entry:default@CompileArkTS...  [39m
+> hvigor [32mFinished :entry:default@BuildJS... after 1 ms [39m
+> hvigor [32mUP-TO-DATE :entry:default@CacheNativeLibs...  [39m
+> hvigor [32mUP-TO-DATE :entry:default@GeneratePkgModuleJson...  [39m
+> hvigor [32mFinished :entry:default@ProcessCompiledResources... after 1 ms [39m
+> hvigor [32mUP-TO-DATE :entry:default@PackageHap...  [39m
+> hvigor [32mFinished :entry:default@PackingCheck... after 2 ms [39m
+> hvigor [32mFinished :entry:default@SignHap... after 1 ms [39m
+> hvigor [32mFinished :entry:default@CollectDebugSymbol... after 1 ms [39m
+> hvigor [32mFinished :entry:assembleHap... after 1 ms [39m
+> hvigor [32mBUILD SUCCESSFUL in 727 ms [39m
+
+33 tasks in total: 15 executed, 18 up-to-date
+staged /Users/humphrey/Project/Combine/lore-mesh/platforms/ohos/entry/libs/arm64-v8a/liblo_ohos.so (461624 bytes)
+staged /Users/humphrey/Project/Combine/lore-mesh/platforms/ohos/entry/libs/arm64-v8a/liblo_cli.so (5321040 bytes)
+packaged /Users/humphrey/Project/Combine/lore-mesh/platforms/ohos/entry/build/default/outputs/default/entry-default-unsigned.hap (105444033 bytes)
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+    Finished `release` profile [optimized] target(s) in 0.08s
+warning: both `/Users/humphrey/.cargo/config` and `/Users/humphrey/.cargo/config.toml` exist. Using `/Users/humphrey/.cargo/config`
+    Finished `release` profile [optimized] target(s) in 0.08s
+> hvigor [33mWARN: No signingConfig found for product default[39m
+
+PASS OHOS HAP contains WorkScheduler extension and bundled CLIs
+hdc target: 127.0.0.1:5555
+device: model=emulator arch=aarch64
+PASS real loreserver starts for OHOS emulator autosync
+$ host lo init grpc://192.168.8.102:55848/ohos-autosync-1798698764 /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ohos-autosync-cqzwxq2e/host-repo -> rc=0
+{"schema_version":"1.0","ok":true,"command":"init","data":{"stdout":"Created repository ohos-autosync-1798698764 in /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ohos-autosync-cqzwxq2e/host-repo with ID 01a2cacd0a767697aa4110d372fe9a4b\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo stage ohos-autosync-marker.txt -> rc=0
+{"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state bfd5ca0766a6a625b31633a1ac2d106d3f9b1e929da387cf1597653f5e9ebab6\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo commit ohos autosync seed -> rc=0
+{"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 7 bytes/7 bytes (1 modified, 0 deleted)\nRepository: 01a2cacd0a767697aa4110d372fe9a4b\nRevision  : 1\nSignature : 5712f7b747fec0f2a9a1399236a776f1b52c1e3e3a1a8e197bc92a5e429d707a\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 31 Dec 2026 06:32:45 +0000\n    ohos autosync seed\nCreator   : ohos-autosync-host@localhost\nCommitter : ohos-autosync-host@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo push -> rc=0
+{"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing 5712f7b747fec0f2a9a1399236a776f1b52c1e3e3a1a8e197bc92a5e429d707a to branch main\nPushed revision 1 -> 5712f7b747fec0f2a9a1399236a776f1b52c1e3e3a1a8e197bc92a5e429d707a to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS host publishes initial repository revision
+$ device HOME=/data/local/tmp/ohos-autosync-home XDG_CONFIG_HOME=/data/local/tmp/ohos-autosync-home/.config LO_LORE_BIN=/data/local/tmp/lo_ohos_lore /data/local/tmp/ld-musl-aarch64.so.1 /data/local/tmp/lo_ohos_cli --json clone grpc://192.168.8.102:55848/ohos-autosync-1798698764 /data/local/tmp/ohos-autosync-home/repo -> rc=0
+{"schema_version":"1.0","ok":true,"command":"clone","data":{"stdout":"Cloning repository 01a2cacd0a767697aa4110d372fe9a4b branch main into /data/local/tmp/ohos-autosync-home/repo\nPull state 5712f7b747fec0f2a9a1399236a776f1b52c1e3e3a1a8e197bc92a5e429d707a\nCloned 1/1 files (7 bytes/7 bytes)\nBranch main revision 5712f7b747fec0f2a9a1399236a776f1b52c1e3e3a1a8e197bc92a5e429d707a\nCloned in 0.04s\n","stderr":"","exit_code":0},"error":null}
+
+PASS OHOS CLI clones shared repository via hdc
+PASS OHOS CLI clone content matches seed
+$ host lo stage ohos-autosync-marker.txt -> rc=0
+{"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (1 modified, 0 added, 0 deleted, 0 moved)\nStaged repository state 9ce0d9ade54332d210f4f60b6a5629333dd0ce9b32d8110b90b06aa591518580\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo commit emulator v2 -> rc=0
+{"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 11 bytes/11 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a2cacd0a767697aa4110d372fe9a4b\nRevision  : 2\nSignature : 7ebff185a4569a86249fd13e2fbb6b0b079862d6f95b8418e16b4ae1fb845079\nParent    : 5712f7b747fec0f2a9a1399236a776f1b52c1e3e3a1a8e197bc92a5e429d707a\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 31 Dec 2026 06:32:45 +0000\n    emulator v2\nCreator   : ohos-autosync-host@localhost\nCommitter : ohos-autosync-host@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo push -> rc=0
+{"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a2cacd0a767697aa4110d372fe9a4b\nPushing 7ebff185a4569a86249fd13e2fbb6b0b079862d6f95b8418e16b4ae1fb845079 to branch main\nPushed revision 2 -> 7ebff185a4569a86249fd13e2fbb6b0b079862d6f95b8418e16b4ae1fb845079 to branch main\n","stderr":"","exit_code":0},"error":null}
+
+$ device HOME=/data/local/tmp/ohos-autosync-home XDG_CONFIG_HOME=/data/local/tmp/ohos-autosync-home/.config LO_LORE_BIN=/data/local/tmp/lo_ohos_lore /data/local/tmp/ld-musl-aarch64.so.1 /data/local/tmp/lo_ohos_cli --json --repo /data/local/tmp/ohos-autosync-home/repo sync -> rc=0
+{"schema_version":"1.0","ok":true,"command":"sync","data":{"stdout":"Sync from remote grpc://192.168.8.102:55848\nOn branch main revision 1 -> 5712f7b747fec0f2a9a1399236a776f1b52c1e3e3a1a8e197bc92a5e429d707a\nSynchronizing to revision 2 -> 7ebff185a4569a86249fd13e2fbb6b0b079862d6f95b8418e16b4ae1fb845079\nCalculating deltas 1 -> 2\nVerifying 1 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS OHOS CLI sync pulls new revision via hdc
+PASS OHOS CLI sync applies emulator-v2 content
+install HAP rc=0: [Info]App install path:/Users/humphrey/Project/Combine/lore-mesh/platforms/ohos/entry/build/default/outputs/default/entry-default-unsigned.hap msg:install bundle successfully. 
+AppMod finish
+clean app data rc=0: clean bundle data files successfully.
+start EntryAbility rc=0: start ability successfully.
+PASS OHOS UI renders NAPI capabilities
+PASS OHOS UI renders repository, toggle, buttons and sync status controls
+PASS OHOS NAPI host smoke still passes
+inputText repo_path_input rc=0 No Error
+PASS OHOS UI accepts repository path
+PASS OHOS UI enables automatic sync toggle
+PASS OHOS WorkScheduler registers periodic work and UI reports SCHEDULED
+PASS OHOS UI records scheduling confirmation
+PASS OHOS persisted repository path and auto-sync setting
+PASS OHOS bundle registers SyncWorkAbility as a workScheduler extension
+PASS OHOS UI persists path, toggle and WorkScheduler state across relaunch
+sync_now status=sync: FAILED detail=Error: spawn lo failed (bin=/data/storage/el2/base/haps/entry/files/autosync-home/bin/liblo_cli.so, loader=/lib/ld-musl-aarch64.so.1): Permission denied (os error 13) · updated 2026-12-31T06:33:12.984Z
+PASS OHOS taskpool Sync now runs NAPI and reports an explicit failure state
+PASS OHOS unsigned-emulator sync failure is the known sandbox exec denial
+snapshot_display rc=0: fileType: 
+process: display 0, file type: jpeg, width: 2210, height: 2416
+fileType: jpeg
+snapshot: pixel format is: 3
+snapshot: convert rgba8888 to rgb888 successfully.
+
+success: snapshot display 0 , write to /data/local/tmp/ohos-autosync-ui.jpeg as jpeg, width: 2210, height: 2416
+file recv screenshot rc=0: FileTransfer finish, Size:304795, File count = 1, time:7ms rate:43542.14kB/s
+PASS OHOS UI screenshot captured
+start WorkScheduler extension rc=0: start ability successfully.
+PASS OHOS WorkScheduler extension process launches on emulator
+== loreserver.log ==
+me":"InstrumentCreationFailed"}
+{"@timestamp":"2026-12-31T06:32:44.554909000Z","message":"Callbacks for this ObservableCounter will not be invoked. Check View Configuration.","log.level":"ERROR","log.logger":"opentelemetry_sdk","log.origin":{"file":{"line":144,"name":"/Users/humphrey/.cargo/registry/src/rsproxy.cn-e3de039b2554c837/opentelemetry_sdk-0.31.0/src/metrics/meter.rs"}},"instrument_name":"lore.io.pool.queue_wait_seconds","meter_name":"lore.io.pool","name":"InstrumentCreationFailed"}
+{"@timestamp":"2026-12-31T06:32:44.554927000Z","message":"No local store path is configured for the 'immutable' store, so the server generated /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ohos-autosync-cqzwxq2e/server/lore-server. Configure an explicit path for production.","log.level":"WARN","log.logger":"lore_server::server","log.origin":{"file":{"line":1406,"name":"lore-server/src/server.rs"}},"path":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ohos-autosync-cqzwxq2e/server/lore-server","store":"immutable"}
+{"@timestamp":"2026-12-31T06:32:44.555002000Z","message":"The 'immutable' local store is at /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ohos-autosync-cqzwxq2e/server/lore-server, inside a system temporary directory. This data is EPHEMERAL and not persisted across reboots. Configure a persistent location for production.","log.level":"WARN","log.logger":"lore_server::server","log.origin":{"file":{"line":1417,"name":"lore-server/src/server.rs"}},"path":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ohos-autosync-cqzwxq2e/server/lore-server","store":"immutable"}
+{"@timestamp":"2026-12-31T06:32:44.555008000Z","message":"No local store path is configured for the 'mutable' store, so the server generated /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ohos-autosync-cqzwxq2e/server/lore-server. Configure an explicit path for production.","log.level":"WARN","log.logger":"lore_server::server","log.origin":{"file":{"line":1406,"name":"lore-server/src/server.rs"}},"path":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ohos-autosync-cqzwxq2e/server/lore-server","store":"mutable"}
+{"@timestamp":"2026-12-31T06:32:44.555029000Z","message":"The 'mutable' local store is at /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ohos-autosync-cqzwxq2e/server/lore-server, inside a system temporary directory. This data is EPHEMERAL and not persisted across reboots. Configure a persistent location for production.","log.level":"WARN","log.logger":"lore_server::server","log.origin":{"file":{"line":1417,"name":"lore-server/src/server.rs"}},"path":"/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-ohos-autosync-cqzwxq2e/server/lore-server","store":"mutable"}
+{"@timestamp":"2026-12-31T06:32:44.746892000Z","message":"No JWT verifier - Admin Service RPCs including obliterate will be unauthenticated","log.level":"WARN","log.logger":"lore_server::grpc::admin_service","log.origin":{"file":{"line":104,"name":"lore-server/src/grpc/admin_service.rs"}}}
+

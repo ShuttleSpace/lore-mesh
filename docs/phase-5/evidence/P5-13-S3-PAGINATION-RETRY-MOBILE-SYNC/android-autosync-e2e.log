@@ -1,0 +1,188 @@
+PASS real loreserver starts for Android autosync
+$ host lo init lore://192.168.8.102:63787/android-autosync-1798697592 /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-android-autosync-qqamwknn/host-repo -> rc=0
+{"schema_version":"1.0","ok":true,"command":"init","data":{"stdout":"Created repository android-autosync-1798697592 in /private/var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-android-autosync-qqamwknn/host-repo with ID 01a2cabb263f77ef83abc28359ef1c17\n","stderr":"","exit_code":0},"error":null}
+
+PASS host initializes shared repository
+$ host lo stage mobile-ui-sync.txt -> rc=0
+{"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (0 modified, 1 added, 0 deleted, 0 moved)\nStaged repository state a3676345803b0f5c01ef253f4a4047f195f4ddcd4f6e6f2badcfc08f50824788\n","stderr":"","exit_code":0},"error":null}
+
+PASS host stages initial marker
+$ host lo commit android autosync seed -> rc=0
+{"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 7 bytes/7 bytes (1 modified, 0 deleted)\nRepository: 01a2cabb263f77ef83abc28359ef1c17\nRevision  : 1\nSignature : e4fde0b027abc6c54c6b8be5b835a8714566609ed6dd0fbc582374a19a15dfbb\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 31 Dec 2026 06:13:12 +0000\n    android autosync seed\nCreator   : android-autosync-host@localhost\nCommitter : android-autosync-host@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS host commits initial marker
+$ host lo push -> rc=0
+{"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Pushing 1 fragment(s)\nPushed 1 fragment(s), 124 bytes\nPushing e4fde0b027abc6c54c6b8be5b835a8714566609ed6dd0fbc582374a19a15dfbb to branch main\nPushed revision 1 -> e4fde0b027abc6c54c6b8be5b835a8714566609ed6dd0fbc582374a19a15dfbb to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS host pushes initial revision
+install lo-android-target.apk: Serving...
+Performing Incremental Install
+Success
+Install command complete in 2045 ms
+All files should be loaded. Notifying the device.
+install lo-android-test.apk: Serving...
+Performing Incremental Install
+Success
+Install command complete in 3015 ms
+All files should be loaded. Notifying the device.
+PASS Android target and instrumentation APKs installed
+$ adb am instrument phase=autosync_setup -> rc=0
+INSTRUMENTATION_RESULT: passed=true
+INSTRUMENTATION_RESULT: summary=PASS autosync remote URL provided
+PASS autosync clone succeeds
+PASS autosync clone contains seed revision
+PASS autosync UI toggles automatic sync
+PASS autosync UI saves settings
+PASS autosync UI reports scheduled background work
+INSTRUMENTATION_CODE: -1
+
+PASS Android UI configures repository and schedules periodic JobScheduler work
+$ host lo stage mobile-ui-sync.txt -> rc=0
+{"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (1 modified, 0 added, 0 deleted, 0 moved)\nStaged repository state d4ecf10ec39800cd31b19301b5752e0269bc1dc0074b25c3fa1dfdbfbd8da3ad\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo commit foreground v2 -> rc=0
+{"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 13 bytes/13 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a2cabb263f77ef83abc28359ef1c17\nRevision  : 2\nSignature : bd39abe4db369004cfc28319d6683de62acd156c4d530f427a90fd2ee16ba233\nParent    : e4fde0b027abc6c54c6b8be5b835a8714566609ed6dd0fbc582374a19a15dfbb\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 31 Dec 2026 06:13:21 +0000\n    foreground v2\nCreator   : android-autosync-host@localhost\nCommitter : android-autosync-host@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS host publishes foreground-v2
+$ host lo push -> rc=0
+{"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a2cabb263f77ef83abc28359ef1c17\nPushing bd39abe4db369004cfc28319d6683de62acd156c4d530f427a90fd2ee16ba233 to branch main\nPushed revision 2 -> bd39abe4db369004cfc28319d6683de62acd156c4d530f427a90fd2ee16ba233 to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS host pushes foreground-v2
+$ adb am instrument phase=autosync_ui -> rc=0
+INSTRUMENTATION_RESULT: passed=true
+INSTRUMENTATION_RESULT: summary=PASS autosync repository exists before UI sync
+PASS bundled lore exposes sync help
+PASS autosync UI starts foreground sync
+PASS autosync foreground sync completes after UI action
+PASS autosync UI reports sync success
+PASS autosync UI shows success detail
+PASS autosync foreground UI refreshed repository content
+INSTRUMENTATION_CODE: -1
+
+PASS Android UI Sync now updates repository and renders SUCCEEDED
+$ adb shell am start -W com.loremesh.loandroid.demo/.MainActivity -> rc=0
+Starting: Intent { cmp=com.loremesh.loandroid.demo/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.loremesh.loandroid.demo/.MainActivity
+TotalTime: 355
+WaitTime: 361
+Complete
+
+$ host lo stage mobile-ui-sync.txt -> rc=0
+{"schema_version":"1.0","ok":true,"command":"stage","data":{"stdout":"Staging file system changes\nStaging 1 files (1 modified, 0 added, 0 deleted, 0 moved)\nStaged repository state e494f4c7ac27f0a994f47920c9e619ddaeba86e50ccd0ac97eb95153f4af9d96\n","stderr":"","exit_code":0},"error":null}
+
+$ host lo commit background v3 -> rc=0
+{"schema_version":"1.0","ok":true,"command":"commit","data":{"stdout":"Fragmenting files and updating tree hashes\nCommitting staged changes\nCommitted 1/1 directories, 1/1 files, 13 bytes/13 bytes (1 modified, 0 deleted)\nStored history for 1 nodes\nRepository: 01a2cabb263f77ef83abc28359ef1c17\nRevision  : 3\nSignature : 30fbfc78c7f0d93c2b4df2a4cf32d20151a8a628e587aefbaa095e81242c1121\nParent    : bd39abe4db369004cfc28319d6683de62acd156c4d530f427a90fd2ee16ba233\nBranch    : e726318bbc3fd75ac8733a7e030cc35b\nDate      : Thu, 31 Dec 2026 06:13:27 +0000\n    background v3\nCreator   : android-autosync-host@localhost\nCommitter : android-autosync-host@localhost\nCommit succeeded\n\n","stderr":"","exit_code":0},"error":null}
+
+PASS host publishes background-v3
+$ host lo push -> rc=0
+{"schema_version":"1.0","ok":true,"command":"push","data":{"stdout":"Local branch is 1 revision(s) ahead of remote, pushing all revisions\nRepository 01a2cabb263f77ef83abc28359ef1c17\nPushing 30fbfc78c7f0d93c2b4df2a4cf32d20151a8a628e587aefbaa095e81242c1121 to branch main\nPushed revision 3 -> 30fbfc78c7f0d93c2b4df2a4cf32d20151a8a628e587aefbaa095e81242c1121 to branch main\n","stderr":"","exit_code":0},"error":null}
+
+PASS host pushes background-v3
+jobscheduler dump contains pending service=True
+PASS periodic SyncJobService is registered with JobScheduler
+$ adb shell cmd jobscheduler run -f com.loremesh.loandroid.demo 5101 -> rc=0
+Running job [FORCED]
+
+PASS Android system starts periodic job for background sync
+PASS background SyncJobService applies background-v3 without the app UI
+$ adb am instrument phase=autosync_verify -> rc=0
+INSTRUMENTATION_RESULT: passed=true
+INSTRUMENTATION_RESULT: summary=PASS autosync UI persisted background success
+PASS autosync UI shows periodic schedule
+PASS autosync background JobService refreshed repository content
+INSTRUMENTATION_CODE: -1
+
+PASS Android UI shows persisted background success and periodic schedule
+PASS Android UI screenshot captured
+== logcat ==
+         Set the number of parallel storage connections (default 1, at most 10; always 1 when `LORE_UDS_SOCKET` names a socket)
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --file-count-limit <count>
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Set maximum number of parallel files opened
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --file-size-limit <size>
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Set maximum total size in bytes of parallel files opened
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --compress-limit <count>
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Set maximum number of parallel compress operations
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --search-limit <SEARCH_LIMIT>
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Set maximum number of revisions to search when matching or finding revisions
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --search-nearest
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Set to search for nearest match when matching revisions
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --no-gc
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Prevent automatic incremental garbage collection for this command; it otherwise runs in the background on writes. `lore repository gc` always runs a full pass regardless
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --no-background-flush
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Leave the local stores' background index writes, eviction's included, until the command ends. In the Lore service, the background writes of every other command on the same store wait as well
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --sync-data
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Force sync data to storage media during flush
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --fast-flush
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Have the command's flushes write the local stores' index in place rather than replacing each of its files through a temporary file. Faster where creating files is slow, but if the process stops or a write fails while a file is being written, the store drops every entry that file held, including those of revisions and branches not yet pushed
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --cache
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Cache fragment payloads fetched from remote in the local store
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --trust-remote
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Trust the remote as part of this machine's infrastructure: data fetched from it is not hash verified. For machines where performance comes first, such as a build server streaming from a server in its own backend
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --non-interactive
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Disable interactive prompts (e.g., per-link commit messages)
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --stats[=<level>]
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Report what the operation cost: `--stats` for totals, `--stats=2` to add per-fragment detail [default: 0]
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:       --event-interval <milliseconds>
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           How often to emit progress events, in milliseconds
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:   -h, --help
+12-31 14:13:22.328 17635 17657 I LO_ANDROID:           Print help
+12-31 14:13:22.694 17635 17657 I LO_ANDROID: MainActivity start: Starting: Intent { cmp=com.loremesh.loandroid.demo/.MainActivity }
+12-31 14:13:22.694 17635 17657 I LO_ANDROID: Status: ok
+12-31 14:13:22.694 17635 17657 I LO_ANDROID: LaunchState: WARM
+12-31 14:13:22.694 17635 17657 I LO_ANDROID: Activity: com.loremesh.loandroid.demo/.MainActivity
+12-31 14:13:22.694 17635 17657 I LO_ANDROID: TotalTime: 292
+12-31 14:13:22.694 17635 17657 I LO_ANDROID: WaitTime: 297
+12-31 14:13:22.694 17635 17657 I LO_ANDROID: Complete
+12-31 14:13:23.914 17635 17657 I LO_ANDROID: clickText match='SYNC NOW sync_now_button' class=android.widget.Button bounds=Rect(48, 823 - 1032, 955)
+12-31 14:13:23.940 17635 17711 I LO_AUTOSYNC: sync start repo=/data/user/0/com.loremesh.loandroid.demo/files/autosync-ui/repo
+12-31 14:13:23.940 17635 17711 I LO_AUTOSYNC: status=RUNNING message=Syncing /data/user/0/com.loremesh.loandroid.demo/files/autosync-ui/repo
+12-31 14:13:23.943 17635 17711 I LO_AUTOSYNC: exec /data/app/~~uFUTd5g7e8Hv1jW2JJYXeA==/com.loremesh.loandroid.demo-oWwgQkVP1m1JYs3q_gyyyA==/lib/arm64/liblo_cli.so --json --repo /data/user/0/com.loremesh.loandroid.demo/files/autosync-ui/repo sync
+12-31 14:13:24.249 17635 17711 I LO_AUTOSYNC: exit=0 output={"schema_version":"1.0","ok":true,"command":"sync","data":{"stdout":"Sync from remote lore://192.168.8.102:63787\nOn branch main revision 1 -> e4fde0b027abc6c54c6b8be5b835a8714566609ed6dd0fbc582374a19a15dfbb\nSynchronizing to revision 2 -> bd39abe4db369004cfc28319d6683de62acd156c4d530f427a90fd2ee16ba233\nCalculating deltas 1 -> 2\nVerifying 1 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
+12-31 14:13:24.249 17635 17711 I LO_AUTOSYNC: status=SUCCEEDED message=Repository synchronized
+12-31 14:13:24.346 17635 17657 I LO_ANDROID: last_output=exit=0 output={"schema_version":"1.0","ok":true,"command":"sync","data":{"stdout":"Sync from remote lore://192.168.8.102:63787\nOn branch main revision 1 -> e4fde0b027abc6c54c6b8be5b835a8714566609ed6dd0fbc582374a19a15dfbb\nSynchronizing to revision 2 -> bd39abe4db369004cfc28319d6683de62acd156c4d530f427a90fd2ee16ba233\nCalculating deltas 1 -> 2\nVerifying 1 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
+12-31 14:13:24.346 17635 17657 I LO_ANDROID: PASS autosync repository exists before UI sync
+12-31 14:13:24.346 17635 17657 I LO_ANDROID: PASS bundled lore exposes sync help
+12-31 14:13:24.346 17635 17657 I LO_ANDROID: PASS autosync UI starts foreground sync
+12-31 14:13:24.346 17635 17657 I LO_ANDROID: PASS autosync foreground sync completes after UI action
+12-31 14:13:24.346 17635 17657 I LO_ANDROID: PASS autosync UI reports sync success
+12-31 14:13:24.346 17635 17657 I LO_ANDROID: PASS autosync UI shows success detail
+12-31 14:13:24.346 17635 17657 I LO_ANDROID: PASS autosync foreground UI refreshed repository content
+12-31 14:13:24.346 17635 17657 I LO_ANDROID: LO_ANDROID_RESULT PASS phase=autosync_ui
+12-31 14:13:24.358  1874  3415 I ActivityManager: Force stopping com.loremesh.loandroid.demo appid=10347 user=0: finished inst
+12-31 14:13:24.363  1874  3415 I ActivityManager: Killing 17635:com.loremesh.loandroid.demo/u0a347 (adj 0): stop com.loremesh.loandroid.demo due to finished inst
+12-31 14:13:24.417  1874  2131 W ActivityManager: setHasOverlayUi called on unknown pid: 17635
+12-31 14:13:25.339  1874  2144 I ActivityManager: Start proc 17772:com.loremesh.loandroid.demo/u0a347 for pre-top-activity {com.loremesh.loandroid.demo/com.loremesh.loandroid.demo.MainActivity} caller=others
+12-31 14:13:27.823  1874  2129 W ActivityManager: Sending non-protected broadcast com.miui.fullscreen_state_change from system 1874:system/1000 pkg android. Callers=com.android.server.am.ActivityManagerService.broadcastIntentLocked:13716 com.android.server.am.ActivityManagerService.broadcastIntentLocked:13126 com.android.server.am.ActivityManagerService.broadcastIntentWithFeature:13975 android.app.ContextImpl.sendBroadcastAsUser:1400 com.android.server.policy.BaseMiuiPhoneWindowManager$14.run:2518 
+12-31 14:13:27.823  1874  2129 W ActivityManager: Sending non-protected broadcast com.miui.fullscreen_state_change from system 1874:system/1000 pkg android. Callers=com.android.server.am.ActivityManagerService.broadcastIntentLocked:13815 com.android.server.am.ActivityManagerService.broadcastIntentLocked:13126 com.android.server.am.ActivityManagerService.broadcastIntentWithFeature:13975 android.app.ContextImpl.sendBroadcastAsUser:1400 com.android.server.policy.BaseMiuiPhoneWindowManager$14.run:2518 
+12-31 14:13:27.825  1874  2129 W ActivityManager: Sending non-protected broadcast com.miui.launch_home_from_hotkey from system 1874:system/1000 pkg android. Callers=com.android.server.am.ActivityManagerService.broadcastIntentLocked:13815 com.android.server.am.ActivityManagerService.broadcastIntentLocked:13126 com.android.server.am.ActivityManagerService.broadcastIntentWithFeature:13975 android.app.ContextImpl.sendBroadcastAsUser:1441 android.app.ContextImpl.sendBroadcastAsUser:1412 
+12-31 14:13:29.007  1874  2764 D JobScheduler: executeRunCommand(): com.loremesh.loandroid.demo/0 5101 s=false f=true
+12-31 14:13:29.025 17772 17772 I LO_AUTOSYNC: job start repo=/data/user/0/com.loremesh.loandroid.demo/files/autosync-ui/repo
+12-31 14:13:29.053 17772 17842 I LO_AUTOSYNC: sync start repo=/data/user/0/com.loremesh.loandroid.demo/files/autosync-ui/repo
+12-31 14:13:29.054 17772 17842 I LO_AUTOSYNC: status=RUNNING message=Syncing /data/user/0/com.loremesh.loandroid.demo/files/autosync-ui/repo
+12-31 14:13:29.085 17772 17842 I LO_AUTOSYNC: exec /data/app/~~uFUTd5g7e8Hv1jW2JJYXeA==/com.loremesh.loandroid.demo-oWwgQkVP1m1JYs3q_gyyyA==/lib/arm64/liblo_cli.so --json --repo /data/user/0/com.loremesh.loandroid.demo/files/autosync-ui/repo sync
+12-31 14:13:29.869 17772 17842 I LO_AUTOSYNC: exit=0 output={"schema_version":"1.0","ok":true,"command":"sync","data":{"stdout":"Sync from remote lore://192.168.8.102:63787\nOn branch main revision 2 -> bd39abe4db369004cfc28319d6683de62acd156c4d530f427a90fd2ee16ba233\nSynchronizing to revision 3 -> 30fbfc78c7f0d93c2b4df2a4cf32d20151a8a628e587aefbaa095e81242c1121\nCalculating deltas 2 -> 3\nVerifying 1 changes with local file system\n\n","stderr":"","exit_code":0},"error":null}
+12-31 14:13:29.870 17772 17842 I LO_AUTOSYNC: job finish ok=true message=Repository synchronized
+12-31 14:13:29.870 17772 17842 I LO_AUTOSYNC: status=SUCCEEDED message=Repository synchronized
+12-31 14:13:30.333  1874  5224 I ActivityManager: Force stopping com.loremesh.loandroid.demo appid=10347 user=0: start instr
+12-31 14:13:30.335  1874  5224 I ActivityManager: Killing 17772:com.loremesh.loandroid.demo/u0a347 (adj 700): stop com.loremesh.loandroid.demo due to start instr
+12-31 14:13:30.393  1874  2131 W ActivityManager: setHasOverlayUi called on unknown pid: 17772
+12-31 14:13:30.400  1874  2144 I ActivityManager: Start proc 17885:com.loremesh.loandroid.demo/u0a347 for added application com.loremesh.loandroid.demo caller=android
+12-31 14:13:30.536 17885 17885 I LO_ANDROID: onCreate phase=autosync_verify
+12-31 14:13:30.536 17885 17905 I LO_ANDROID: start phase=autosync_verify
+12-31 14:13:30.915 17885 17905 I LO_ANDROID: MainActivity start: Starting: Intent { cmp=com.loremesh.loandroid.demo/.MainActivity }
+12-31 14:13:30.915 17885 17905 I LO_ANDROID: Status: ok
+12-31 14:13:30.915 17885 17905 I LO_ANDROID: LaunchState: WARM
+12-31 14:13:30.915 17885 17905 I LO_ANDROID: Activity: com.loremesh.loandroid.demo/.MainActivity
+12-31 14:13:30.915 17885 17905 I LO_ANDROID: TotalTime: 267
+12-31 14:13:30.915 17885 17905 I LO_ANDROID: WaitTime: 274
+12-31 14:13:30.915 17885 17905 I LO_ANDROID: Complete
+12-31 14:13:32.148 17885 17905 I LO_ANDROID: PASS autosync UI persisted background success
+12-31 14:13:32.148 17885 17905 I LO_ANDROID: PASS autosync UI shows periodic schedule
+12-31 14:13:32.148 17885 17905 I LO_ANDROID: PASS autosync background JobService refreshed repository content
+12-31 14:13:32.151 17885 17905 I LO_ANDROID: LO_ANDROID_RESULT PASS phase=autosync_verify
+12-31 14:13:32.164  1874  2755 I ActivityManager: Force stopping com.loremesh.loandroid.demo appid=10347 user=0: finished inst
+12-31 14:13:32.166  1874  2755 I ActivityManager: Killing 17885:com.loremesh.loandroid.demo/u0a347 (adj 0): stop com.loremesh.loandroid.demo due to finished inst
+12-31 14:13:32.205  1874  2131 W ActivityManager: setHasOverlayUi called on unknown pid: 17885
+
