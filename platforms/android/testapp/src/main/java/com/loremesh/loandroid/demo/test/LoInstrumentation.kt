@@ -63,6 +63,51 @@ class LoInstrumentation : Instrumentation() {
         return false
     }
 
+    private fun findTextContaining(root: AccessibilityNodeInfo?, fragment: String): Boolean {
+        if (root == null) return false
+        val texts = listOfNotNull(root.text?.toString(), root.contentDescription?.toString())
+        if (texts.any { it.contains(fragment, ignoreCase = true) }) return true
+        for (i in 0 until root.childCount) {
+            if (findTextContaining(root.getChild(i), fragment)) return true
+        }
+        return false
+    }
+
+    private fun waitForTextContaining(fragment: String, timeoutMs: Long = 15000): Boolean {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            if (findTextContaining(uiAutomation.rootInActiveWindow, fragment)) return true
+            Thread.sleep(250)
+        }
+        val sb = StringBuilder()
+        dumpTree(uiAutomation.rootInActiveWindow, 0, sb)
+        Log.i(tag, "UI_TREE_DUMP waiting for '$fragment':\n$sb")
+        return false
+    }
+
+    private fun waitForSyncSuccessAfter(previousUpdatedAt: Long, timeoutMs: Long = 90000): Boolean {
+        val prefs = targetContext.getSharedPreferences("lo_auto_sync", 0)
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            if (prefs.getString("status", "") == "SUCCEEDED" &&
+                prefs.getLong("updated_at", 0) > previousUpdatedAt
+            ) {
+                return true
+            }
+            Thread.sleep(200)
+        }
+        return false
+    }
+
+    private fun launchMainActivity() {
+        val pfd = uiAutomation.executeShellCommand(
+            "am start -W -n com.loremesh.loandroid.demo/.MainActivity"
+        )
+        val output = ParcelFileDescriptor.AutoCloseInputStream(pfd).use { String(it.readBytes()) }
+        Log.i(tag, "MainActivity start: $output")
+        Thread.sleep(1200)
+    }
+
     private fun safGrant(lines: MutableList<String>, failed: () -> Unit) {
         val target = targetContext
         target.getSharedPreferences("lo_saf", 0).edit().remove("uri").commit()
@@ -342,6 +387,95 @@ class LoInstrumentation : Instrumentation() {
         }
     }
 
+    private fun autosyncRepo(): File = File(targetContext.filesDir, "autosync-ui/repo")
+
+    private fun autosyncCliEnv(base: File): Map<String, String> {
+        val nativeDir = File(targetContext.applicationInfo.nativeLibraryDir)
+        val home = File(targetContext.filesDir, "autosync-home").apply { mkdirs() }
+        return mapOf(
+            "HOME" to home.absolutePath,
+            "TMPDIR" to base.absolutePath,
+            "LO_LORE_BIN" to File(nativeDir, "liblore_cli.so").absolutePath,
+            "LO_IDENTITY" to "android-ui@localhost",
+        )
+    }
+
+    private fun autosyncSetup(lines: MutableList<String>, check: (Boolean, String) -> Unit) {
+        val ctx = targetContext
+        val repoUrl = args?.getString("sync_repo_url") ?: ""
+        val seedFile = args?.getString("sync_seed_file") ?: "mobile-ui-sync.txt"
+        val seedContent = args?.getString("sync_seed_content") ?: ""
+        check(repoUrl.startsWith("lore://"), "autosync remote URL provided")
+        if (!repoUrl.startsWith("lore://")) return
+        val base = File(ctx.filesDir, "autosync-ui")
+        val repo = autosyncRepo()
+        repo.deleteRecursively()
+        base.mkdirs()
+        val lo = File(ctx.applicationInfo.nativeLibraryDir, "liblo_cli.so")
+        val env = autosyncCliEnv(base)
+        val cloned = runCmd(
+            "autosync-clone",
+            listOf(lo.absolutePath, "--json", "clone", repoUrl, repo.absolutePath),
+            base,
+            env,
+        )
+        check(cloned.first == 0 && cloned.second.contains("\"ok\":true"), "autosync clone succeeds")
+        val seed = File(repo, seedFile)
+        check(seed.exists() && seed.readText() == seedContent, "autosync clone contains seed revision")
+        ctx.getSharedPreferences("lo_auto_sync", 0).edit()
+            .putString("repo_path", repo.absolutePath)
+            .putBoolean("auto_sync", false)
+            .putString("status", "IDLE")
+            .putString("message", "Configured from mobile UI")
+            .putLong("updated_at", 0)
+            .commit()
+        launchMainActivity()
+        check(clickText(listOf("Enable automatic sync")), "autosync UI toggles automatic sync")
+        check(clickText(listOf("Save and schedule")), "autosync UI saves settings")
+        check(waitForTextContaining("Background schedule: SCHEDULED"),
+            "autosync UI reports scheduled background work")
+    }
+
+    private fun autosyncUi(lines: MutableList<String>, check: (Boolean, String) -> Unit) {
+        val markerFile = args?.getString("sync_marker_file") ?: "mobile-ui-sync.txt"
+        val markerContent = args?.getString("sync_marker_content") ?: ""
+        val repo = autosyncRepo()
+        check(File(repo, ".lore").isDirectory, "autosync repository exists before UI sync")
+        val nativeDir = File(targetContext.applicationInfo.nativeLibraryDir)
+        val env = autosyncCliEnv(File(targetContext.filesDir, "autosync-ui"))
+        val loreHelp = runCmd(
+            "autosync-lore-sync-help",
+            listOf(File(nativeDir, "liblore_cli.so").absolutePath, "sync", "--help"),
+            File(targetContext.filesDir, "autosync-ui"),
+            env,
+        )
+        check(loreHelp.first == 0, "bundled lore exposes sync help")
+        launchMainActivity()
+        val prefs = targetContext.getSharedPreferences("lo_auto_sync", 0)
+        val previousUpdatedAt = prefs.getLong("updated_at", 0)
+        check(clickText(listOf("Sync now")), "autosync UI starts foreground sync")
+        check(waitForSyncSuccessAfter(previousUpdatedAt), "autosync foreground sync completes after UI action")
+        check(waitForTextContaining("SUCCEEDED", 15_000), "autosync UI reports sync success")
+        check(waitForTextContaining("Repository synchronized"), "autosync UI shows success detail")
+        Log.i(tag, "last_output=" + prefs.getString("last_output", ""))
+        val marker = File(repo, markerFile)
+        check(marker.exists() && marker.readText() == markerContent,
+            "autosync foreground UI refreshed repository content")
+    }
+
+    private fun autosyncVerify(lines: MutableList<String>, check: (Boolean, String) -> Unit) {
+        val markerFile = args?.getString("sync_marker_file") ?: "mobile-ui-sync.txt"
+        val markerContent = args?.getString("sync_marker_content") ?: ""
+        val repo = autosyncRepo()
+        launchMainActivity()
+        check(waitForTextContaining("SUCCEEDED", 15_000), "autosync UI persisted background success")
+        check(waitForTextContaining("Background schedule: SCHEDULED"),
+            "autosync UI shows periodic schedule")
+        val marker = File(repo, markerFile)
+        check(marker.exists() && marker.readText() == markerContent,
+            "autosync background JobService refreshed repository content")
+    }
+
     override fun onStart() {
         super.onStart(); runTests()
     }
@@ -357,6 +491,12 @@ class LoInstrumentation : Instrumentation() {
                 mobileTests(lines, check)
             } else if (phase == "objectstore") {
                 objectstoreTests(lines, check)
+            } else if (phase == "autosync_setup") {
+                autosyncSetup(lines, check)
+            } else if (phase == "autosync_ui") {
+                autosyncUi(lines, check)
+            } else if (phase == "autosync_verify") {
+                autosyncVerify(lines, check)
             } else if (phase == "interop") {
                 interopTests(lines, check)
             } else if (phase == "serve") {

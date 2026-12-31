@@ -25,6 +25,14 @@
           }
         ]
       }
+    ],
+    "extensionAbilities": [
+      {
+        "name": "SyncWorkAbility",
+        "srcEntry": "./ets/workability/SyncWorkAbility.ets",
+        "type": "workScheduler",
+        "exported": false
+      }
     ]
   }
 }

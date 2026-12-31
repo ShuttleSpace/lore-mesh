@@ -89,7 +89,7 @@ mod napi {
     }
 
     /// Locate the bundled `lo` / `lore` executables beside this NAPI module.
-    fn native_bin_dir(home: &Path) -> Result<PathBuf, String> {
+    fn native_bin_dir(_home: &Path) -> Result<PathBuf, String> {
         let mut info: DlInfo = unsafe { std::mem::zeroed() };
         let ok = unsafe { dladdr(capabilities as *const c_void, &mut info) };
         if ok == 0 || info.dli_fname.is_null() {
@@ -102,13 +102,7 @@ mod napi {
             .parent()
             .map(Path::to_path_buf)
             .ok_or_else(|| "native library has no parent directory".to_string())?;
-        // HAP libs mount is noexec on HarmonyOS emulator; hdc emulator smoke
-        // pre-stages exec-capable Lo/Lore CLIs + musl loader in /data/local/tmp.
-        // On HarmonyOS emulator, exec from app sandbox is denied by SELinux even
-        // when the app owns the files, so pre-staged /data/local/tmp is required.
-        // Native NAPI module itself still resolves beside its dladdr path.
-        let _ = dir;
-        Ok(PathBuf::from("/data/local/tmp"))
+        Ok(dir)
     }
 
     fn split_args(line: &str) -> Result<Vec<String>, String> {
@@ -157,6 +151,8 @@ mod napi {
             .file_name()
             .ok_or_else(|| format!("bad binary name {}", src.display()))?;
         let dst = bin_dir.join(name);
+        fs::create_dir_all(bin_dir)
+            .map_err(|e| format!("create bin dir {}: {e}", bin_dir.display()))?;
         let needs_copy = match (fs::metadata(src), fs::metadata(&dst)) {
             (Ok(sm), Ok(dm)) => sm.len() != dm.len(),
             (Ok(_), Err(_)) => true,
@@ -175,17 +171,18 @@ mod napi {
     }
 
     fn staged_loader(bin_dir: &Path) -> Option<PathBuf> {
-        // Prefer pre-staged loader in /data/local/tmp (hdc smoke tests place it
-        // there) because app sandbox dirs may be mounted noexec on emulator.
         for cand in [
             PathBuf::from("/data/local/tmp/ld-musl-aarch64.so.1"),
             bin_dir.join("ld-musl-aarch64.so.1"),
+            PathBuf::from("/lib/ld-musl-aarch64.so.1"),
+            PathBuf::from("/system/lib/ld-musl-aarch64.so.1"),
         ] {
             if cand.exists() {
                 return Some(cand);
             }
         }
         let dst = bin_dir.join("ld-musl-aarch64.so.1");
+        let _ = fs::create_dir_all(bin_dir);
         for src in [
             "/lib/ld-musl-aarch64.so.1",
             "/system/lib/ld-musl-aarch64.so.1",
@@ -207,37 +204,36 @@ mod napi {
     fn run_vcs(home: &str, commands: &str) -> Result<String, String> {
         let home = PathBuf::from(home);
         fs::create_dir_all(&home).map_err(|e| format!("create home failed: {e}"))?;
-        let dir = native_bin_dir(&home)?;
-        // HarmonyOS app sandbox denies exec() from both HAP bundle libs and
-        // app files dirs. Pre-staged /data/local/tmp binaries + musl loader are
-        // exec-capable for hdc-driven emulator smoke tests; on devices with
-        // HAP-exec permissions, use bundled binaries directly.
-        let tmp_cli = PathBuf::from("/data/local/tmp/lo_ohos_cli");
-        let tmp_lore = PathBuf::from("/data/local/tmp/lo_ohos_lore");
-        let preload_ok =
-            dir == PathBuf::from("/data/local/tmp") && tmp_cli.exists() && tmp_lore.exists();
-        if !preload_ok {
-            return Err(format!(
-                "debug preload dir={} dir_eq={} cli={} lore={}",
-                dir.display(),
-                dir == PathBuf::from("/data/local/tmp"),
-                tmp_cli.exists(),
-                tmp_lore.exists()
-            ));
-        }
-        let (cli_exec, lore_exec) = if preload_ok {
-            (PathBuf::from("lo_ohos_cli"), PathBuf::from("lo_ohos_lore"))
+        let bundle_dir = native_bin_dir(&home)?;
+        let preload_cli = PathBuf::from("/data/local/tmp/lo_ohos_cli");
+        let preload_lore = PathBuf::from("/data/local/tmp/lo_ohos_lore");
+        let preloaded = preload_cli.exists() && preload_lore.exists();
+        let bin_dir = home.join("bin");
+        let (cli_full, lore_full) = if preloaded {
+            (preload_cli, preload_lore)
         } else {
-            let bundle_cli = dir.join("liblo_cli.so");
-            let bundle_lore = dir.join("liblore_cli.so");
+            let bundle_cli = bundle_dir.join("liblo_cli.so");
+            let bundle_lore = bundle_dir.join("liblore_cli.so");
             for bin in [&bundle_cli, &bundle_lore] {
                 if !bin.exists() {
                     return Err(format!("missing bundled binary: {}", bin.display()));
                 }
             }
-            (bundle_cli, bundle_lore)
+            let bundle_exec = |path: &Path| {
+                fs::metadata(path)
+                    .map(|meta| meta.permissions().mode() & 0o111 != 0)
+                    .unwrap_or(false)
+            };
+            if bundle_exec(&bundle_cli) && bundle_exec(&bundle_lore) {
+                (bundle_cli, bundle_lore)
+            } else {
+                (
+                    staged_bin(&bundle_cli, &bin_dir)?,
+                    staged_bin(&bundle_lore, &bin_dir)?,
+                )
+            }
         };
-        let loader = staged_loader(&dir);
+        let loader = staged_loader(&bin_dir);
         let repo = home.join("repo");
         let mut output = String::new();
         for raw in commands.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -253,15 +249,7 @@ mod napi {
                 args.first().map(String::as_str),
                 Some("init") | Some("clone")
             );
-            let cli_full = if cli_exec.is_absolute() {
-                cli_exec.clone()
-            } else {
-                dir.join(&cli_exec)
-            };
-            let mut full = vec![
-                cli_full.to_string_lossy().into_owned(),
-                "--json".to_string(),
-            ];
+            let mut full = vec![cli_full.to_string_lossy().into_owned(), "--json".to_string()];
             if !is_init {
                 full.push("--repo".to_string());
                 full.push(current_repo.to_string_lossy().into_owned());
@@ -270,8 +258,6 @@ mod napi {
             let log_path = home.join("lo-vcs-command.log");
             let sink =
                 File::create(&log_path).map_err(|e| format!("open command log failed: {e}"))?;
-            let mut full_exec = full.clone();
-            full_exec[0] = cli_full.to_string_lossy().into_owned();
             // Spawn through /system/bin/sh so the exec target is always an
             // allowed system binary; the shell execs our loader+CLI pair.
             let mut script = String::new();
@@ -280,8 +266,8 @@ mod napi {
                 script.push_str(&sh_quote(&ld.to_string_lossy()));
                 script.push(' ');
             }
-            script.push_str(&sh_quote(&full_exec[0]));
-            for a in &full_exec[1..] {
+            script.push_str(&sh_quote(&full[0]));
+            for a in &full[1..] {
                 script.push(' ');
                 script.push_str(&sh_quote(a));
             }
@@ -290,14 +276,7 @@ mod napi {
             let mut child = cmd
                 .env("HOME", &home)
                 .env("TMPDIR", &home)
-                .env(
-                    "LO_LORE_BIN",
-                    if lore_exec.is_absolute() {
-                        lore_exec.clone()
-                    } else {
-                        dir.join(&lore_exec)
-                    },
-                )
+                .env("LO_LORE_BIN", &lore_full)
                 .env("LO_IDENTITY", "ohos-client@localhost")
                 .stdout(Stdio::from(sink.try_clone().map_err(|e| e.to_string())?))
                 .stderr(Stdio::from(sink))
@@ -305,7 +284,7 @@ mod napi {
                 .map_err(|e| {
                     format!(
                         "spawn lo failed (bin={}, loader={}): {e}",
-                        full_exec[0],
+                        full[0],
                         loader
                             .as_ref()
                             .map(|p| p.to_string_lossy().into_owned())

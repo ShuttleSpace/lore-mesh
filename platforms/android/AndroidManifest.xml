@@ -1,8 +1,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.loremesh.loandroid.demo">
   <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
   <application android:label="@string/app_name" android:debuggable="true" android:extractNativeLibs="true" android:usesCleartextTraffic="true">
+    <activity android:name="com.loremesh.loandroid.demo.MainActivity" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
     <activity android:name="com.loremesh.loandroid.demo.SafTestActivity" android:exported="true"/>
+    <service android:name="com.loremesh.loandroid.demo.SyncJobService"
+        android:permission="android.permission.BIND_JOB_SERVICE"
+        android:exported="false"/>
     <provider android:name="com.loremesh.loandroid.demo.LoDocumentsProvider" android:authorities="com.loremesh.loandroid.demo.documents" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
       <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER"/></intent-filter>
     </provider>
