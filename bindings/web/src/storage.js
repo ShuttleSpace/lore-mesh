@@ -4,6 +4,45 @@ const DB_NAME = 'loremesh-wasm';
 const DB_VERSION = 1;
 const STORE = 'repos';
 
+export function normalizeStorageError(error, action = 'storage operation') {
+  const name = error?.name || '';
+  const code = error?.code;
+  const quota = name === 'QuotaExceededError'
+    || name === 'NS_ERROR_DOM_QUOTA_REACHED'
+    || code === 22
+    || code === 1014;
+  if (quota) {
+    const normalized = new Error(
+      `${action} failed: browser storage quota exceeded; free space or export a bundle`,
+    );
+    normalized.code = 'STORAGE_QUOTA_EXCEEDED';
+    normalized.name = 'QuotaExceededError';
+    normalized.cause = error;
+    return normalized;
+  }
+  return error instanceof Error ? error : new Error(`${action} failed: ${String(error)}`);
+}
+
+export async function writeWritableAtomically(writable, bytes) {
+  const data = bytes instanceof Uint8Array ? bytes.slice() : new Uint8Array(bytes);
+  let closed = false;
+  try {
+    await writable.truncate(0);
+    await writable.write(data);
+    await writable.close();
+    closed = true;
+  } catch (error) {
+    if (!closed && typeof writable.abort === 'function') {
+      try {
+        await writable.abort();
+      } catch {
+        // The original write failure is more actionable than an abort failure.
+      }
+    }
+    throw normalizeStorageError(error, 'OPFS write');
+  }
+}
+
 export function validateLogicalPath(path) {
   if (typeof path !== 'string' || path.length === 0 || path.length > 1024) throw new Error('invalid path');
   if (path.startsWith('/') || path.includes('\\') || path.includes('\0')) throw new Error('invalid path');
@@ -22,7 +61,10 @@ function openDb() {
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'name' });
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+    req.onerror = () => reject(normalizeStorageError(
+      req.error || new Error('IndexedDB open failed'),
+      'IndexedDB open',
+    ));
   });
 }
 
@@ -40,8 +82,8 @@ async function withStore(mode, fn) {
         return;
       }
       tx.oncomplete = () => resolve(result && result.__value !== undefined ? result.__value : result);
-      tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
-      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+      tx.onerror = () => reject(normalizeStorageError(tx.error || new Error('IndexedDB transaction failed'), 'IndexedDB transaction'));
+      tx.onabort = () => reject(normalizeStorageError(tx.error || new Error('IndexedDB transaction aborted'), 'IndexedDB transaction'));
     });
   } finally {
     db.close();
@@ -54,7 +96,7 @@ export async function getMetadata(name) {
     return await new Promise((resolve, reject) => {
       const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(name);
       req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error || new Error('IndexedDB read failed'));
+      req.onerror = () => reject(normalizeStorageError(req.error || new Error('IndexedDB read failed'), 'IndexedDB read'));
     });
   } finally {
     db.close();
@@ -68,8 +110,8 @@ export async function putMetadata(record) {
       const tx = db.transaction(STORE, 'readwrite');
       tx.objectStore(STORE).put(record);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error || new Error('IndexedDB write failed'));
-      tx.onabort = () => reject(tx.error || new Error('IndexedDB write aborted'));
+      tx.onerror = () => reject(normalizeStorageError(tx.error || new Error('IndexedDB write failed'), 'IndexedDB write'));
+      tx.onabort = () => reject(normalizeStorageError(tx.error || new Error('IndexedDB write aborted'), 'IndexedDB write'));
     });
   } finally {
     db.close();
@@ -83,7 +125,7 @@ export async function deleteMetadata(name) {
       const tx = db.transaction(STORE, 'readwrite');
       tx.objectStore(STORE).delete(name);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error || new Error('IndexedDB delete failed'));
+      tx.onerror = () => reject(normalizeStorageError(tx.error || new Error('IndexedDB delete failed'), 'IndexedDB delete'));
     });
   } finally {
     db.close();
@@ -96,7 +138,7 @@ export async function listMetadataNames() {
     return await new Promise((resolve, reject) => {
       const req = db.transaction(STORE, 'readonly').objectStore(STORE).getAllKeys();
       req.onsuccess = () => resolve(req.result || []);
-      req.onerror = () => reject(req.error || new Error('IndexedDB list failed'));
+      req.onerror = () => reject(normalizeStorageError(req.error || new Error('IndexedDB list failed'), 'IndexedDB list'));
     });
   } finally {
     db.close();
@@ -143,12 +185,7 @@ export class OpfsStore {
     const { dir, name } = await this._dir(path, true);
     const handle = await dir.getFileHandle(name, { create: true });
     const writable = await handle.createWritable();
-    try {
-      await writable.truncate(0);
-      await writable.write(data);
-    } finally {
-      await writable.close();
-    }
+    await writeWritableAtomically(writable, data);
   }
 
   async readFile(path) {

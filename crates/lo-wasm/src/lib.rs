@@ -110,6 +110,53 @@ struct SyncResult {
     report: SyncReport,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MergePlan {
+    status: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    base_tree: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    ours_tree: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    theirs_tree: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct TextMergeConflict {
+    base_start: usize,
+    base_end: usize,
+    ours: bool,
+    theirs: bool,
+    replacement_lines: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct TextMergeResult {
+    status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    merged: Option<String>,
+    conflicts: Vec<TextMergeConflict>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LineHunk {
+    start: usize,
+    end: usize,
+    replacement: Vec<String>,
+    side: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LineOp<'a> {
+    Equal(&'a str),
+    Delete(&'a str),
+    Insert(&'a str),
+}
+
+const MAX_TEXT_MERGE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_TEXT_MERGE_LINES: usize = 100_000;
+const MAX_TEXT_EDIT_DISTANCE: usize = 2_048;
+
 pub fn sha256_hex(bytes: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(bytes);
@@ -574,6 +621,426 @@ fn merge_base(state: &RepoState, a: &str, b: &str) -> Result<Option<String>, Str
         }
     }
     Ok(best.map(|(_, _, _, id)| id))
+}
+
+fn merge_trees_for_commits(
+    state: &RepoState,
+    ours: &str,
+    theirs: &str,
+) -> Result<(BTreeMap<String, String>, BTreeMap<String, String>, BTreeMap<String, String>), String> {
+    let base_tree = match merge_base(state, ours, theirs)? {
+        Some(base_id) => state
+            .commits
+            .get(&base_id)
+            .ok_or_else(|| format!("commit {base_id} missing"))?
+            .tree
+            .clone(),
+        None => BTreeMap::new(),
+    };
+    let ours_tree = state
+        .commits
+        .get(ours)
+        .ok_or_else(|| format!("commit {ours} missing"))?
+        .tree
+        .clone();
+    let theirs_tree = state
+        .commits
+        .get(theirs)
+        .ok_or_else(|| format!("commit {theirs} missing"))?
+        .tree
+        .clone();
+    Ok((base_tree, ours_tree, theirs_tree))
+}
+
+fn plan_merge_trees(
+    state: &RepoState,
+    ours: Option<&str>,
+    theirs: Option<&str>,
+) -> Result<MergePlan, String> {
+    let Some(theirs) = theirs else {
+        return Ok(MergePlan {
+            status: "up_to_date".into(),
+            base_tree: BTreeMap::new(),
+            ours_tree: BTreeMap::new(),
+            theirs_tree: BTreeMap::new(),
+        });
+    };
+    let Some(ours) = ours else {
+        return Ok(MergePlan {
+            status: "fast_forward".into(),
+            base_tree: BTreeMap::new(),
+            ours_tree: BTreeMap::new(),
+            theirs_tree: BTreeMap::new(),
+        });
+    };
+    if ours == theirs || is_ancestor(state, theirs, ours)? {
+        return Ok(MergePlan {
+            status: "up_to_date".into(),
+            base_tree: BTreeMap::new(),
+            ours_tree: BTreeMap::new(),
+            theirs_tree: BTreeMap::new(),
+        });
+    }
+    if is_ancestor(state, ours, theirs)? {
+        return Ok(MergePlan {
+            status: "fast_forward".into(),
+            base_tree: BTreeMap::new(),
+            ours_tree: BTreeMap::new(),
+            theirs_tree: BTreeMap::new(),
+        });
+    }
+    let (base_tree, ours_tree, theirs_tree) = merge_trees_for_commits(state, ours, theirs)?;
+    Ok(MergePlan {
+        status: "merge".into(),
+        base_tree,
+        ours_tree,
+        theirs_tree,
+    })
+}
+
+pub fn merge_plan_core(state_json: &str, rev: &str) -> Result<String, String> {
+    let state = RepoState::parse(state_json)?;
+    let theirs = resolve_commit(&state, rev)?.map(|commit| commit.id.as_str());
+    let ours = state.branches.get(&state.head).cloned().flatten();
+    let plan = plan_merge_trees(&state, ours.as_deref(), theirs)?;
+    serde_json::to_string(&plan).map_err(|e| format!("serialize merge plan: {e}"))
+}
+
+pub fn sync_merge_plan_core(
+    state_json: &str,
+    incoming_state_json: &str,
+) -> Result<String, String> {
+    let state = RepoState::parse(state_json)?;
+    let incoming = RepoState::parse(incoming_state_json)?;
+    if incoming.repo_id != state.repo_id {
+        return Err(format!(
+            "repository id mismatch: bundle {} != local {}",
+            incoming.repo_id, state.repo_id
+        ));
+    }
+    let ours = state.branches.get(&state.head).cloned().flatten();
+    let theirs = incoming.branches.get(&state.head).cloned().flatten();
+    let union_state = if theirs
+        .as_ref()
+        .is_some_and(|tip| !state.commits.contains_key(tip))
+    {
+        let mut merged = state.clone();
+        merged.commits.extend(incoming.commits.clone());
+        merged
+    } else {
+        state.clone()
+    };
+    let plan = plan_merge_trees(&union_state, ours.as_deref(), theirs.as_deref())?;
+    serde_json::to_string(&plan).map_err(|e| format!("serialize merge plan: {e}"))
+}
+
+fn split_text_lines(text: &str) -> Vec<&str> {
+    text.split_inclusive('\n').collect()
+}
+
+fn diff_lines<'a>(a: &[&'a str], b: &[&'a str]) -> Option<Vec<LineOp<'a>>> {
+    let n = a.len() as isize;
+    let m = b.len() as isize;
+    if n == 0 {
+        return Some(b.iter().map(|line| LineOp::Insert(line)).collect());
+    }
+    if m == 0 {
+        return Some(a.iter().map(|line| LineOp::Delete(line)).collect());
+    }
+    let limit = MAX_TEXT_EDIT_DISTANCE.min((a.len() + b.len()).max(1)) as isize;
+    let offset = limit;
+    let mut v = vec![0i32; (2 * limit + 1) as usize];
+    let mut trace: Vec<Vec<i32>> = Vec::new();
+    let mut found = None;
+    'outer: for d in 0..=limit {
+        for k in (-d..=d).step_by(2) {
+            let idx = (k + offset) as usize;
+            let down = k == -d || (k != d && v[idx - 1] < v[idx + 1]);
+            let mut x = if down {
+                v[idx + 1] as isize
+            } else {
+                v[idx - 1] as isize + 1
+            };
+            let mut y = x - k;
+            while x < n && y < m && a[x as usize] == b[y as usize] {
+                x += 1;
+                y += 1;
+            }
+            v[idx] = x as i32;
+            if x == n && y == m {
+                trace.push(v.clone());
+                found = Some(d);
+                break 'outer;
+            }
+        }
+        trace.push(v.clone());
+    }
+    let distance = found?;
+    let mut x = n;
+    let mut y = m;
+    let mut rev = Vec::new();
+    for d in (1..=distance).rev() {
+        let previous = &trace[(d - 1) as usize];
+        let k = x - y;
+        let prev_k = if k == -d
+            || (k != d
+                && previous[(k - 1 + offset) as usize] < previous[(k + 1 + offset) as usize])
+        {
+            k + 1
+        } else {
+            k - 1
+        };
+        let prev_x = previous[(prev_k + offset) as usize] as isize;
+        let prev_y = prev_x - prev_k;
+        while x > prev_x && y > prev_y {
+            x -= 1;
+            y -= 1;
+            rev.push(LineOp::Equal(a[x as usize]));
+        }
+        if x == prev_x {
+            y -= 1;
+            rev.push(LineOp::Insert(b[y as usize]));
+        } else {
+            x -= 1;
+            rev.push(LineOp::Delete(a[x as usize]));
+        }
+    }
+    while x > 0 && y > 0 {
+        x -= 1;
+        y -= 1;
+        rev.push(LineOp::Equal(a[x as usize]));
+    }
+    while x > 0 {
+        x -= 1;
+        rev.push(LineOp::Delete(a[x as usize]));
+    }
+    while y > 0 {
+        y -= 1;
+        rev.push(LineOp::Insert(b[y as usize]));
+    }
+    rev.reverse();
+    Some(rev)
+}
+
+fn lines_to_hunks(base: &[&str], side: &[&str], label: &'static str) -> Option<Vec<LineHunk>> {
+    let ops = diff_lines(base, side)?;
+    let mut hunks = Vec::new();
+    let mut position = 0usize;
+    let mut pending: Option<(usize, Vec<String>)> = None;
+    for op in ops {
+        match op {
+            LineOp::Equal(_) => {
+                if let Some((start, replacement)) = pending.take() {
+                    hunks.push(LineHunk {
+                        start,
+                        end: position,
+                        replacement,
+                        side: label,
+                    });
+                }
+                position += 1;
+            }
+            LineOp::Delete(_) => {
+                if pending.is_none() {
+                    pending = Some((position, Vec::new()));
+                }
+                position += 1;
+            }
+            LineOp::Insert(line) => {
+                let (_, replacement) = pending.get_or_insert_with(|| (position, Vec::new()));
+                replacement.push(line.to_string());
+            }
+        }
+    }
+    if let Some((start, replacement)) = pending {
+        hunks.push(LineHunk {
+            start,
+            end: position,
+            replacement,
+            side: label,
+        });
+    }
+    Some(hunks)
+}
+
+fn split_line_preserving_hunks(hunks: Vec<LineHunk>) -> Vec<LineHunk> {
+    let mut out = Vec::new();
+    for hunk in hunks {
+        let base_len = hunk.end - hunk.start;
+        if base_len > 1 && base_len == hunk.replacement.len() {
+            for (offset, line) in hunk.replacement.into_iter().enumerate() {
+                out.push(LineHunk {
+                    start: hunk.start + offset,
+                    end: hunk.start + offset + 1,
+                    replacement: vec![line],
+                    side: hunk.side,
+                });
+            }
+        } else {
+            out.push(hunk);
+        }
+    }
+    out
+}
+
+fn hunks_conflict(a: &LineHunk, b: &LineHunk) -> bool {
+    if a.start == b.start && a.end == b.end && a.replacement == b.replacement {
+        return false;
+    }
+    let a_insert = a.start == a.end;
+    let b_insert = b.start == b.end;
+    match (a_insert, b_insert) {
+        (true, true) => a.start == b.start && a.replacement != b.replacement,
+        (true, false) => b.start < a.start && a.start < b.end,
+        (false, true) => a.start < b.start && b.start < a.end,
+        (false, false) => a.start < b.end && b.start < a.end,
+    }
+}
+
+fn conflict_record(a: &LineHunk, b: &LineHunk) -> TextMergeConflict {
+    TextMergeConflict {
+        base_start: a.start.min(b.start),
+        base_end: a.end.max(b.end),
+        ours: a.side == "ours" || b.side == "ours",
+        theirs: a.side == "theirs" || b.side == "theirs",
+        replacement_lines: a.replacement.len() + b.replacement.len(),
+    }
+}
+
+fn apply_merged_hunks(
+    base: &[&str],
+    ours: &[LineHunk],
+    theirs: &[LineHunk],
+) -> Result<String, Vec<TextMergeConflict>> {
+    let mut conflicts = Vec::new();
+    for ours_hunk in ours {
+        for theirs_hunk in theirs {
+            if hunks_conflict(ours_hunk, theirs_hunk) {
+                conflicts.push(conflict_record(ours_hunk, theirs_hunk));
+            }
+        }
+    }
+    if !conflicts.is_empty() {
+        conflicts.sort_by_key(|c| (c.base_start, c.base_end, c.replacement_lines));
+        conflicts.dedup_by_key(|c| (c.base_start, c.base_end, c.ours, c.theirs));
+        return Err(conflicts);
+    }
+    let mut combined: BTreeMap<(usize, usize), Vec<String>> = BTreeMap::new();
+    for hunk in ours.iter().chain(theirs.iter()) {
+        combined
+            .entry((hunk.start, hunk.end))
+            .or_insert_with(|| hunk.replacement.clone());
+    }
+    let mut output = String::new();
+    let mut cursor = 0usize;
+    for ((start, end), replacement) in combined {
+        if start < cursor || end < start || end > base.len() {
+            return Err(vec![TextMergeConflict {
+                base_start: start,
+                base_end: end,
+                ours: true,
+                theirs: true,
+                replacement_lines: replacement.len(),
+            }]);
+        }
+        for line in &base[cursor..start] {
+            output.push_str(line);
+        }
+        for line in &replacement {
+            output.push_str(line);
+        }
+        cursor = end;
+    }
+    for line in &base[cursor..] {
+        output.push_str(line);
+    }
+    Ok(output)
+}
+
+fn merge_text_result(base: &[u8], ours: &[u8], theirs: &[u8]) -> TextMergeResult {
+    if base.len() > MAX_TEXT_MERGE_BYTES
+        || ours.len() > MAX_TEXT_MERGE_BYTES
+        || theirs.len() > MAX_TEXT_MERGE_BYTES
+    {
+        return TextMergeResult {
+            status: "limit".into(),
+            merged: None,
+            conflicts: Vec::new(),
+        };
+    }
+    if [base, ours, theirs]
+        .iter()
+        .any(|bytes| bytes.contains(&0) || std::str::from_utf8(bytes).is_err())
+    {
+        return TextMergeResult {
+            status: "binary".into(),
+            merged: None,
+            conflicts: Vec::new(),
+        };
+    }
+    if ours == theirs {
+        return text_merge_clean(ours);
+    }
+    if ours == base {
+        return text_merge_clean(theirs);
+    }
+    if theirs == base {
+        return text_merge_clean(ours);
+    }
+    let base_text = std::str::from_utf8(base).expect("validated UTF-8");
+    let ours_text = std::str::from_utf8(ours).expect("validated UTF-8");
+    let theirs_text = std::str::from_utf8(theirs).expect("validated UTF-8");
+    let base_lines = split_text_lines(base_text);
+    let ours_lines = split_text_lines(ours_text);
+    let theirs_lines = split_text_lines(theirs_text);
+    if [base_lines.len(), ours_lines.len(), theirs_lines.len()]
+        .iter()
+        .any(|lines| *lines > MAX_TEXT_MERGE_LINES)
+    {
+        return TextMergeResult {
+            status: "limit".into(),
+            merged: None,
+            conflicts: Vec::new(),
+        };
+    }
+    let Some(ours_hunks) = lines_to_hunks(&base_lines, &ours_lines, "ours")
+        .map(split_line_preserving_hunks)
+    else {
+        return TextMergeResult {
+            status: "limit".into(),
+            merged: None,
+            conflicts: Vec::new(),
+        };
+    };
+    let Some(theirs_hunks) = lines_to_hunks(&base_lines, &theirs_lines, "theirs")
+        .map(split_line_preserving_hunks)
+    else {
+        return TextMergeResult {
+            status: "limit".into(),
+            merged: None,
+            conflicts: Vec::new(),
+        };
+    };
+    match apply_merged_hunks(&base_lines, &ours_hunks, &theirs_hunks) {
+        Ok(merged) => TextMergeResult {
+            status: "clean".into(),
+            merged: Some(merged),
+            conflicts: Vec::new(),
+        },
+        Err(conflicts) => TextMergeResult {
+            status: "conflict".into(),
+            merged: None,
+            conflicts,
+        },
+    }
+}
+
+fn text_merge_clean(bytes: &[u8]) -> TextMergeResult {
+    TextMergeResult {
+        status: "clean".into(),
+        merged: Some(std::str::from_utf8(bytes).expect("validated UTF-8").to_string()),
+        conflicts: Vec::new(),
+    }
 }
 
 fn parse_resolutions(resolutions_json: &str) -> Result<BTreeMap<String, Option<String>>, String> {
@@ -1117,6 +1584,25 @@ pub fn merge(
 }
 
 #[wasm_bindgen]
+pub fn merge_plan(state_json: &str, rev: &str) -> Result<String, JsValue> {
+    merge_plan_core(state_json, rev).map_err(js_err)
+}
+
+#[wasm_bindgen]
+pub fn sync_merge_plan(
+    state_json: &str,
+    incoming_state_json: &str,
+) -> Result<String, JsValue> {
+    sync_merge_plan_core(state_json, incoming_state_json).map_err(js_err)
+}
+
+#[wasm_bindgen]
+pub fn merge_text(base: &[u8], ours: &[u8], theirs: &[u8]) -> Result<String, JsValue> {
+    serde_json::to_string(&merge_text_result(base, ours, theirs))
+        .map_err(|error| js_err(format!("serialize text merge: {error}")))
+}
+
+#[wasm_bindgen]
 pub fn delete_branch(state_json: &str, name: &str) -> Result<String, JsValue> {
     delete_branch_core(state_json, name).map_err(js_err)
 }
@@ -1415,6 +1901,97 @@ mod tests {
         let resolved_data = RepoState::parse(&delete_resolved).unwrap();
         assert!(resolved_data.worktree.get("x.txt").is_none());
         assert!(resolved_data.index.get("x.txt").is_none());
+    }
+
+    #[test]
+    fn text_merge_handles_disjoint_edits_identical_edits_and_conflicts() {
+        let base = b"one\ntwo\nthree\nfour\n";
+        let ours = b"ONE\ntwo\nthree\nfour\n";
+        let theirs = b"one\ntwo\nthree\nFOUR\n";
+        let merged = merge_text_result(base, ours, theirs);
+        assert_eq!(merged.status, "clean");
+        assert_eq!(
+            merged.merged.as_deref(),
+            Some("ONE\ntwo\nthree\nFOUR\n")
+        );
+
+        let identical = merge_text_result(base, ours, ours);
+        assert_eq!(identical.status, "clean");
+        assert_eq!(identical.merged.as_deref(), Some("ONE\ntwo\nthree\nfour\n"));
+
+        let crlf_base = b"a\r\nb\r\nc\r\n";
+        let crlf_ours = b"a\r\nb\r\nc\r\nours\r\n";
+        let crlf_theirs = b"theirs\r\na\r\nb\r\nc\r\n";
+        let crlf = merge_text_result(crlf_base, crlf_ours, crlf_theirs);
+        assert_eq!(crlf.status, "clean");
+        assert_eq!(crlf.merged.as_deref(), Some("theirs\r\na\r\nb\r\nc\r\nours\r\n"));
+
+        let adjacent = merge_text_result(
+            b"a\nb\nc\nd\n",
+            b"A\nX\nc\nd\n",
+            b"a\nX\nC\nd\n",
+        );
+        assert_eq!(adjacent.status, "clean");
+        assert_eq!(adjacent.merged.as_deref(), Some("A\nX\nC\nd\n"));
+
+        let conflict = merge_text_result(base, ours, b"one-theirs\ntwo\nthree\nfour\n");
+        assert_eq!(conflict.status, "conflict");
+        assert!(conflict.merged.is_none());
+        assert!(!conflict.conflicts.is_empty());
+    }
+
+    #[test]
+    fn text_merge_rejects_binary_and_same_position_ambiguous_insertions() {
+        let binary = merge_text_result(b"\0base", b"\0ours", b"\0theirs");
+        assert_eq!(binary.status, "binary");
+        assert!(binary.merged.is_none());
+
+        let base = b"a\nb\n";
+        let ours = b"a\nours\nb\n";
+        let theirs = b"a\ntheirs\nb\n";
+        let conflict = merge_text_result(base, ours, theirs);
+        assert_eq!(conflict.status, "conflict");
+
+        let same = merge_text_result(base, ours, ours);
+        assert_eq!(same.status, "clean");
+        assert_eq!(same.merged.as_deref(), Some("a\nours\nb\n"));
+    }
+
+    #[test]
+    fn merge_plans_expose_three_way_trees_for_local_and_sync_merges() {
+        let mut initial = repo();
+        initial = commit_file(&initial, "shared.txt", b"base\n", "base", 1);
+        let mut local = initial.clone();
+        local = create_branch_core(&local, "feature").unwrap();
+        local = checkout_core(&local, "feature").unwrap();
+        local = commit_file(&local, "feature.txt", b"feature\n", "feature", 2);
+        local = checkout_core(&local, "main").unwrap();
+        local = commit_file(&local, "main.txt", b"main\n", "main", 3);
+
+        let local_plan: MergePlan =
+            serde_json::from_str(&merge_plan_core(&local, "feature").unwrap()).unwrap();
+        assert_eq!(local_plan.status, "merge");
+        assert_eq!(local_plan.base_tree["shared.txt"], sha256_hex(b"base\n"));
+        assert_eq!(local_plan.ours_tree["main.txt"], sha256_hex(b"main\n"));
+        assert_eq!(
+            local_plan.theirs_tree["feature.txt"],
+            sha256_hex(b"feature\n")
+        );
+
+        let mut incoming = initial.clone();
+        incoming = commit_file(&incoming, "feature.txt", b"feature\n", "feature", 2);
+        let sync_plan: MergePlan =
+            serde_json::from_str(&sync_merge_plan_core(&local, &incoming).unwrap()).unwrap();
+        assert_eq!(sync_plan.status, "merge");
+        assert_eq!(sync_plan.ours_tree["main.txt"], sha256_hex(b"main\n"));
+        assert_eq!(
+            sync_plan.theirs_tree["feature.txt"],
+            sha256_hex(b"feature\n")
+        );
+
+        let ff_plan: MergePlan =
+            serde_json::from_str(&sync_merge_plan_core(&initial, &incoming).unwrap()).unwrap();
+        assert_eq!(ff_plan.status, "fast_forward");
     }
 
     #[test]

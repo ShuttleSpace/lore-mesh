@@ -1,6 +1,6 @@
 // Web/OPFS Host bridge scaffold. Rust/WASM Host calls can be forwarded through
 // `call(method, args)` once the wasm-bindgen async adapter is installed.
-import { validateLogicalPath } from './storage.js';
+import { validateLogicalPath, writeWritableAtomically } from './storage.js';
 
 function bridgeError(code, message) {
   const err = new Error(message);
@@ -150,12 +150,7 @@ export async function createOpfsWebHostBridge() {
       const { dir, name } = await this._dir(path, true);
       const handle = await dir.getFileHandle(name, { create: true });
       const writable = await handle.createWritable();
-      try {
-        await writable.truncate(0);
-        await writable.write(bytes);
-      } finally {
-        await writable.close();
-      }
+      await writeWritableAtomically(writable, bytes);
     },
   };
   return createWebHostBridge({ root });

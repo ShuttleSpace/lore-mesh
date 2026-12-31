@@ -42,6 +42,10 @@ function bytesEqual(a, b) {
   return true;
 }
 
+function hasOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
 function normalizeCoreError(err) {
   const message = err instanceof Error ? err.message : String(err);
   const prefix = 'merge conflict: ';
@@ -124,7 +128,12 @@ export class LocalRepo {
       persistence: ['opfs', 'indexeddb'],
       bundleFormat: BUNDLE_FORMAT,
       filePicker: picker ? 'file-system-access' : 'download-input-fallback',
-      remoteSync: 'UNSUPPORTED_NO_BROWSER_GATEWAY',
+      remoteSync: 'lo-server-object-bundle-gateway',
+      objectStoreGateway: true,
+      bucketLatestDiscovery: true,
+      presignedUrlRefresh: true,
+      backgroundUpload: 'indexeddb-in-page-queue',
+      backgroundUploadRequiresOpenPage: true,
       bundleSync: true,
       presignedUrlSync: true,
       nativeServer: false,
@@ -257,8 +266,8 @@ export class LocalRepo {
     }
   }
 
-  async _prepareResolutions(resolutions) {
-    if (!resolutions) return '{}';
+  async _prepareExplicitResolutions(resolutions) {
+    if (!resolutions) return {};
     const prepared = {};
     for (const [path, content] of Object.entries(resolutions)) {
       if (content === null) {
@@ -271,7 +280,51 @@ export class LocalRepo {
       await this._writeObject(hash, bytes);
       prepared[path] = hash;
     }
-    return JSON.stringify(prepared);
+    return prepared;
+  }
+
+  async _autoMergeResolutions(plan, explicitResolutions) {
+    if (!plan || plan.status !== 'merge') return {};
+    const baseTree = plan.base_tree || {};
+    const oursTree = plan.ours_tree || {};
+    const theirsTree = plan.theirs_tree || {};
+    const paths = new Set([
+      ...Object.keys(baseTree),
+      ...Object.keys(oursTree),
+      ...Object.keys(theirsTree),
+    ]);
+    const prepared = {};
+    for (const path of paths) {
+      if (explicitResolutions && hasOwn(explicitResolutions, path)) continue;
+      const baseHash = baseTree[path];
+      const oursHash = oursTree[path];
+      const theirsHash = theirsTree[path];
+      if (!baseHash || !oursHash || !theirsHash) continue;
+      if (oursHash === theirsHash || oursHash === baseHash || theirsHash === baseHash) continue;
+      const [baseBytes, oursBytes, theirsBytes] = await Promise.all([
+        this._readObject(baseHash),
+        this._readObject(oursHash),
+        this._readObject(theirsHash),
+      ]);
+      let result;
+      try {
+        result = JSON.parse(core.merge_text(baseBytes, oursBytes, theirsBytes));
+      } catch (err) {
+        throw normalizeCoreError(err);
+      }
+      if (result.status !== 'clean' || typeof result.merged !== 'string') continue;
+      const mergedBytes = utf8Encode(result.merged);
+      const hash = core.hash_bytes(mergedBytes);
+      await this._writeObject(hash, mergedBytes);
+      prepared[path] = hash;
+    }
+    return prepared;
+  }
+
+  async _prepareMergeResolutions(plan, explicitResolutions) {
+    const explicit = await this._prepareExplicitResolutions(explicitResolutions);
+    const automatic = await this._autoMergeResolutions(plan, explicit);
+    return JSON.stringify({ ...automatic, ...explicit });
   }
 
   status() {
@@ -394,7 +447,8 @@ export class LocalRepo {
     }
     const author = options.author || this.author;
     const timestamp = BigInt(options.timestamp ?? Math.floor(Date.now() / 1000));
-    const resolutionsJson = await this._prepareResolutions(options.resolutions);
+    const plan = JSON.parse(core.merge_plan(this.stateJson, rev));
+    const resolutionsJson = await this._prepareMergeResolutions(plan, options.resolutions);
     let next;
     try {
       next = core.merge(this.stateJson, rev, message, author, timestamp, resolutionsJson);
@@ -441,7 +495,8 @@ export class LocalRepo {
     const author = options.author || this.author;
     const timestamp = BigInt(options.timestamp ?? Math.floor(Date.now() / 1000));
     const message = options.message || 'sync merge';
-    const resolutionsJson = await this._prepareResolutions(options.resolutions);
+    const plan = JSON.parse(core.sync_merge_plan(this.stateJson, stateJson));
+    const resolutionsJson = await this._prepareMergeResolutions(plan, options.resolutions);
     let result;
     try {
       result = JSON.parse(core.import_bundle_state(
@@ -483,6 +538,123 @@ export class LocalRepo {
     const bytes = new Uint8Array(await response.arrayBuffer());
     const report = await this.syncBundle(bytes, options);
     return { ...report, bytes: bytes.length, sha256: core.hash_bytes(bytes) };
+  }
+
+  async publishToServer(client, options = {}) {
+    if (!client || typeof client.uploadBundle !== 'function') {
+      throw new Error('a LoServerClient is required');
+    }
+    const replicaId = options.replicaId;
+    const name = options.name || `${this.name}-${Date.now()}.lmb`;
+    const transport = options.transport || 'gateway';
+    if (transport !== 'gateway' && transport !== 'presigned') {
+      throw new Error('transport must be gateway or presigned');
+    }
+    const bytes = await this.exportBundle();
+    const sha256 = core.hash_bytes(bytes);
+    let uploaded;
+    if (transport === 'gateway') {
+      uploaded = await client.uploadBundle(this.repoId, replicaId, name, bytes, {
+        signal: options.signal,
+        operationId: options.operationId,
+      });
+      if (uploaded?.content_sha256 && uploaded.content_sha256 !== sha256) {
+        throw new Error('Lo Server gateway upload hash mismatch');
+      }
+    } else {
+      uploaded = await client.uploadBundleViaPresign(this.repoId, replicaId, name, bytes, {
+        expiresSeconds: options.expiresSeconds,
+        signal: options.signal,
+        operationId: options.operationId,
+      });
+    }
+    return {
+      uploaded: true,
+      transport,
+      repo_id: this.repoId,
+      replica_id: replicaId,
+      name,
+      bytes: bytes.length,
+      sha256,
+      server: uploaded,
+    };
+  }
+
+  async syncFromServer(client, options = {}) {
+    if (!client || typeof client.latestBundle !== 'function') {
+      throw new Error('a LoServerClient is required');
+    }
+    let name = options.bundleName;
+    let latest = null;
+    let initialPresigned = null;
+    if (!name) {
+      latest = await client.latestBundle(this.repoId, options.replicaId);
+      if (!latest?.object) {
+        const head = this.data.branches[this.data.head] ?? null;
+        return {
+          status: 'up_to_date',
+          previous_head: head,
+          head,
+          commits_imported: 0,
+          added_branches: [],
+          fast_forwarded_branches: [],
+          diverged_branches: [],
+          discovered: false,
+          object: null,
+        };
+      }
+      name = latest.object.name;
+      initialPresigned = latest;
+    }
+    const fetched = await client.downloadBundleViaPresign(
+      this.repoId,
+      options.replicaId,
+      name,
+      {
+        initialPresigned,
+        expiresSeconds: options.expiresSeconds,
+        signal: options.signal,
+      },
+    );
+    const sha256 = core.hash_bytes(fetched.bytes);
+    if (fetched.contentSha256 && fetched.contentSha256 !== sha256) {
+      throw new Error('downloaded bundle hash header mismatch');
+    }
+    const report = await this.syncBundle(fetched.bytes, options);
+    return {
+      ...report,
+      discovered: Boolean(latest),
+      object: latest?.object || { name },
+      bytes: fetched.bytes.length,
+      sha256,
+    };
+  }
+
+  static async importFromServer(client, options = {}) {
+    if (!client || typeof client.latestBundle !== 'function') {
+      throw new Error('a LoServerClient is required');
+    }
+    if (!options.repoId) throw new Error('repoId is required');
+    let name = options.bundleName;
+    let latest = null;
+    let initialPresigned = null;
+    if (!name) {
+      latest = await client.latestBundle(options.repoId, options.replicaId);
+      if (!latest?.object) return null;
+      name = latest.object.name;
+      initialPresigned = latest;
+    }
+    const fetched = await client.downloadBundleViaPresign(
+      options.repoId,
+      options.replicaId,
+      name,
+      {
+        initialPresigned,
+        expiresSeconds: options.expiresSeconds,
+        signal: options.signal,
+      },
+    );
+    return LocalRepo.importBundle(fetched.bytes, options);
   }
 
   static async importBundleFromUrl(url, options = {}) {

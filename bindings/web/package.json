@@ -15,6 +15,7 @@
   "scripts": {
     "build:wasm": "python3 ../../tools/wasm/build_wasm.py",
     "test": "node tests/browser.mjs",
-    "test:host": "node tests/host_bridge.mjs"
+    "test:host": "node tests/host_bridge.mjs",
+    "test:remote": "node tests/remote_unit.mjs"
   }
 }

@@ -40,7 +40,7 @@ window.runScenario = async function(phase) {
     const dec = new TextDecoder();
     if (phase === 'write') {
       const caps = await LocalRepo.capabilities();
-      if (!caps.localVcs || !caps.bundleSync || !caps.presignedUrlSync || caps.remoteSync !== 'UNSUPPORTED_NO_BROWSER_GATEWAY' || !caps.persistence.includes('opfs') || !caps.persistence.includes('indexeddb')) throw new Error('capability contract mismatch');
+      if (!caps.localVcs || !caps.bundleSync || !caps.presignedUrlSync || caps.remoteSync !== 'lo-server-object-bundle-gateway' || !caps.objectStoreGateway || !caps.bucketLatestDiscovery || !caps.presignedUrlRefresh || caps.backgroundUpload !== 'indexeddb-in-page-queue' || !caps.persistence.includes('opfs') || !caps.persistence.includes('indexeddb')) throw new Error('capability contract mismatch');
       const { callHost, createWebHostBridge } = await import('./src/index.js');
       const mem = new Map();
       const root = {
@@ -132,6 +132,131 @@ window.runScenario = async function(phase) {
       await imported.checkout('feature');
       if (await imported.readText('a.txt') !== 'hello feature\\n') throw new Error('reloaded bundle feature missing');
       out.textContent = 'READ_PASS';
+      return out.textContent;
+    }
+    if (phase === 'merge') {
+      const { writeWritableAtomically } = await import('./src/index.js');
+      let writtenView = null;
+      await writeWritableAtomically({
+        async truncate() {},
+        async write(data) { writtenView = data; },
+        async close() {},
+      }, new Uint8Array([9, 1, 2, 3]).subarray(1, 3));
+      if (!writtenView || writtenView.byteOffset !== 0 || writtenView.byteLength !== 2 || writtenView.buffer.byteLength !== 2) {
+        throw new Error('OPFS write did not detach subarray from its backing buffer');
+      }
+      let aborted = false;
+      let closed = false;
+      const quota = new Error('simulated quota');
+      quota.name = 'QuotaExceededError';
+      const writable = {
+        async truncate() {},
+        async write() { throw quota; },
+        async abort() { aborted = true; },
+        async close() { closed = true; },
+      };
+      let quotaFailure = null;
+      try {
+        await writeWritableAtomically(writable, new Uint8Array([1, 2, 3]));
+      } catch (err) {
+        quotaFailure = err;
+      }
+      if (!quotaFailure || quotaFailure.code !== 'STORAGE_QUOTA_EXCEEDED' || !aborted || closed) {
+        throw new Error('quota normalization/abort failed: ' + JSON.stringify({ code: quotaFailure?.code, aborted, closed }));
+      }
+
+      const names = ['browser-merge-auto', 'browser-merge-overlap', 'browser-merge-binary', 'browser-merge-explicit', 'browser-merge-sync', 'browser-merge-sync-peer'];
+      for (const name of names) await LocalRepo.remove(name);
+
+      async function seed(name, repoId) {
+        const repo = await LocalRepo.create(name, { author: 'merge-e2e', repoId });
+        await repo.writeFile('a.txt', 'line1\\nline2\\nline3\\nline4\\n');
+        await repo.writeFile('blob.bin', new Uint8Array([0, 1, 2, 3]));
+        await repo.stageAll();
+        await repo.commit('base', { timestamp: 1700010000 });
+        return repo;
+      }
+
+      const auto = await seed('browser-merge-auto', 'repo-merge-auto');
+      await auto.createBranch('feature');
+      await auto.checkout('feature');
+      await auto.writeFile('a.txt', 'OURS1\\nSHARED\\nline3\\nline4\\n');
+      await auto.stage('a.txt');
+      await auto.commit('feature lines', { timestamp: 1700010010 });
+      await auto.checkout('main');
+      await auto.writeFile('a.txt', 'line1\\nSHARED\\nTHEIRS3\\nline4\\n');
+      await auto.stage('a.txt');
+      await auto.commit('main lines', { timestamp: 1700010020 });
+      const autoMerge = await auto.merge('feature', 'auto line merge', { timestamp: 1700010030 });
+      if (autoMerge.status !== 'merged') throw new Error('expected auto line merge');
+      if (await auto.readText('a.txt') !== 'OURS1\\nSHARED\\nTHEIRS3\\nline4\\n') {
+        throw new Error('auto merge content failed: ' + JSON.stringify(await auto.readText('a.txt')));
+      }
+      if ((await auto.verify()).ok !== true) throw new Error('auto merge verify failed');
+
+      const overlap = await seed('browser-merge-overlap', 'repo-merge-overlap');
+      await overlap.createBranch('feature');
+      await overlap.checkout('feature');
+      await overlap.writeFile('a.txt', 'FEATURE1\\nline2\\nline3\\nline4\\n');
+      await overlap.stage('a.txt');
+      await overlap.commit('overlap feature', { timestamp: 1700010040 });
+      await overlap.checkout('main');
+      await overlap.writeFile('a.txt', 'MAIN1\\nline2\\nline3\\nline4\\n');
+      await overlap.stage('a.txt');
+      await overlap.commit('overlap main', { timestamp: 1700010050 });
+      let overlapError = null;
+      try { await overlap.merge('feature', 'overlap'); } catch (err) { overlapError = err; }
+      if (!overlapError || overlapError.code !== 'MERGE_CONFLICT' || !overlapError.conflicts.includes('a.txt')) {
+        throw new Error('overlap conflict not reported: ' + overlapError);
+      }
+
+      const binary = await seed('browser-merge-binary', 'repo-merge-binary');
+      await binary.createBranch('feature');
+      await binary.checkout('feature');
+      await binary.writeFile('blob.bin', new Uint8Array([0, 1, 9, 3]));
+      await binary.stage('blob.bin');
+      await binary.commit('binary feature', { timestamp: 1700010060 });
+      await binary.checkout('main');
+      await binary.writeFile('blob.bin', new Uint8Array([0, 1, 8, 3]));
+      await binary.stage('blob.bin');
+      await binary.commit('binary main', { timestamp: 1700010070 });
+      let binaryError = null;
+      try { await binary.merge('feature', 'binary'); } catch (err) { binaryError = err; }
+      if (!binaryError || binaryError.code !== 'MERGE_CONFLICT') throw new Error('binary conflict not reported');
+
+      const explicit = await seed('browser-merge-explicit', 'repo-merge-explicit');
+      await explicit.createBranch('feature');
+      await explicit.checkout('feature');
+      await explicit.writeFile('a.txt', 'EXP-FEATURE\\nline2\\nline3\\nline4\\n');
+      await explicit.stage('a.txt');
+      await explicit.commit('explicit feature', { timestamp: 1700010080 });
+      await explicit.checkout('main');
+      await explicit.writeFile('a.txt', 'EXP-MAIN\\nline2\\nline3\\nline4\\n');
+      await explicit.stage('a.txt');
+      await explicit.commit('explicit main', { timestamp: 1700010090 });
+      const explicitMerge = await explicit.merge('feature', 'explicit override', {
+        timestamp: 1700010100,
+        resolutions: { 'a.txt': 'EXPLICIT\\n' },
+      });
+      if (explicitMerge.status !== 'merged' || await explicit.readText('a.txt') !== 'EXPLICIT\\n') {
+        throw new Error('explicit resolution did not override auto merge');
+      }
+
+      const origin = await seed('browser-merge-sync', 'repo-merge-sync');
+      const peer = await LocalRepo.importBundle(await origin.exportBundle(), { name: 'browser-merge-sync-peer', author: 'peer-e2e' });
+      await origin.writeFile('a.txt', 'SYNC-ORIGIN\\nline2\\nline3\\nline4\\n');
+      await origin.stage('a.txt');
+      await origin.commit('sync origin', { timestamp: 1700010110 });
+      await peer.writeFile('a.txt', 'line1\\nline2\\nline3\\nSYNC-PEER\\n');
+      await peer.stage('a.txt');
+      await peer.commit('sync peer', { timestamp: 1700010120 });
+      const synced = await peer.syncBundle(await origin.exportBundle(), { timestamp: 1700010130 });
+      if (synced.status !== 'merged' || await peer.readText('a.txt') !== 'SYNC-ORIGIN\\nline2\\nline3\\nSYNC-PEER\\n') {
+        throw new Error('sync auto line merge failed: ' + JSON.stringify(synced));
+      }
+
+      const estimate = navigator.storage?.estimate ? await navigator.storage.estimate() : null;
+      out.textContent = 'MERGE_PASS ' + JSON.stringify({ auto: autoMerge.status, explicit: explicitMerge.status, estimate });
       return out.textContent;
     }
     if (phase === 'sync') {
@@ -514,6 +639,9 @@ try {
   const readResult = await evaluate(cdp, sessionId, `window.runScenario('read')`);
   log.push(`read: ${readResult}`);
   if (readResult !== 'READ_PASS') throw new Error(`reload phase failed: ${readResult}`);
+  const mergeResult = await evaluate(cdp, sessionId, `window.runScenario('merge')`);
+  log.push(`merge: ${mergeResult}`);
+  if (!String(mergeResult).startsWith('MERGE_PASS')) throw new Error(`merge phase failed: ${mergeResult}`);
   const workerResult = await evaluate(cdp, sessionId, `(async () => {
     const blob = new Blob([\`import { LocalRepo } from '\${location.origin}/src/index.js'; self.onmessage = async () => { try { const r = await LocalRepo.open('browser-demo'); const text = await r.readText('a.txt'); const log = r.log(); self.postMessage({ ok: true, text, message: log[0].message }); } catch (e) { self.postMessage({ ok: false, error: String(e && e.stack || e) }); } };\`], { type: 'text/javascript' });
     const w = new Worker(URL.createObjectURL(blob), { type: 'module' });
