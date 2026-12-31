@@ -30,7 +30,7 @@ pub use peer::{
     MAX_INDEX_LEASE_TTL_MS,
 };
 pub use s3::{
-    Credentials, ObjectData, ObjectInfo, Provider, PutPrecondition, S3Client, S3Config,
+    Credentials, ObjectData, ObjectInfo, Provider, PutPrecondition, RetryPolicy, S3Client, S3Config,
     UploadedPart,
 };
 pub use sigv4::sha256_hex as content_sha256_hex;

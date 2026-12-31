@@ -62,7 +62,7 @@ fn peer_for(p: &Parsed) -> Result<ObjectStorePeer, ApiError> {
             "USAGE_ERROR",
             ErrorCategory::Validation,
             format!(
-                "unknown object store provider {provider_name} (expected aws, r2, oss, cos or compatible)"
+                "unknown object store provider {provider_name} (expected aws, r2, oss, cos, cloudnext or compatible)"
             ),
         )
     })?;

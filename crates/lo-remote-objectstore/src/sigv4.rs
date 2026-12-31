@@ -136,6 +136,37 @@ pub(crate) fn parse_http_date(value: &str) -> Option<u64> {
     epoch_from_parts(year, month, day, hour, minute, second)
 }
 
+/// Parse the extended UTC timestamp used in S3 error bodies such as
+/// `<ServerTime>2019-03-14T19:05:00Z</ServerTime>`.
+pub(crate) fn parse_rfc3339_utc(value: &str) -> Option<u64> {
+    let value = value.trim();
+    let value = value.strip_suffix('Z')?;
+    if value.len() < 19 {
+        return None;
+    }
+    let bytes = value.as_bytes();
+    if bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes[10] != b'T'
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+    {
+        return None;
+    }
+    let date = value[..10].replace('-', "");
+    let time = value[11..19].replace(':', "");
+    let fraction = &value[19..];
+    if !fraction.is_empty()
+        && (!fraction.starts_with('.') || !fraction[1..].bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    if !date.bytes().all(|b| b.is_ascii_digit()) || !time.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    parse_amz_date(&format!("{date}T{time}Z"))
+}
+
 fn epoch_from_parts(
     year: i64,
     month: u32,

@@ -7,10 +7,15 @@
 use crate::error::ObjectStoreError;
 use crate::http::{self, Endpoint, Transport};
 use crate::sigv4::{self, SignableRequest, Timestamp};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::thread;
+use std::time::Duration;
 
 const SERVICE: &str = "s3";
 const MAX_CLOCK_SKEW_SECONDS: i64 = 7 * 24 * 60 * 60;
+const DEFAULT_MAX_ATTEMPTS: u32 = 4;
+const DEFAULT_BASE_DELAY_MS: u64 = 200;
+const DEFAULT_MAX_DELAY_MS: u64 = 5_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
@@ -25,10 +30,14 @@ impl Provider {
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "aws" | "s3" => Some(Provider::Aws),
-            "r2" | "cloudflare" | "cloudflarer2" => Some(Provider::R2),
+            "r2" | "cloudflare" | "cloudflarer2" | "cloudflare-r2" | "cloudflare_r2" | "cf-r2" => {
+                Some(Provider::R2)
+            }
             "oss" | "aliyun" => Some(Provider::Oss),
             "cos" | "tencent" => Some(Provider::Cos),
-            "compatible" | "s3-compatible" | "custom" => Some(Provider::Compatible),
+            "compatible" | "s3-compatible" | "custom" | "cloudnext" | "rustfs" => {
+                Some(Provider::Compatible)
+            }
             _ => None,
         }
     }
@@ -101,6 +110,24 @@ pub enum PutPrecondition {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetryPolicy {
+    /// Total attempts including the initial request.
+    pub max_attempts: u32,
+    pub base_delay_ms: u64,
+    pub max_delay_ms: u64,
+}
+
+impl Default for RetryPolicy {
+    fn default() -> Self {
+        Self {
+            max_attempts: DEFAULT_MAX_ATTEMPTS,
+            base_delay_ms: DEFAULT_BASE_DELAY_MS,
+            max_delay_ms: DEFAULT_MAX_DELAY_MS,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct S3Config {
     pub bucket: String,
     pub key_prefix: String,
@@ -111,6 +138,7 @@ pub struct S3Config {
     /// Requests made by this client still use `endpoint`.
     pub presign_endpoint: Option<String>,
     pub path_style: Option<bool>,
+    pub retry: RetryPolicy,
     pub credentials: Credentials,
 }
 
@@ -124,6 +152,7 @@ impl S3Config {
             endpoint: None,
             presign_endpoint: None,
             path_style: None,
+            retry: RetryPolicy::default(),
             credentials,
         }
     }
@@ -140,6 +169,8 @@ pub struct S3Client {
     credentials: Credentials,
     transport: Box<dyn Transport>,
     clock_offset_seconds: AtomicI64,
+    retry_jitter_counter: AtomicU64,
+    retry: RetryPolicy,
 }
 
 impl S3Client {
@@ -165,6 +196,11 @@ impl S3Client {
         let path_style = config
             .path_style
             .unwrap_or_else(|| config.provider.default_path_style());
+        let mut retry = config.retry;
+        retry.max_attempts = retry.max_attempts.max(1);
+        if retry.max_delay_ms < retry.base_delay_ms {
+            retry.max_delay_ms = retry.base_delay_ms;
+        }
         Ok(Self {
             bucket: config.bucket,
             key_prefix: config.key_prefix.trim_matches('/').to_string(),
@@ -176,6 +212,8 @@ impl S3Client {
             credentials: config.credentials,
             transport: Box::new(http::TcpTransport::new(endpoint)),
             clock_offset_seconds: AtomicI64::new(0),
+            retry_jitter_counter: AtomicU64::new(0),
+            retry,
         })
     }
 
@@ -485,7 +523,7 @@ impl S3Client {
         let canonical_query = sigv4::canonical_query(query);
         let payload_hash = sigv4::sha256_hex(body);
         let mut retried_clock_skew = false;
-        let mut retried_transport = false;
+        let mut attempt = 1u32;
         loop {
             let timestamp = self.now_timestamp();
             let mut headers: Vec<(String, String)> = vec![
@@ -527,9 +565,10 @@ impl S3Client {
             let raw = match self.transport.round_trip(&request) {
                 Ok(raw) => raw,
                 Err(ObjectStoreError::Transport(_))
-                    if !retried_transport && is_safe_retry_method(method) =>
+                    if is_safe_retry_method(method) && attempt < self.retry.max_attempts =>
                 {
-                    retried_transport = true;
+                    self.wait_before_retry(attempt, &[]);
+                    attempt += 1;
                     continue;
                 }
                 Err(error) => return Err(error),
@@ -544,12 +583,19 @@ impl S3Client {
                     path
                 )));
             }
+            let response_text = String::from_utf8_lossy(&response.body);
+            let code = xml_value(&response_text, "Code");
+            let message = xml_value(&response_text, "Message").unwrap_or_default();
             if !retried_clock_skew
-                && response.status == 403
-                && xml_value(&String::from_utf8_lossy(&response.body), "Code").as_deref()
-                    == Some("RequestTimeTooSkewed")
+                && is_clock_skew_response(
+                    response.status,
+                    code.as_deref(),
+                    &message,
+                )
             {
-                if let Some(server_epoch) = response_server_time(&response.headers) {
+                if let Some(server_epoch) =
+                    response_server_time(&response.headers, &response_text)
+                {
                     let local_now = sigv4::now_epoch_seconds() as i64;
                     let offset = server_epoch as i64 - local_now;
                     if offset.abs() <= MAX_CLOCK_SKEW_SECONDS {
@@ -559,8 +605,44 @@ impl S3Client {
                     }
                 }
             }
+            if should_retry_response(method, response.status, code.as_deref())
+                && attempt < self.retry.max_attempts
+            {
+                self.wait_before_retry(attempt, &response.headers);
+                attempt += 1;
+                continue;
+            }
             return Err(status_error(response.status, &response.body));
         }
+    }
+
+    fn wait_before_retry(&self, attempt: u32, headers: &[(String, String)]) {
+        let delay_ms = self.retry_delay_ms(attempt, headers);
+        if delay_ms > 0 {
+            thread::sleep(Duration::from_millis(delay_ms));
+        }
+    }
+
+    fn retry_delay_ms(&self, attempt: u32, headers: &[(String, String)]) -> u64 {
+        if let Some(retry_after) = retry_after_ms(headers, sigv4::now_epoch_seconds()) {
+            return retry_after.min(self.retry.max_delay_ms);
+        }
+        let shift = attempt.saturating_sub(1).min(31);
+        let ceiling = self
+            .retry
+            .base_delay_ms
+            .saturating_mul(1u64 << shift)
+            .min(self.retry.max_delay_ms);
+        if ceiling <= 1 {
+            return ceiling;
+        }
+        // Jitter in [50%, 100%] avoids synchronized retries from multiple replicas.
+        let floor = ceiling / 2;
+        let counter = self.retry_jitter_counter.fetch_add(1, Ordering::Relaxed) + 1;
+        let mixed = counter
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .rotate_left((attempt % 63) + 1);
+        floor + mixed % (ceiling - floor + 1)
     }
 
     fn now_timestamp(&self) -> Timestamp {
@@ -701,6 +783,7 @@ impl S3Client {
     pub fn list_objects(&self, prefix: &str) -> Result<Vec<ObjectInfo>, ObjectStoreError> {
         let mut out = Vec::new();
         let mut continuation: Option<String> = None;
+        let mut seen_tokens = std::collections::HashSet::new();
         let prefix = if self.key_prefix.is_empty() {
             prefix.trim_start_matches('/').to_string()
         } else {
@@ -727,8 +810,20 @@ impl S3Client {
                 break;
             }
             match xml_value(&text, "NextContinuationToken") {
-                Some(token) => continuation = Some(token),
-                None => break,
+                Some(token) if !token.is_empty() => {
+                    if !seen_tokens.insert(token.clone()) {
+                        return Err(ObjectStoreError::Transport(
+                            "ListObjectsV2 returned a repeated continuation token".to_string(),
+                        ));
+                    }
+                    continuation = Some(token);
+                }
+                _ => {
+                    return Err(ObjectStoreError::Transport(
+                        "ListObjectsV2 response is truncated without NextContinuationToken"
+                            .to_string(),
+                    ));
+                }
             }
         }
         Ok(out)
@@ -931,10 +1026,78 @@ fn is_safe_retry_method(method: &str) -> bool {
     matches!(method.to_ascii_uppercase().as_str(), "GET" | "HEAD")
 }
 
-fn response_server_time(headers: &[(String, String)]) -> Option<u64> {
+fn is_clock_skew_response(status: u16, code: Option<&str>, message: &str) -> bool {
+    if status != 403 {
+        return false;
+    }
+    let Some(code) = code else {
+        return false;
+    };
+    if code.eq_ignore_ascii_case("RequestTimeTooSkewed") {
+        return true;
+    }
+    let message = message.to_ascii_lowercase();
+    let mentions_time = message.contains("request time")
+        || message.contains("clock")
+        || message.contains("time skew")
+        || message.contains("time is too large");
+    mentions_time
+        && matches!(
+            code,
+            "SignatureDoesNotMatch" | "InvalidArgument" | "AccessDenied"
+        )
+}
+
+fn is_throttled_response(status: u16, code: Option<&str>) -> bool {
+    status == 429
+        || matches!(
+            code,
+            Some(
+                "SlowDown"
+                    | "Throttling"
+                    | "ThrottlingException"
+                    | "TooManyRequests"
+                    | "RequestLimitExceeded"
+                    | "BandwidthLimitExceeded"
+            )
+        )
+}
+
+fn should_retry_response(method: &str, status: u16, code: Option<&str>) -> bool {
+    if is_throttled_response(status, code) {
+        return true;
+    }
+    if !is_safe_retry_method(method) {
+        return false;
+    }
+    matches!(status, 408 | 500 | 502 | 503 | 504)
+        || matches!(
+            code,
+            Some("InternalError" | "ServiceUnavailable" | "RequestTimeout")
+        )
+}
+
+fn retry_after_ms(headers: &[(String, String)], now_epoch_seconds: u64) -> Option<u64> {
+    let value = header_value(headers, "retry-after")
+        .or_else(|| header_value(headers, "x-amz-retry-after"))?;
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(seconds.saturating_mul(1000));
+    }
+    let at = sigv4::parse_http_date(&value)?;
+    Some(at.saturating_sub(now_epoch_seconds).saturating_mul(1000))
+}
+
+fn response_server_time(headers: &[(String, String)], body: &str) -> Option<u64> {
     header_value(headers, "x-amz-date")
-        .and_then(|value| sigv4::parse_amz_date(&value))
-        .or_else(|| header_value(headers, "date").and_then(|value| sigv4::parse_http_date(&value)))
+        .and_then(|value| parse_server_time(&value))
+        .or_else(|| header_value(headers, "date").and_then(|value| parse_server_time(&value)))
+        .or_else(|| xml_value(body, "ServerTime").and_then(|value| parse_server_time(&value)))
+}
+
+fn parse_server_time(value: &str) -> Option<u64> {
+    sigv4::parse_amz_date(value)
+        .or_else(|| sigv4::parse_http_date(value))
+        .or_else(|| sigv4::parse_rfc3339_utc(value))
 }
 
 fn status_error(status: u16, body: &[u8]) -> ObjectStoreError {
@@ -1076,6 +1239,16 @@ mod tests {
     }
 
     #[test]
+    fn provider_aliases_cover_requested_s3_compatible_providers() {
+        assert_eq!(Provider::parse("cloudflare-r2"), Some(Provider::R2));
+        assert_eq!(Provider::parse("Cloudflare_R2"), Some(Provider::R2));
+        assert_eq!(Provider::parse("cloudnext"), Some(Provider::Compatible));
+        assert_eq!(Provider::parse("rustfs"), Some(Provider::Compatible));
+        assert_eq!(Provider::parse("oss"), Some(Provider::Oss));
+        assert_eq!(Provider::parse("cos"), Some(Provider::Cos));
+    }
+
+    #[test]
     fn presign_put_supports_path_style_prefix_and_session_token() {
         let mut config = S3Config::new(
             "examplebucket",
@@ -1201,6 +1374,18 @@ mod tests {
         .into_bytes()
     }
 
+    fn status_response(status: u16, reason: &str, headers: &[(&str, &str)], body: &str) -> Vec<u8> {
+        let mut response = format!("HTTP/1.1 {status} {reason}\r\n");
+        for (name, value) in headers {
+            response.push_str(&format!("{name}: {value}\r\n"));
+        }
+        response.push_str(&format!(
+            "content-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        ));
+        response.into_bytes()
+    }
+
     fn recording_client(
         provider: Provider,
         endpoint: Option<&str>,
@@ -1262,6 +1447,11 @@ mod tests {
         config.endpoint = endpoint.map(str::to_string);
         config.path_style = path_style;
         config.key_prefix = key_prefix.to_string();
+        config.retry = RetryPolicy {
+            max_attempts: 4,
+            base_delay_ms: 1,
+            max_delay_ms: 2,
+        };
         let requests = Arc::new(Mutex::new(Vec::new()));
         let client = S3Client::new(config)
             .expect("client config")
@@ -1357,6 +1547,93 @@ mod tests {
     }
 
     #[test]
+    fn list_objects_retries_transient_pages_and_honors_retry_after() {
+        let first_page =
+            "<ListBucketResult><Contents><Key>prefix/a</Key><Size>1</Size></Contents><IsTruncated>true</IsTruncated><NextContinuationToken>token-2</NextContinuationToken></ListBucketResult>";
+        let second_page =
+            "<ListBucketResult><Contents><Key>prefix/b</Key><Size>2</Size></Contents><IsTruncated>false</IsTruncated></ListBucketResult>";
+        let throttled = status_response(
+            503,
+            "Service Unavailable",
+            &[("retry-after", "0")],
+            "<Error><Code>SlowDown</Code><Message>reduce request rate</Message></Error>",
+        );
+        let internal = status_response(
+            500,
+            "Internal Server Error",
+            &[],
+            "<Error><Code>InternalError</Code><Message>try again</Message></Error>",
+        );
+        let (client, requests) = sequence_client(
+            Provider::Aws,
+            None,
+            None,
+            "",
+            vec![
+                throttled,
+                xml_response(first_page),
+                internal,
+                xml_response(second_page),
+            ],
+        );
+        let entries = client.list_objects("prefix/").expect("list objects");
+        assert_eq!(
+            entries.iter().map(|entry| entry.key.as_str()).collect::<Vec<_>>(),
+            vec!["prefix/a", "prefix/b"]
+        );
+        let requests = requests.lock().expect("request log");
+        assert_eq!(requests.len(), 4);
+        assert!(!requests[0].contains("continuation-token="));
+        assert!(!requests[1].contains("continuation-token="));
+        assert!(requests[2].contains("continuation-token=token-2"));
+        assert!(requests[3].contains("continuation-token=token-2"));
+    }
+
+    #[test]
+    fn list_objects_rejects_malformed_truncated_pages() {
+        let repeated = "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>same</NextContinuationToken></ListBucketResult>";
+        let (client, requests) = sequence_client(
+            Provider::Compatible,
+            Some("http://127.0.0.1:19000"),
+            Some(true),
+            "",
+            vec![xml_response(repeated), xml_response(repeated)],
+        );
+        let error = client.list_objects("prefix/").expect_err("repeated token");
+        assert!(error.message().contains("repeated continuation token"));
+        assert_eq!(requests.lock().expect("request log").len(), 2);
+
+        let first = "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>loop-a</NextContinuationToken></ListBucketResult>";
+        let second = "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>loop-b</NextContinuationToken></ListBucketResult>";
+        let (client, requests) = sequence_client(
+            Provider::Compatible,
+            Some("http://127.0.0.1:19000"),
+            Some(true),
+            "",
+            vec![
+                xml_response(first),
+                xml_response(second),
+                xml_response(first),
+            ],
+        );
+        let error = client.list_objects("prefix/").expect_err("token cycle");
+        assert!(error.message().contains("repeated continuation token"));
+        assert_eq!(requests.lock().expect("request log").len(), 3);
+
+        let missing =
+            "<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>";
+        let (client, _) = sequence_client(
+            Provider::Compatible,
+            Some("http://127.0.0.1:19000"),
+            Some(true),
+            "",
+            vec![xml_response(missing)],
+        );
+        let error = client.list_objects("prefix/").expect_err("missing token");
+        assert!(error.message().contains("without NextContinuationToken"));
+    }
+
+    #[test]
     fn clock_skew_retries_once_with_server_corrected_timestamp() {
         let server_epoch = sigv4::now_epoch_seconds() + 3600;
         let server_date = Timestamp::from_epoch_seconds(server_epoch).amz_date;
@@ -1383,6 +1660,103 @@ mod tests {
         let retried_epoch = sigv4::parse_amz_date(&request_x_amz_date(&requests[1]))
             .expect("retried amz date");
         assert!(retried_epoch.abs_diff(server_epoch) <= 2);
+    }
+
+    #[test]
+    fn clock_skew_uses_provider_rfc3339_body_time_and_time_phrase_variants() {
+        let server_time = "2026-12-31T00:00:00.000Z";
+        let server_epoch = sigv4::parse_rfc3339_utc(server_time).expect("server time");
+        let body = format!(
+            "<Error><Code>RequestTimeTooSkewed</Code><Message>clock skew</Message><ServerTime>{server_time}</ServerTime></Error>"
+        );
+        let first = status_response(403, "Forbidden", &[], &body);
+        let second =
+            b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok".to_vec();
+        let (client, requests) = sequence_client(
+            Provider::Oss,
+            Some("http://127.0.0.1:19000"),
+            Some(true),
+            "",
+            vec![first, second],
+        );
+        client.get_object("skew.txt").expect("retry after body skew");
+        let requests = requests.lock().expect("request log");
+        assert_eq!(requests.len(), 2);
+        let retried_epoch = sigv4::parse_amz_date(&request_x_amz_date(&requests[1]))
+            .expect("retried amz date");
+        assert!(retried_epoch.abs_diff(server_epoch) <= 2);
+        drop(requests);
+
+        let date_header = Timestamp::from_epoch_seconds(server_epoch).amz_date;
+        let phrase = status_response(
+            403,
+            "Forbidden",
+            &[("date", &date_header)],
+            "<Error><Code>SignatureDoesNotMatch</Code><Message>The difference between the request time and the current time is too large.</Message></Error>",
+        );
+        let ok = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok".to_vec();
+        let (client, requests) = sequence_client(
+            Provider::Cos,
+            Some("http://127.0.0.1:19000"),
+            Some(true),
+            "",
+            vec![phrase, ok],
+        );
+        client.get_object("skew.txt").expect("retry after phrase skew");
+        assert_eq!(requests.lock().expect("request log").len(), 2);
+    }
+
+    #[test]
+    fn throttled_writes_retry_but_ambiguous_write_failures_do_not() {
+        let throttled = status_response(
+            429,
+            "Too Many Requests",
+            &[("retry-after", "0")],
+            "<Error><Code>TooManyRequests</Code><Message>slow down</Message></Error>",
+        );
+        let ok = b"HTTP/1.1 200 OK\r\netag: \"abc\"\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+            .to_vec();
+        let (client, requests) = sequence_client(
+            Provider::Aws,
+            None,
+            None,
+            "",
+            vec![throttled, ok],
+        );
+        client
+            .put_object("write.txt", b"data", "text/plain", &[])
+            .expect("throttled put retry");
+        assert_eq!(requests.lock().expect("request log").len(), 2);
+
+        let ambiguous = status_response(
+            500,
+            "Internal Server Error",
+            &[],
+            "<Error><Code>InternalError</Code><Message>outcome unknown</Message></Error>",
+        );
+        let (client, requests) = sequence_client(
+            Provider::Aws,
+            None,
+            None,
+            "",
+            vec![ambiguous],
+        );
+        assert!(client
+            .put_object("write.txt", b"data", "text/plain", &[])
+            .is_err());
+        assert_eq!(requests.lock().expect("request log").len(), 1);
+    }
+
+    #[test]
+    fn retry_after_supports_seconds_and_http_dates() {
+        let headers = vec![("retry-after".to_string(), "3".to_string())];
+        assert_eq!(retry_after_ms(&headers, 100), Some(3000));
+        let headers = vec![(
+            "retry-after".to_string(),
+            "Wed, 21 Oct 2015 07:28:05 GMT".to_string(),
+        )];
+        let at = sigv4::parse_http_date("Wed, 21 Oct 2015 07:28:00 GMT").expect("date");
+        assert_eq!(retry_after_ms(&headers, at), Some(5000));
     }
 
     #[test]
@@ -1467,5 +1841,59 @@ mod tests {
             .head_object("missing.lbundle")
             .expect("head object")
             .is_none());
+    }
+
+    #[test]
+    #[ignore = "requires loopback S3-compatible endpoint and a temporary test bucket"]
+    fn live_list_objects_v2_paginates_beyond_one_thousand_objects() {
+        let endpoint = std::env::var("LORE_MESH_TEST_S3_ENDPOINT")
+            .expect("LORE_MESH_TEST_S3_ENDPOINT");
+        let bucket =
+            std::env::var("LORE_MESH_TEST_S3_BUCKET").expect("LORE_MESH_TEST_S3_BUCKET");
+        let access_key = std::env::var("LORE_MESH_AWS_ACCESS_KEY_ID")
+            .expect("LORE_MESH_AWS_ACCESS_KEY_ID");
+        let secret_key = std::env::var("LORE_MESH_AWS_SECRET_ACCESS_KEY")
+            .expect("LORE_MESH_AWS_SECRET_ACCESS_KEY");
+        let mut config =
+            S3Config::new(bucket, Credentials::new(access_key, secret_key));
+        config.provider = Provider::Compatible;
+        config.endpoint = Some(endpoint);
+        config.path_style = Some(true);
+        config.retry = RetryPolicy {
+            max_attempts: 4,
+            base_delay_ms: 10,
+            max_delay_ms: 100,
+        };
+        let client = S3Client::new(config).expect("client");
+        let prefix = format!(
+            "p5-13-list-pagination-{}-{}",
+            std::process::id(),
+            sigv4::now_epoch_seconds()
+        );
+        for index in 0..1005 {
+            client
+                .put_object(
+                    &format!("{prefix}/object-{index:04}"),
+                    b"x",
+                    "application/octet-stream",
+                    &[],
+                )
+                .expect("put pagination fixture");
+        }
+        let entries = client
+            .list_objects(&format!("{prefix}/"))
+            .expect("paginated list");
+        assert_eq!(entries.len(), 1005);
+        assert_eq!(entries[0].key, format!("{prefix}/object-0000"));
+        assert_eq!(entries[1004].key, format!("{prefix}/object-1004"));
+        eprintln!(
+            "listed={} first={} last={}",
+            entries.len(),
+            entries[0].key,
+            entries[1004].key
+        );
+        for entry in &entries {
+            let _ = client.execute("DELETE", &entry.key, &[], &[], None, &[]);
+        }
     }
 }
