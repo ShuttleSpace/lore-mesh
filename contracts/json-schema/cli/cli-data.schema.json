@@ -587,6 +587,77 @@
         "state": {"type": "string", "enum": ["PLANNED", "TRANSFERRING", "VERIFYING", "APPLYING", "COMPLETED", "PARTIAL_SUCCESS", "FAILED", "CANCELLED", "OUTCOME_UNKNOWN"]},
         "version": {"type": "integer", "minimum": 1}
       }
+    },
+    "storage_usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "measurement",
+        "repo_id",
+        "path",
+        "lore",
+        "worktree",
+        "control_state",
+        "local_total_bytes",
+        "captured_at_ms",
+        "metadata"
+      ],
+      "properties": {
+        "measurement": {"const": "logical-file-bytes"},
+        "repo_id": {"type": "string", "minLength": 1},
+        "path": {"type": "string", "minLength": 1},
+        "lore": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["present", "files", "bytes"],
+          "properties": {
+            "present": {"type": "boolean"},
+            "files": {"type": "integer", "minimum": 0},
+            "bytes": {"type": "integer", "minimum": 0}
+          }
+        },
+        "worktree": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["files", "bytes"],
+          "properties": {
+            "files": {"type": "integer", "minimum": 0},
+            "bytes": {"type": "integer", "minimum": 0}
+          }
+        },
+        "control_state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "db_path",
+            "scope",
+            "files",
+            "bytes",
+            "included_in_total",
+            "note"
+          ],
+          "properties": {
+            "db_path": {"type": "string", "minLength": 1},
+            "scope": {"enum": ["repository", "shared", "custom"]},
+            "files": {"type": "integer", "minimum": 0},
+            "bytes": {"type": "integer", "minimum": 0},
+            "included_in_total": {"type": "boolean"},
+            "note": {"type": "string", "minLength": 1}
+          }
+        },
+        "local_total_bytes": {"type": "integer", "minimum": 0},
+        "captured_at_ms": {"type": "integer", "minimum": 0},
+        "metadata": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "property", "aggregate_version"],
+          "properties": {
+            "kind": {"const": "repository"},
+            "property": {"const": "storage_usage"},
+            "aggregate_version": {"type": "integer", "minimum": 1}
+          }
+        }
+      }
     }
   },
   "oneOf": [
@@ -646,6 +717,9 @@
     },
     {
       "$ref": "#/definitions/sync_session"
+    },
+    {
+      "$ref": "#/definitions/storage_usage"
     }
   ]
 }

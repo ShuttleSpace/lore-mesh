@@ -21,6 +21,7 @@ pub(crate) fn execute(p: &Parsed) -> Result<String, ApiError> {
             escape(std::env::consts::OS),
             escape(&default_lore_binary())
         )),
+        "storage" => crate::cli::storage_commands::storage_cmd(p),
         "task" => crate::cli::task_commands::task_cmd(p),
         "objectstore" => crate::cli::objectstore_commands::objectstore_cmd(p),
         "conflict" => crate::cli::conflict_commands::conflict_cmd(p),

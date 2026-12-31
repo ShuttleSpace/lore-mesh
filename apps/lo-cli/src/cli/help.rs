@@ -226,6 +226,13 @@ const HELP_COMMANDS: &[HelpCommand] = &[
         usage: "lo capabilities",
     },
     HelpCommand {
+        name: "storage",
+        group: HelpGroup::Inspect,
+        en: "Measure local repository storage usage and record repository metadata",
+        zh: "统计本地仓库存储占用并写入仓库 metadata",
+        usage: "lo storage [path]",
+    },
+    HelpCommand {
         name: "operation",
         group: HelpGroup::Inspect,
         en: "Query, cancel or resume operations",
@@ -789,6 +796,7 @@ fn top_option_sets(name: &str) -> &'static [&'static [HelpOpt]] {
         "clone" => &[OPT_BRANCH],
         "status" => &[OPT_REPO, OPT_SCAN],
         "scan" => &[OPT_REPO, OPT_FULL],
+        "storage" => &[OPT_REPO, OPT_DB],
         "commit" => &[OPT_REPO, OPT_DB, OPT_GUARDED, OPT_OPERATION],
         "operation" => &[OPT_DB, OPT_REPO, OPT_OPERATION],
         "task" => &[OPT_DB, OPT_REPO, OPT_OPERATION],

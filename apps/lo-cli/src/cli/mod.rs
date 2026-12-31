@@ -5,6 +5,7 @@ pub(crate) mod help;
 pub(crate) mod operation_commands;
 pub(crate) mod objectstore_commands;
 pub(crate) mod server_commands;
+pub(crate) mod storage_commands;
 pub(crate) mod support;
 mod sync_commands;
 pub(crate) mod task_commands;

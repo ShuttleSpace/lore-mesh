@@ -498,6 +498,143 @@ pub(crate) fn record_repository_aggregate(p: &Parsed, repo: &Path) -> Result<Rep
     Ok(repo_id)
 }
 
+fn upsert_top_level_json_field(
+    json: &str,
+    key: &str,
+    value_json: &str,
+) -> Result<String, ApiError> {
+    let chars: Vec<char> = json.trim().chars().collect();
+    if chars.first() != Some(&'{') || chars.last() != Some(&'}') {
+        return Err(ApiError::new(
+            "REPOSITORY_STATE",
+            ErrorCategory::Internal,
+            "stored repository aggregate is not a JSON object",
+        ));
+    }
+    let mut position = 1usize;
+    let end_object = chars.len() - 1;
+    let mut members = Vec::new();
+    while position < end_object {
+        while position < end_object && chars[position].is_whitespace() {
+            position += 1;
+        }
+        if position >= end_object {
+            break;
+        }
+        let start = position;
+        if chars[position] != '"' {
+            return Err(ApiError::new(
+                "REPOSITORY_STATE",
+                ErrorCategory::Internal,
+                "stored repository aggregate contains an invalid field name",
+            ));
+        }
+        position += 1;
+        let mut escaped = false;
+        while position < chars.len() {
+            let current = chars[position];
+            position += 1;
+            if escaped {
+                escaped = false;
+            } else if current == '\\' {
+                escaped = true;
+            } else if current == '"' {
+                break;
+            }
+        }
+        let raw_key: String = chars[start + 1..position - 1].iter().collect();
+        while position < chars.len() && chars[position].is_whitespace() {
+            position += 1;
+        }
+        if chars.get(position) != Some(&':') {
+            return Err(ApiError::new(
+                "REPOSITORY_STATE",
+                ErrorCategory::Internal,
+                "stored repository aggregate field is missing ':'",
+            ));
+        }
+        position += 1;
+        while position < chars.len() && chars[position].is_whitespace() {
+            position += 1;
+        }
+        let mut depth = 0usize;
+        let mut in_string = false;
+        let mut in_escape = false;
+        while position < chars.len() {
+            let current = chars[position];
+            if in_string {
+                if in_escape {
+                    in_escape = false;
+                } else if current == '\\' {
+                    in_escape = true;
+                } else if current == '"' {
+                    in_string = false;
+                }
+                position += 1;
+                continue;
+            }
+            match current {
+                '"' => {
+                    in_string = true;
+                    position += 1;
+                }
+                '{' | '[' => {
+                    depth += 1;
+                    position += 1;
+                }
+                '}' | ']' if depth == 0 => break,
+                '}' | ']' => {
+                    depth -= 1;
+                    position += 1;
+                }
+                ',' if depth == 0 => break,
+                _ => position += 1,
+            }
+        }
+        let mut member_end = position;
+        while member_end > start && chars[member_end - 1].is_whitespace() {
+            member_end -= 1;
+        }
+        if raw_key != key {
+            members.push(chars[start..member_end].iter().collect::<String>());
+        }
+        while position < chars.len() && chars[position].is_whitespace() {
+            position += 1;
+        }
+        if chars.get(position) == Some(&',') {
+            position += 1;
+            continue;
+        }
+        break;
+    }
+    members.push(format!("\"{}\":{value_json}", escape(key)));
+    Ok(format!("{{{}}}", members.join(",")))
+}
+
+pub(crate) fn record_repository_storage_usage(
+    p: &Parsed,
+    repo: &Path,
+    usage_json: &str,
+) -> Result<u64, ApiError> {
+    let repo_id = record_repository_aggregate(p, repo)?;
+    let key = repo_id.as_str();
+    let mut store = crate::cli::operation_commands::open_store_at(p, repo)?;
+    let record = store
+        .get_aggregate("repository", key)
+        .map_err(map_store_error)?
+        .ok_or_else(|| {
+            ApiError::new(
+                "REPOSITORY_STATE",
+                ErrorCategory::Internal,
+                "repository aggregate was not created",
+            )
+        })?;
+    let merged = upsert_top_level_json_field(&record.state_json, "storage_usage", usage_json)?;
+    store
+        .save_aggregate("repository", key, record.version, &merged)
+        .map_err(map_store_error)
+}
+
 pub(crate) fn index_cache_path(repo: &Path) -> PathBuf {
     repo_state_dir(repo).join("cache/workspace-index.txt")
 }

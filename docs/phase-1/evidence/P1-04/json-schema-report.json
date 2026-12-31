@@ -52,126 +52,147 @@
     },
     {
       "check": "scan",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws scan",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws scan",
       "data_schema": "scan",
       "exit_code": 0,
       "valid": true
     },
     {
+      "check": "storage shared-state",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws storage",
+      "data_schema": "storage_usage",
+      "exit_code": 0,
+      "valid": true
+    },
+    {
+      "check": "storage repository-state",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws storage",
+      "data_schema": "storage_usage",
+      "exit_code": 0,
+      "valid": true
+    },
+    {
+      "check": "storage explicit-db",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws storage",
+      "data_schema": "storage_usage",
+      "exit_code": 0,
+      "valid": true
+    },
+    {
       "check": "task create",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws task create task-cli",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task create task-cli",
       "data_schema": "task_record",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "task transition",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws task transition task-cli VALIDATING",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task transition task-cli VALIDATING",
       "data_schema": "task_record",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "task show",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws task show task-cli",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task show task-cli",
       "data_schema": "task_record",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "task list",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws task list",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task list",
       "data_schema": "task_list",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "task cancel",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws task cancel task-cli",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task cancel task-cli",
       "data_schema": "task_record",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "task run echo",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws task run task-run-echo echo",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task run task-run-echo echo",
       "data_schema": "task_record",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "task run fail",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws task run task-run-fail fail",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task run task-run-fail fail",
       "data_schema": "task_record",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "task run unknown",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws task run task-run-unknown unknown",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task run task-run-unknown unknown",
       "data_schema": "task_record",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "task run background",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws task run task-run-background echo --background",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws task run task-run-background echo --background",
       "data_schema": "task_record",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "workflow",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws workflow /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/workflow.json",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws workflow /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/workflow.json",
       "data_schema": "workflow",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "batch preview",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws batch preview --input /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/batch.json",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws batch preview --input /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/batch.json",
       "data_schema": "batch_preview",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "batch submit",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws batch submit --operation batch-cli --input /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/batch.json",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws batch submit --operation batch-cli --input /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/batch.json",
       "data_schema": "batch_result",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "batch show",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws batch show --operation batch-cli",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws batch show --operation batch-cli",
       "data_schema": "batch_result",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "branch archive --dry-run",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws branch archive feature --dry-run",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws branch archive feature --dry-run",
       "data_schema": "archive_preview",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "conflict show",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws conflict show cfs-cli-test",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws conflict show cfs-cli-test",
       "data_schema": "conflict_session",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "conflict list",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws conflict list",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws conflict list",
       "data_schema": "conflict_list",
       "exit_code": 0,
       "valid": true
     },
     {
       "check": "sync-session show",
-      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-bhf7fw58/ws sync-session show ss-cli-test",
+      "command": "/Users/humphrey/Project/Combine/lore-mesh/target/debug/lo --json --repo /var/folders/gd/kplv_kf568q2klrxy2kg_rkw0000gn/T/lo-p1-cli-ctaxtazm/ws sync-session show ss-cli-test",
       "data_schema": "sync_session",
       "exit_code": 0,
       "valid": true
@@ -184,5 +205,5 @@
       "valid": true
     }
   ],
-  "checks_passed": 210
+  "checks_passed": 228
 }

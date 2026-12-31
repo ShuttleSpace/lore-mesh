@@ -164,6 +164,48 @@ def main():
 
     p = run(["--json", "--repo", str(ws), "scan"], 0, env=env); obj = parse_envelope(p)
     record("scan", obj, "scan", p)
+
+    (ws / ".lore").mkdir()
+    (ws / ".lore" / "object.bin").write_bytes(b"l" * 256)
+    (ws / "worktree.bin").write_bytes(b"w" * 128)
+    p = run(["--json", "--repo", str(ws), "storage"], 0, env=env); obj = parse_envelope(p)
+    storage = obj["data"]
+    check(storage["measurement"] == "logical-file-bytes", "storage uses logical file byte measurement")
+    check(storage["lore"]["present"] is True and storage["lore"]["bytes"] >= 256, "storage counts .lore files")
+    check(storage["worktree"]["bytes"] >= 130, "storage counts worktree files excluding .lore")
+    check(storage["control_state"]["scope"] == "shared" and storage["control_state"]["included_in_total"] is False,
+          "shared LO_STATE_DIR state is reported but not attributed to one repository")
+    check(storage["local_total_bytes"] == storage["lore"]["bytes"] + storage["worktree"]["bytes"],
+          "shared storage total excludes non-attributable state DB bytes")
+    with sqlite3.connect(state / "state.sqlite") as db:
+        repo_row = db.execute(
+            "SELECT version, state_json FROM domain_aggregates WHERE kind='repository' AND aggregate_id=?",
+            (storage["repo_id"],),
+        ).fetchone()
+    check(repo_row is not None and repo_row[0] == storage["metadata"]["aggregate_version"], "storage metadata advances repository aggregate version")
+    persisted_repo = json.loads(repo_row[1])
+    check(persisted_repo["storage_usage"]["local_total_bytes"] == storage["local_total_bytes"],
+          "storage usage is persisted as a repository metadata property")
+    record("storage shared-state", obj, "storage_usage", p)
+
+    dedicated_env = {"LO_STATE_DIR": "", "XDG_STATE_HOME": str(tmp / "xdg-state")}
+    p = run(["--json", "--repo", str(ws), "storage"], 0, env=dedicated_env); obj = parse_envelope(p)
+    dedicated = obj["data"]
+    check(dedicated["control_state"]["scope"] == "repository" and dedicated["control_state"]["included_in_total"] is True,
+          "per-repository state directory is attributed to the repository")
+    check(dedicated["control_state"]["bytes"] > 0, "per-repository control state has measured bytes")
+    check(dedicated["local_total_bytes"] == dedicated["lore"]["bytes"] + dedicated["worktree"]["bytes"] + dedicated["control_state"]["bytes"],
+          "dedicated storage total includes lore, worktree and state")
+    record("storage repository-state", obj, "storage_usage", p)
+
+    custom_env = {"LO_STATE_DIR": "", "LO_STATE_DB": str(tmp / "custom.sqlite")}
+    p = run(["--json", "--repo", str(ws), "storage"], 0, env=custom_env); obj = parse_envelope(p)
+    custom = obj["data"]
+    check(custom["control_state"]["scope"] == "custom" and custom["control_state"]["included_in_total"] is True,
+          "LO_STATE_DB override is reported as an explicit custom state database")
+    check(custom["control_state"]["bytes"] > 0, "custom state database has measured bytes")
+    record("storage explicit-db", obj, "storage_usage", p)
+
     p = run(["--json", "--repo", str(ws), "task", "create", "task-cli"], 0, env=env); obj = parse_envelope(p)
     check(obj["data"]["state"] == "CREATED", "durable task create persists CREATED")
     record("task create", obj, "task_record", p)
