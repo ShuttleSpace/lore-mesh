@@ -1,0 +1,26 @@
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index tests/orbstack.html;
+
+    location = /__result {
+        proxy_pass http://host.docker.internal:__RESULT_PORT__/result;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        client_max_body_size 2m;
+    }
+
+    location / {
+        types {
+            text/html html;
+            text/javascript js mjs;
+            application/json json;
+            application/wasm wasm;
+            application/octet-stream bin;
+        }
+        try_files $uri $uri/ =404;
+        add_header Cache-Control "no-store";
+    }
+}
