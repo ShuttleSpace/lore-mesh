@@ -40,7 +40,7 @@ window.runScenario = async function(phase) {
     const dec = new TextDecoder();
     if (phase === 'write') {
       const caps = await LocalRepo.capabilities();
-      if (!caps.localVcs || !caps.bundleSync || !caps.presignedUrlSync || caps.remoteSync !== 'lo-server-object-bundle-gateway' || !caps.objectStoreGateway || !caps.bucketLatestDiscovery || !caps.presignedUrlRefresh || caps.backgroundUpload !== 'indexeddb-in-page-queue' || !caps.persistence.includes('opfs') || !caps.persistence.includes('indexeddb')) throw new Error('capability contract mismatch');
+      if (!caps.localVcs || !caps.bundleSync || !caps.presignedUrlSync || caps.remoteSync !== 'lo-server-object-bundle-gateway' || !caps.objectStoreGateway || !caps.bucketLatestDiscovery || !caps.presignedUrlRefresh || caps.backgroundUpload !== 'service-worker-background-sync-or-indexeddb-queue' || caps.backgroundUploadRequiresOpenPage !== false || !caps.multipartUpload || !caps.streamingExport || !caps.resumableUpload || !caps.crossReplicaLatest || !caps.mutableRepositoryIndex || !caps.repositoryIndexLease || caps.storageUsage !== 'opfs-indexeddb-logical-bytes' || !caps.persistence.includes('opfs') || !caps.persistence.includes('indexeddb')) throw new Error('capability contract mismatch');
       const { callHost, createWebHostBridge } = await import('./src/index.js');
       const mem = new Map();
       const root = {
@@ -103,11 +103,36 @@ window.runScenario = async function(phase) {
       if (log.length !== 1 || log[0].message !== 'first commit') throw new Error('log failed');
       const verify = await repo.verify();
       if (!verify.ok || verify.objects !== 4) throw new Error('verify failed ' + JSON.stringify(verify));
+      const usage = await repo.storageUsage();
+      if (usage.objects.files !== verify.objects || usage.objects.bytes <= 0 || usage.worktree.files !== 2 || usage.local_total_bytes <= usage.objects.bytes || usage.measurement !== 'logical-opfs-file-bytes') {
+        throw new Error('storage usage metadata failed ' + JSON.stringify(usage));
+      }
+      const { getMetadata } = await import('./src/index.js');
+      const persistedMetadata = await getMetadata('browser-demo');
+      if (!persistedMetadata?.storage_usage || persistedMetadata.storage_usage.local_total_bytes !== usage.local_total_bytes) {
+        throw new Error('storage usage was not attached to repository metadata');
+      }
       let badPath = false;
       try { await repo.writeFile('../escape', 'x'); } catch { badPath = true; }
       if (!badPath) throw new Error('path traversal accepted');
       const bundle = await repo.exportBundle();
       if (bundle.length < 32) throw new Error('bundle too small');
+      const streamed = [];
+      let streamedTotal = 0;
+      for await (const chunk of repo.exportBundleStream({ chunkSize: 7 })) {
+        streamed.push(chunk);
+        streamedTotal += chunk.byteLength;
+      }
+      if (streamedTotal !== bundle.length) throw new Error('streaming export length mismatch');
+      const streamedBundle = new Uint8Array(streamedTotal);
+      let streamedOffset = 0;
+      for (const chunk of streamed) {
+        streamedBundle.set(chunk, streamedOffset);
+        streamedOffset += chunk.byteLength;
+      }
+      for (let index = 0; index < bundle.length; index += 1) {
+        if (streamedBundle[index] !== bundle[index]) throw new Error('streaming export bytes mismatch at ' + index);
+      }
       const corrupted = new Uint8Array(bundle);
       corrupted[corrupted.length - 1] ^= 0xff;
       let corruptRejected = false;

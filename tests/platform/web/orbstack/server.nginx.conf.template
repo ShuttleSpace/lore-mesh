@@ -8,6 +8,8 @@ server {
         proxy_set_header Host $host;
         proxy_set_header Authorization $http_authorization;
         proxy_set_header Origin $http_origin;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header X-LORE-MESH-SESSION $http_x_lore_mesh_session;
         proxy_set_header Last-Event-ID $http_last_event_id;
         proxy_buffering off;
         proxy_cache off;
@@ -20,6 +22,8 @@ server {
         proxy_set_header Host $host;
         proxy_set_header Authorization $http_authorization;
         proxy_set_header Origin $http_origin;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header X-LORE-MESH-SESSION $http_x_lore_mesh_session;
         proxy_set_header Last-Event-ID $http_last_event_id;
         proxy_buffering off;
         proxy_cache off;

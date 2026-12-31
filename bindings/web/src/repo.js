@@ -5,6 +5,12 @@ import {
   getMetadata,
   putMetadata,
 } from './storage.js';
+import { IncrementalSha256 } from './sha256.js';
+import {
+  deleteSource,
+  readSourceSlice,
+  stageRepository,
+} from './staging.js';
 
 const BUNDLE_MAGIC = new Uint8Array([0x4c, 0x4d, 0x57, 0x42, 0x31, 0, 0, 0]); // LMWB1\0\0\0
 const BUNDLE_VERSION = 1;
@@ -113,6 +119,11 @@ export class LocalRepo {
     await ensureWasm();
     const picker = typeof globalThis.showSaveFilePicker === 'function'
       && typeof globalThis.showOpenFilePicker === 'function';
+    const backgroundSyncAvailable = (
+      'SyncManager' in globalThis
+      || (typeof ServiceWorkerRegistration !== 'undefined'
+        && 'sync' in ServiceWorkerRegistration.prototype)
+    ) && Boolean(globalThis.navigator?.serviceWorker?.register);
     let persisted = false;
     let estimate = null;
     try {
@@ -132,13 +143,24 @@ export class LocalRepo {
       objectStoreGateway: true,
       bucketLatestDiscovery: true,
       presignedUrlRefresh: true,
-      backgroundUpload: 'indexeddb-in-page-queue',
-      backgroundUploadRequiresOpenPage: true,
+      backgroundUpload: backgroundSyncAvailable
+        ? 'service-worker-background-sync-or-indexeddb-queue'
+        : 'indexeddb-queue-page-open',
+      backgroundUploadRequiresOpenPage: !backgroundSyncAvailable,
+      multipartUpload: true,
+      streamingExport: true,
+      resumableUpload: true,
+      crossReplicaLatest: true,
+      mutableRepositoryIndex: true,
+      repositoryIndexLease: true,
+      storageUsage: 'opfs-indexeddb-logical-bytes',
       bundleSync: true,
       presignedUrlSync: true,
       nativeServer: false,
       arbitraryPathAccess: false,
-      backgroundExecution: false,
+      backgroundExecution: backgroundSyncAvailable
+        ? 'service-worker-background-sync'
+        : 'page-open-queue',
       persisted,
       estimate,
       adapter: 'experimental-lore-free-local-vcs',
@@ -148,6 +170,59 @@ export class LocalRepo {
   async requestPersistentStorage() {
     if (!globalThis.navigator?.storage?.persist) return false;
     return navigator.storage.persist();
+  }
+
+  async storageUsage(options = {}) {
+    const objects = await this.objectStore.usage();
+    const worktree = await this.worktreeStore.usage();
+    const metadataBytes = new TextEncoder().encode(this.stateJson).byteLength;
+    let estimate = null;
+    try {
+      if (globalThis.navigator?.storage?.estimate) {
+        const raw = await navigator.storage.estimate();
+        estimate = {
+          usage_bytes: Number.isFinite(raw?.usage) ? raw.usage : null,
+          quota_bytes: Number.isFinite(raw?.quota) ? raw.quota : null,
+          usage_details: raw?.usageDetails || null,
+        };
+      }
+    } catch {
+      // The estimate is advisory and may be unavailable in private/worker contexts.
+    }
+    let persisted = null;
+    try {
+      if (globalThis.navigator?.storage?.persisted) {
+        persisted = await navigator.storage.persisted();
+      }
+    } catch {
+      // Keep null when Storage Manager is unavailable.
+    }
+    const usage = {
+      measurement: 'logical-opfs-file-bytes',
+      repo_id: this.repoId,
+      store_id: this.storeId,
+      name: this.name,
+      objects: { files: objects.files, bytes: objects.bytes },
+      worktree: { files: worktree.files, bytes: worktree.bytes },
+      metadata: {
+        bytes: metadataBytes,
+        storage: 'indexeddb',
+        note: 'UTF-8 state size; IndexedDB overhead is not included',
+      },
+      local_total_bytes: objects.bytes + worktree.bytes + metadataBytes,
+      browser_estimate: estimate,
+      persisted,
+      captured_at_ms: Date.now(),
+    };
+    if (options.updateMetadata !== false) {
+      const meta = await getMetadata(this.name);
+      if (meta) {
+        meta.storage_usage = usage;
+        meta.updated_at = Date.now();
+        await putMetadata(meta);
+      }
+    }
+    return usage;
   }
 
   static async create(name, options = {}) {
@@ -183,7 +258,7 @@ export class LocalRepo {
       objectStore,
       worktreeStore,
     });
-    await repo._reconcileWorktree();
+    await repo._withRepoLock(() => repo._reconcileWorktree());
     return repo;
   }
 
@@ -194,15 +269,45 @@ export class LocalRepo {
   static async remove(name) {
     const meta = await getMetadata(name);
     if (!meta) return false;
-    const base = await OpfsStore.open();
-    await base.removeRepo(meta.store_id || meta.repo_id);
-    await deleteMetadata(name);
-    return true;
+    const remove = async () => {
+      const current = await getMetadata(name);
+      if (!current) return false;
+      const base = await OpfsStore.open();
+      await base.removeRepo(current.store_id || current.repo_id);
+      await deleteMetadata(name);
+      return true;
+    };
+    const locks = globalThis.navigator?.locks;
+    if (locks?.request) {
+      return locks.request(`loremesh-repo:${meta.store_id || meta.repo_id}`, remove);
+    }
+    return remove();
+  }
+
+  async _withRepoLock(action) {
+    const execute = async () => {
+      const meta = await getMetadata(this.name);
+      if (!meta) throw new Error(`repository ${this.name} not found`);
+      if (meta.store_id && meta.store_id !== this.storeId) {
+        throw new Error(`repository ${this.name} storage id changed`);
+      }
+      core.validate_state(meta.state_json);
+      this.stateJson = meta.state_json;
+      this.data = JSON.parse(meta.state_json);
+      return action();
+    };
+    const locks = globalThis.navigator?.locks;
+    if (locks?.request) {
+      return locks.request(`loremesh-repo:${this.storeId}`, execute);
+    }
+    return execute();
   }
 
   async _persist(nextStateJson) {
     const parsed = JSON.parse(nextStateJson);
+    const existing = await getMetadata(this.name);
     await putMetadata({
+      ...(existing || {}),
       name: this.name,
       repo_id: parsed.repo_id,
       store_id: this.storeId,
@@ -355,169 +460,191 @@ export class LocalRepo {
   }
 
   async writeFile(path, content) {
-    const bytes = utf8Encode(content);
-    const hash = core.hash_bytes(bytes);
-    const next = core.record_worktree(this.stateJson, path, hash);
-    await this._writeObject(hash, bytes);
-    await this.worktreeStore.writeFile(path, bytes);
-    await this._persist(next);
-    return { path, hash, size: bytes.length };
+    return this._withRepoLock(async () => {
+      const bytes = utf8Encode(content);
+      const hash = core.hash_bytes(bytes);
+      const next = core.record_worktree(this.stateJson, path, hash);
+      await this._writeObject(hash, bytes);
+      await this.worktreeStore.writeFile(path, bytes);
+      await this._persist(next);
+      return { path, hash, size: bytes.length };
+    });
   }
 
   async deleteFile(path) {
-    const next = core.remove_worktree(this.stateJson, path);
-    await this.worktreeStore.deleteFile(path);
-    await this._persist(next);
-    return { path, deleted: true };
+    return this._withRepoLock(async () => {
+      const next = core.remove_worktree(this.stateJson, path);
+      await this.worktreeStore.deleteFile(path);
+      await this._persist(next);
+      return { path, deleted: true };
+    });
   }
 
   async stage(path) {
-    let bytes;
-    try {
-      bytes = await this.worktreeStore.readFile(path);
-    } catch (err) {
-      if (err?.name === 'NotFoundError') {
-        const next = core.stage_delete(this.stateJson, path);
-        await this._persist(next);
-        return { path, status: 'deleted' };
+    return this._withRepoLock(async () => {
+      let bytes;
+      try {
+        bytes = await this.worktreeStore.readFile(path);
+      } catch (err) {
+        if (err?.name === 'NotFoundError') {
+          const next = core.stage_delete(this.stateJson, path);
+          await this._persist(next);
+          return { path, status: 'deleted' };
+        }
+        throw err;
       }
-      throw err;
-    }
-    const hash = core.hash_bytes(bytes);
-    const next = core.stage(this.stateJson, path, hash);
-    await this._writeObject(hash, bytes);
-    await this._persist(next);
-    return { path, hash, status: 'staged' };
+      const hash = core.hash_bytes(bytes);
+      const next = core.stage(this.stateJson, path, hash);
+      await this._writeObject(hash, bytes);
+      await this._persist(next);
+      return { path, hash, status: 'staged' };
+    });
   }
 
   async stageAll() {
-    const files = await this.worktreeStore.listFiles();
-    const present = new Set(files);
-    let next = this.stateJson;
-    for (const path of files) {
-      const bytes = await this.worktreeStore.readFile(path);
-      const hash = core.hash_bytes(bytes);
-      await this._writeObject(hash, bytes);
-      next = core.stage(next, path, hash);
-    }
-    const indexPaths = Object.keys(JSON.parse(next).index);
-    for (const path of indexPaths) {
-      if (!present.has(path)) next = core.stage_delete(next, path);
-    }
-    await this._persist(next);
-    return this.status();
+    return this._withRepoLock(async () => {
+      const files = await this.worktreeStore.listFiles();
+      const present = new Set(files);
+      let next = this.stateJson;
+      for (const path of files) {
+        const bytes = await this.worktreeStore.readFile(path);
+        const hash = core.hash_bytes(bytes);
+        await this._writeObject(hash, bytes);
+        next = core.stage(next, path, hash);
+      }
+      const indexPaths = Object.keys(JSON.parse(next).index);
+      for (const path of indexPaths) {
+        if (!present.has(path)) next = core.stage_delete(next, path);
+      }
+      await this._persist(next);
+      return this.status();
+    });
   }
 
   async unstage(path) {
-    const next = core.unstage(this.stateJson, path);
-    await this._persist(next);
-    return this.status();
+    return this._withRepoLock(async () => {
+      const next = core.unstage(this.stateJson, path);
+      await this._persist(next);
+      return this.status();
+    });
   }
 
   async commit(message, options = {}) {
-    const author = options.author || this.author;
-    const timestamp = BigInt(options.timestamp ?? Math.floor(Date.now() / 1000));
-    const next = core.commit(this.stateJson, message, author, timestamp);
-    await this._persist(next);
-    return this.log(1)[0];
+    return this._withRepoLock(async () => {
+      const author = options.author || this.author;
+      const timestamp = BigInt(options.timestamp ?? Math.floor(Date.now() / 1000));
+      const next = core.commit(this.stateJson, message, author, timestamp);
+      await this._persist(next);
+      return this.log(1)[0];
+    });
   }
 
   async createBranch(name) {
-    const next = core.create_branch(this.stateJson, name);
-    await this._persist(next);
-    return this.branches();
+    return this._withRepoLock(async () => {
+      const next = core.create_branch(this.stateJson, name);
+      await this._persist(next);
+      return this.branches();
+    });
   }
 
   async checkout(branch) {
-    const next = core.checkout(this.stateJson, branch);
-    if (next === this.stateJson || branch === this.data.head) {
-      return { branch, files: Object.keys(this.data.worktree).length, changed: false };
-    }
-    const nextData = JSON.parse(next);
-    const tip = nextData.branches[branch];
-    const tree = tip ? nextData.commits[tip].tree : {};
-    await this._materializeTree(tree);
-    await this._persist(next);
-    return { branch, files: Object.keys(tree).length, changed: true };
+    return this._withRepoLock(async () => {
+      const next = core.checkout(this.stateJson, branch);
+      if (next === this.stateJson || branch === this.data.head) {
+        return { branch, files: Object.keys(this.data.worktree).length, changed: false };
+      }
+      const nextData = JSON.parse(next);
+      const tip = nextData.branches[branch];
+      const tree = tip ? nextData.commits[tip].tree : {};
+      await this._materializeTree(tree);
+      await this._persist(next);
+      return { branch, files: Object.keys(tree).length, changed: true };
+    });
   }
 
   async merge(rev, message, options = {}) {
-    if (!this.status().clean) {
-      throw new Error('working tree has uncommitted changes; commit before merging');
-    }
-    const author = options.author || this.author;
-    const timestamp = BigInt(options.timestamp ?? Math.floor(Date.now() / 1000));
-    const plan = JSON.parse(core.merge_plan(this.stateJson, rev));
-    const resolutionsJson = await this._prepareMergeResolutions(plan, options.resolutions);
-    let next;
-    try {
-      next = core.merge(this.stateJson, rev, message, author, timestamp, resolutionsJson);
-    } catch (err) {
-      throw normalizeCoreError(err);
-    }
-    const previousHead = this.data.branches[this.data.head] ?? null;
-    const nextData = JSON.parse(next);
-    const nextHead = nextData.branches[nextData.head] ?? null;
-    if (nextHead === previousHead) {
-      return { status: 'up_to_date', branch: nextData.head, previousHead, head: nextHead, commit: null };
-    }
-    const createdCommit = nextHead !== null
-      && !Object.prototype.hasOwnProperty.call(this.data.commits, nextHead);
-    const tree = nextHead ? nextData.commits[nextHead].tree : {};
-    await this._materializeTree(tree);
-    await this._persist(next);
-    return {
-      status: createdCommit ? 'merged' : 'fast_forward',
-      branch: nextData.head,
-      previousHead,
-      head: nextHead,
-      commit: createdCommit ? nextData.commits[nextHead] : null,
-    };
+    return this._withRepoLock(async () => {
+      if (!this.status().clean) {
+        throw new Error('working tree has uncommitted changes; commit before merging');
+      }
+      const author = options.author || this.author;
+      const timestamp = BigInt(options.timestamp ?? Math.floor(Date.now() / 1000));
+      const plan = JSON.parse(core.merge_plan(this.stateJson, rev));
+      const resolutionsJson = await this._prepareMergeResolutions(plan, options.resolutions);
+      let next;
+      try {
+        next = core.merge(this.stateJson, rev, message, author, timestamp, resolutionsJson);
+      } catch (err) {
+        throw normalizeCoreError(err);
+      }
+      const previousHead = this.data.branches[this.data.head] ?? null;
+      const nextData = JSON.parse(next);
+      const nextHead = nextData.branches[nextData.head] ?? null;
+      if (nextHead === previousHead) {
+        return { status: 'up_to_date', branch: nextData.head, previousHead, head: nextHead, commit: null };
+      }
+      const createdCommit = nextHead !== null
+        && !Object.prototype.hasOwnProperty.call(this.data.commits, nextHead);
+      const tree = nextHead ? nextData.commits[nextHead].tree : {};
+      await this._materializeTree(tree);
+      await this._persist(next);
+      return {
+        status: createdCommit ? 'merged' : 'fast_forward',
+        branch: nextData.head,
+        previousHead,
+        head: nextHead,
+        commit: createdCommit ? nextData.commits[nextHead] : null,
+      };
+    });
   }
 
   async deleteBranch(name) {
-    const next = core.delete_branch(this.stateJson, name);
-    await this._persist(next);
-    return this.branches();
+    return this._withRepoLock(async () => {
+      const next = core.delete_branch(this.stateJson, name);
+      await this._persist(next);
+      return this.branches();
+    });
   }
 
   async syncBundle(input, options = {}) {
-    const { manifest, stateJson, objects } = await LocalRepo.parseBundle(input);
-    if (manifest.state.repo_id !== this.data.repo_id) {
-      throw new Error(`repository id mismatch: bundle ${manifest.state.repo_id} != local ${this.data.repo_id}`);
-    }
-    if (!this.status().clean) {
-      throw new Error('working tree has uncommitted changes; commit or discard before sync');
-    }
-    for (const [hash, bytes] of objects) {
-      await this._writeObject(hash, bytes);
-    }
-    const author = options.author || this.author;
-    const timestamp = BigInt(options.timestamp ?? Math.floor(Date.now() / 1000));
-    const message = options.message || 'sync merge';
-    const plan = JSON.parse(core.sync_merge_plan(this.stateJson, stateJson));
-    const resolutionsJson = await this._prepareMergeResolutions(plan, options.resolutions);
-    let result;
-    try {
-      result = JSON.parse(core.import_bundle_state(
-        this.stateJson,
-        stateJson,
-        message,
-        author,
-        timestamp,
-        resolutionsJson,
-      ));
-    } catch (err) {
-      throw normalizeCoreError(err);
-    }
-    const previousHead = this.data.branches[this.data.head] ?? null;
-    const nextHead = result.state.branches[result.state.head] ?? null;
-    if (nextHead !== previousHead) {
-      const tree = nextHead ? result.state.commits[nextHead].tree : {};
-      await this._materializeTree(tree);
-    }
-    await this._persist(JSON.stringify(result.state));
-    return result.report;
+    return this._withRepoLock(async () => {
+      const { manifest, stateJson, objects } = await LocalRepo.parseBundle(input);
+      if (manifest.state.repo_id !== this.data.repo_id) {
+        throw new Error(`repository id mismatch: bundle ${manifest.state.repo_id} != local ${this.data.repo_id}`);
+      }
+      if (!this.status().clean) {
+        throw new Error('working tree has uncommitted changes; commit or discard before sync');
+      }
+      for (const [hash, bytes] of objects) {
+        await this._writeObject(hash, bytes);
+      }
+      const author = options.author || this.author;
+      const timestamp = BigInt(options.timestamp ?? Math.floor(Date.now() / 1000));
+      const message = options.message || 'sync merge';
+      const plan = JSON.parse(core.sync_merge_plan(this.stateJson, stateJson));
+      const resolutionsJson = await this._prepareMergeResolutions(plan, options.resolutions);
+      let result;
+      try {
+        result = JSON.parse(core.import_bundle_state(
+          this.stateJson,
+          stateJson,
+          message,
+          author,
+          timestamp,
+          resolutionsJson,
+        ));
+      } catch (err) {
+        throw normalizeCoreError(err);
+      }
+      const previousHead = this.data.branches[this.data.head] ?? null;
+      const nextHead = result.state.branches[result.state.head] ?? null;
+      if (nextHead !== previousHead) {
+        const tree = nextHead ? result.state.commits[nextHead].tree : {};
+        await this._materializeTree(tree);
+      }
+      await this._persist(JSON.stringify(result.state));
+      return result.report;
+    });
   }
 
   async syncFromFile(file, options = {}) {
@@ -547,8 +674,40 @@ export class LocalRepo {
     const replicaId = options.replicaId;
     const name = options.name || `${this.name}-${Date.now()}.lmb`;
     const transport = options.transport || 'gateway';
-    if (transport !== 'gateway' && transport !== 'presigned') {
-      throw new Error('transport must be gateway or presigned');
+    if (!['gateway', 'presigned', 'multipart'].includes(transport)) {
+      throw new Error('transport must be gateway, presigned or multipart');
+    }
+    if (transport === 'multipart') {
+      if (typeof client.uploadMultipartSource !== 'function') {
+        throw new Error('LoServerClient does not support multipart uploads');
+      }
+      const source = await stageRepository(this, { chunkSize: options.chunkSize });
+      try {
+        const uploaded = await client.uploadMultipartSource({
+          repoId: this.repoId,
+          replicaId,
+          name,
+          contentSha256: source.sha256,
+          size: source.size,
+          readRange: (start, length) => readSourceSlice(source, start, length),
+          partSize: options.partSize,
+          expiresSeconds: options.expiresSeconds,
+          signal: options.signal,
+          operationId: options.operationId,
+        });
+        return {
+          uploaded: true,
+          transport,
+          repo_id: this.repoId,
+          replica_id: replicaId,
+          name,
+          bytes: source.size,
+          sha256: source.sha256,
+          server: uploaded,
+        };
+      } finally {
+        await deleteSource(source).catch(() => undefined);
+      }
     }
     const bytes = await this.exportBundle();
     const sha256 = core.hash_bytes(bytes);
@@ -567,6 +726,13 @@ export class LocalRepo {
         signal: options.signal,
         operationId: options.operationId,
       });
+      if (typeof client.indexBundle === 'function') {
+        const indexed = await client.indexBundle(this.repoId, replicaId, name, {
+          signal: options.signal,
+          operationId: options.operationId,
+        });
+        uploaded = { ...uploaded, ...indexed, indexed: indexed?.indexed !== false };
+      }
     }
     return {
       uploaded: true,
@@ -587,8 +753,16 @@ export class LocalRepo {
     let name = options.bundleName;
     let latest = null;
     let initialPresigned = null;
+    let replicaId = options.replicaId;
     if (!name) {
-      latest = await client.latestBundle(this.repoId, options.replicaId);
+      if (replicaId) {
+        latest = await client.latestBundle(this.repoId, replicaId);
+      } else if (typeof client.repositoryLatest === 'function') {
+        latest = await client.repositoryLatest(this.repoId, { signal: options.signal });
+        replicaId = latest?.replica || null;
+      } else {
+        throw new Error('replicaId is required when cross-replica latest is unavailable');
+      }
       if (!latest?.object) {
         const head = this.data.branches[this.data.head] ?? null;
         return {
@@ -606,9 +780,12 @@ export class LocalRepo {
       name = latest.object.name;
       initialPresigned = latest;
     }
+    if (!replicaId) {
+      throw new Error('a publisher replicaId is required to download the bundle');
+    }
     const fetched = await client.downloadBundleViaPresign(
       this.repoId,
-      options.replicaId,
+      replicaId,
       name,
       {
         initialPresigned,
@@ -638,15 +815,26 @@ export class LocalRepo {
     let name = options.bundleName;
     let latest = null;
     let initialPresigned = null;
+    let replicaId = options.replicaId;
     if (!name) {
-      latest = await client.latestBundle(options.repoId, options.replicaId);
+      if (replicaId) {
+        latest = await client.latestBundle(options.repoId, replicaId);
+      } else if (typeof client.repositoryLatest === 'function') {
+        latest = await client.repositoryLatest(options.repoId, { signal: options.signal });
+        replicaId = latest?.replica || null;
+      } else {
+        throw new Error('replicaId is required when cross-replica latest is unavailable');
+      }
       if (!latest?.object) return null;
       name = latest.object.name;
       initialPresigned = latest;
     }
+    if (!replicaId) {
+      throw new Error('a publisher replicaId is required to download the bundle');
+    }
     const fetched = await client.downloadBundleViaPresign(
       options.repoId,
-      options.replicaId,
+      replicaId,
       name,
       {
         initialPresigned,
@@ -688,28 +876,60 @@ export class LocalRepo {
     return { ok: true, objects: hashes.length, worktreeFiles: files.length, head: this.data.branches[this.data.head] };
   }
 
-  async exportBundle() {
+  async *exportBundleStream(options = {}) {
     const hashes = JSON.parse(core.referenced_hashes(this.stateJson));
-    const objects = [];
+    const chunkSize = Number.isSafeInteger(options.chunkSize) && options.chunkSize > 0
+      ? Math.min(options.chunkSize, 16 * 1024 * 1024)
+      : 256 * 1024;
+    const objectsMeta = [];
     let total = 0;
     for (const hash of hashes) {
-      const bytes = await this._readObject(hash);
-      objects.push({ hash, bytes });
-      total += bytes.length;
+      const size = await this.objectStore.fileSize(hash);
+      objectsMeta.push({ hash, size });
+      total += size;
     }
-    const objectsMeta = objects.map(({ hash, bytes }) => ({ hash, size: bytes.length }));
     const manifestJson = core.bundle_manifest(this.stateJson, JSON.stringify(objectsMeta));
     const manifestBytes = new TextEncoder().encode(manifestJson);
-    const out = new Uint8Array(16 + manifestBytes.length + total);
-    out.set(BUNDLE_MAGIC, 0);
-    const view = new DataView(out.buffer);
+    const header = new Uint8Array(16);
+    header.set(BUNDLE_MAGIC, 0);
+    const view = new DataView(header.buffer);
     writeU32(view, 8, BUNDLE_VERSION);
     writeU32(view, 12, manifestBytes.length);
-    out.set(manifestBytes, 16);
-    let offset = 16 + manifestBytes.length;
-    for (const { bytes } of objects) {
-      out.set(bytes, offset);
-      offset += bytes.length;
+    yield header;
+    if (manifestBytes.length > 0) yield manifestBytes;
+
+    for (const entry of objectsMeta) {
+      const hasher = new IncrementalSha256();
+      let offset = 0;
+      while (offset < entry.size) {
+        const length = Math.min(chunkSize, entry.size - offset);
+        const chunk = await this.objectStore.readRange(entry.hash, offset, length);
+        if (chunk.byteLength !== length) {
+          throw new Error(`object ${entry.hash} was truncated while exporting`);
+        }
+        hasher.update(chunk);
+        yield chunk;
+        offset += length;
+      }
+      if (hasher.digestHex() !== entry.hash) {
+        throw new Error(`object ${entry.hash} failed integrity check during export`);
+      }
+    }
+    if (total < 0) throw new Error('negative bundle size');
+  }
+
+  async exportBundle(options = {}) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of this.exportBundleStream(options)) {
+      chunks.push(chunk);
+      size += chunk.byteLength;
+    }
+    const out = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
     }
     return out;
   }

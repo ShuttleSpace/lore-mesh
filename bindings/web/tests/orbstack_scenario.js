@@ -2,6 +2,7 @@ import {
   BackgroundUploadQueue,
   LocalRepo,
   LoServerClient,
+  OpfsStore,
   writeWritableAtomically,
 } from '../src/index.js';
 
@@ -69,10 +70,13 @@ async function progress(stage, details = {}) {
 
 function rawQueueRows(dbName) {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(dbName, 1);
+    const request = indexedDB.open(dbName, 2);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains('jobs')) {
         request.result.createObjectStore('jobs', { keyPath: 'id' });
+      }
+      if (!request.result.objectStoreNames.contains('meta')) {
+        request.result.createObjectStore('meta', { keyPath: 'key' });
       }
     };
     request.onsuccess = () => {
@@ -89,6 +93,32 @@ function rawQueueRows(dbName) {
       };
     };
     request.onerror = () => reject(request.error || new Error('raw queue open failed'));
+  });
+}
+
+function setQueueJobNotBefore(dbName, id, nextAttemptAt) {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(dbName, 2);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('jobs', 'readwrite');
+      const store = tx.objectStore('jobs');
+      const get = store.get(id);
+      get.onsuccess = () => {
+        if (!get.result) return;
+        const job = { ...get.result, next_attempt_at: nextAttemptAt };
+        store.put(job);
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error || new Error('queue job update failed'));
+      };
+    };
+    request.onerror = () => reject(request.error || new Error('queue open failed'));
   });
 }
 
@@ -149,7 +179,24 @@ async function run() {
   assert(localCaps.objectStoreGateway, 'gateway capability missing');
   assert(localCaps.bucketLatestDiscovery, 'latest discovery capability missing');
   assert(localCaps.presignedUrlRefresh, 'presigned refresh capability missing');
-  assert(localCaps.backgroundUpload === 'indexeddb-in-page-queue', 'background queue capability missing');
+  const backgroundSyncAvailable = (
+    'SyncManager' in globalThis
+    || (typeof ServiceWorkerRegistration !== 'undefined'
+      && 'sync' in ServiceWorkerRegistration.prototype)
+  ) && Boolean(navigator.serviceWorker?.register);
+  assert(
+    localCaps.backgroundUpload === (backgroundSyncAvailable
+      ? 'service-worker-background-sync-or-indexeddb-queue'
+      : 'indexeddb-queue-page-open'),
+    'background queue capability missing',
+  );
+  assert(
+    localCaps.backgroundUploadRequiresOpenPage === !backgroundSyncAvailable,
+    'background sync capability is stale',
+  );
+  assert(localCaps.multipartUpload && localCaps.streamingExport && localCaps.resumableUpload, 'multipart capability missing');
+  assert(localCaps.crossReplicaLatest && localCaps.mutableRepositoryIndex && localCaps.repositoryIndexLease, 'index capability missing');
+  assert(localCaps.storageUsage === 'opfs-indexeddb-logical-bytes', 'storage usage capability missing');
   await progress('local-capabilities-ok');
 
   const persistSupported = typeof navigator.storage?.persist === 'function';
@@ -199,6 +246,11 @@ async function run() {
           error: null,
           objectStore() {
             return {
+              get() {
+                const read = {};
+                setTimeout(() => read.onsuccess?.(), 0);
+                return read;
+              },
               put() {
                 setTimeout(() => {
                   tx.error = queueQuotaCause;
@@ -225,6 +277,8 @@ async function run() {
       throw new Error('quota simulation must not make a network request');
     },
   });
+  const uploadRoot = await OpfsStore.openUploads();
+  const stagedBeforeQuota = (await uploadRoot.listFiles()).length;
   const quotaQueue = await BackgroundUploadQueue.open(quotaClient, {
     indexedDB: quotaIndexedDB,
     autoStart: false,
@@ -242,10 +296,15 @@ async function run() {
   } catch (error) {
     indexedDbQuotaCode = error?.code || null;
   }
+  const stagedAfterQuota = (await uploadRoot.listFiles()).length;
   quotaQueue.close();
   assert(
     indexedDbQuotaCode === 'STORAGE_QUOTA_EXCEEDED',
     `IndexedDB quota error was not normalized: ${indexedDbQuotaCode}`,
+  );
+  assert(
+    stagedAfterQuota === stagedBeforeQuota,
+    'IndexedDB quota failure leaked a staged upload file',
   );
   await progress('capabilities-and-quota-ok');
 
@@ -267,6 +326,35 @@ async function run() {
   const gatewayCaps = await client.capabilities(repoId);
   assert(gatewayCaps.configured === true, 'Lo Server gateway is not configured');
   assert(gatewayCaps.multi_repository === true, 'gateway is not multi-repository');
+  let cookieSession = {
+    supported: false,
+    credential: null,
+    gateway_authorized: false,
+    error_code: null,
+  };
+  try {
+    const session = await client.createBrowserSession();
+    if (session?.credential === 'cookie') {
+      const sessionClient = client.asSessionClient();
+      const currentSession = await sessionClient.currentBrowserSession();
+      const sessionCaps = await sessionClient.capabilities(repoId);
+      cookieSession = {
+        supported: currentSession?.credential === 'cookie' && sessionCaps?.configured === true,
+        credential: currentSession?.credential || null,
+        gateway_authorized: sessionCaps?.configured === true,
+        error_code: null,
+      };
+    }
+  } catch (error) {
+    cookieSession = {
+      ...cookieSession,
+      error_code: error?.code || error?.name || 'ERROR',
+    };
+  }
+  await progress('cookie-session-checked', {
+    supported: cookieSession.supported,
+    credential: cookieSession.credential,
+  });
 
   const gatewayUpload = await repo.publishToServer(client, {
     replicaId,
@@ -280,6 +368,43 @@ async function run() {
   });
   assert(gatewayUpload.uploaded && presignedUpload.uploaded, 'bundle upload failed');
   await progress('gateway-and-presigned-uploaded');
+
+  const multipartPayload = new Uint8Array(180 * 1024);
+  for (let index = 0; index < multipartPayload.length; index += 1) {
+    multipartPayload[index] = (index * 31 + 7) & 0xff;
+  }
+  await repo.writeFile('multipart.bin', multipartPayload);
+  await repo.stage('multipart.bin');
+  await repo.commit('multipart payload', { timestamp: 1700100005 });
+  const multipartUpload = await repo.publishToServer(client, {
+    replicaId,
+    name: 'multipart.lmb',
+    transport: 'multipart',
+    partSize: 64 * 1024,
+    chunkSize: 32 * 1024,
+  });
+  assert(multipartUpload.server?.completed === true, 'multipart upload did not complete');
+  assert(multipartUpload.server.parts.length >= 3, 'multipart upload did not exercise multiple parts');
+  const repeatedComplete = await client.completeMultipartUpload(
+    repoId,
+    replicaId,
+    multipartUpload.server.upload_id,
+    {
+      name: 'multipart.lmb',
+      contentSha256: multipartUpload.sha256,
+      parts: multipartUpload.server.parts,
+    },
+  );
+  assert(
+    repeatedComplete.completed === true,
+    `repeated multipart completion was neither accepted nor reconciled: ${JSON.stringify(repeatedComplete)}`,
+  );
+  const multipartIndex = await client.repositoryIndex(repoId);
+  assert(
+    multipartIndex.index?.replicas?.[replicaId]?.name === 'multipart.lmb',
+    'multipart completion did not update the repository index',
+  );
+  await progress('multipart-and-index-ok');
 
   const listed = await client.listBundles(repoId, replicaId);
   const listedNames = (listed.items || []).map((item) => item.name);
@@ -343,6 +468,32 @@ async function run() {
     await sha256Hex(refreshedDownload.bytes) === await sha256Hex(expectedBytes),
     'refreshed presigned download hash mismatch',
   );
+  const secondReplicaId = `${replicaId}-second`;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await repo.publishToServer(client, {
+    replicaId: secondReplicaId,
+    name: 'latest-second.lmb',
+    transport: 'gateway',
+  });
+  const crossReplicaLatest = await client.repositoryLatest(repoId);
+  assert(
+    crossReplicaLatest?.replica === secondReplicaId && crossReplicaLatest?.object?.name === 'latest-second.lmb',
+    `cross-replica latest returned ${crossReplicaLatest?.replica}/${crossReplicaLatest?.object?.name}`,
+  );
+  const leaseOwner = `lease-${replicaId}`;
+  const acquiredLease = await client.acquireIndexLease(repoId, leaseOwner, 30000);
+  assert(acquiredLease.lease?.owner === leaseOwner, 'index lease was not acquired');
+  const renewedLease = await client.renewIndexLease(repoId, acquiredLease, 30000);
+  assert(renewedLease.lease?.fencing_token === acquiredLease.lease.fencing_token, 'lease renewal changed fencing token');
+  let leaseContention = null;
+  try {
+    await client.acquireIndexLease(repoId, `${leaseOwner}-contender`, 30000);
+  } catch (error) {
+    leaseContention = error.code || error.name;
+  }
+  assert(leaseContention === 'OBJECTSTORE_LEASE_UNAVAILABLE', `lease contention was not rejected: ${leaseContention}`);
+  const releasedLease = await client.releaseIndexLease(repoId, renewedLease);
+  assert(releasedLease.lease?.released === true, 'index lease was not released');
   await progress('latest-and-download-ok');
 
   const peer = await LocalRepo.importFromServer(client, {
@@ -495,7 +646,11 @@ async function run() {
     dbName: ambiguousDb,
     autoStart: false,
   });
-  await ambiguousQueue.enqueueRepository(repo, { replicaId, name: 'unknown.lmb' });
+  await ambiguousQueue.enqueueRepository(repo, {
+    replicaId,
+    name: 'unknown.lmb',
+    transport: 'presigned',
+  });
   const ambiguousResult = await ambiguousQueue.runOnce();
   assert(ambiguousResult.blocked === 1, `ambiguous PUT was not blocked: ${JSON.stringify(ambiguousResult)}`);
   const ambiguousJobs = await ambiguousQueue.list();
@@ -525,7 +680,11 @@ async function run() {
     dbName: reconcileDb,
     autoStart: false,
   });
-  await reconcileQueue.enqueueRepository(repo, { replicaId, name: 'reconciled.lmb' });
+  await reconcileQueue.enqueueRepository(repo, {
+    replicaId,
+    name: 'reconciled.lmb',
+    transport: 'presigned',
+  });
   const reconcileResult = await reconcileQueue.runOnce();
   assert(reconcileResult.uploaded === 1, `ambiguous upload was not reconciled: ${JSON.stringify(reconcileResult)}`);
   reconcileQueue.close();
@@ -570,6 +729,30 @@ async function run() {
   await LocalRepo.remove(stressName);
   await LocalRepo.remove(stressImport);
 
+  const backgroundDb = `loremesh-background-${replicaId}`;
+  await deleteDatabase(backgroundDb);
+  const backgroundTag = `loremesh-upload-${replicaId}`;
+  const backgroundQueue = await BackgroundUploadQueue.open(client, {
+    dbName: backgroundDb,
+    autoStart: false,
+    partSize: 64 * 1024,
+    requestTimeoutMs: 10000,
+  });
+  const backgroundJob = await backgroundQueue.enqueueRepository(repo, {
+    replicaId,
+    name: 'background-sync.lmb',
+    transport: 'multipart',
+    chunkSize: 32 * 1024,
+  });
+  const readyAt = Date.now() + 2500;
+  await setQueueJobNotBefore(backgroundDb, backgroundJob.id, readyAt);
+  const background = await backgroundQueue.enableBackgroundSync({ tag: backgroundTag });
+  backgroundQueue.close();
+  await progress('background-sync-registered', {
+    mode: background.mode,
+    registered: background.registered,
+  });
+
   const estimateAfter = typeof navigator.storage?.estimate === 'function'
     ? await navigator.storage.estimate()
     : null;
@@ -601,9 +784,29 @@ async function run() {
       multi_repository: gatewayCaps.multi_repository,
       upload_sha256: gatewayUpload.sha256,
       presigned_upload_sha256: presignedUpload.sha256,
+      multipart_sha256: multipartUpload.sha256,
+      multipart_parts: multipartUpload.server.parts.length,
+      multipart_repeat_completed: repeatedComplete.completed === true,
+      multipart_reconciled: repeatedComplete.reconciled === true,
+      index_revision: multipartIndex.index.revision,
+      cross_replica_latest: crossReplicaLatest.replica,
+      lease_fencing_token: acquiredLease.lease.fencing_token,
+      lease_contention: leaseContention,
+      lease_released: releasedLease.lease.released,
       latest_name: latest.object.name,
       latest_expires_in: latest.expires_in,
       listed_count: listed.items.length,
+    },
+    cookie_session: {
+      ...cookieSession,
+    },
+    background: {
+      ...background,
+      db_name: backgroundDb,
+      tag: backgroundTag,
+      job_name: 'background-sync.lmb',
+      job_id: backgroundJob.id,
+      ready_at_ms: readyAt,
     },
     presign_refresh: {
       initial_expires_in: shortLived.expires_in,
@@ -646,11 +849,11 @@ async function run() {
     },
     elapsed_ms: Math.round(performance.now() - started),
     limits: [
-      'Upload queue runs only while this page is open; browser Background Sync is not used.',
+      'Closed-page Background Sync is verified only on Chromium via HttpOnly cookie + Service Worker; other browsers report the page-open queue fallback.',
       'Presigned URLs and bearer tokens are not persisted by the queue.',
       'Ambiguous PUT outcomes are reconciled and blocked rather than automatically retried.',
       'Lo Server gateway uploads are bounded by server max_body (8 MiB by default); use presigned uploads for larger bundles.',
-      'Bundle export/upload is memory-buffered; streaming, multipart and resumable uploads are not implemented.',
+      'Large browser bundles use OPFS-backed streaming export, multipart, and resumable uploads.',
     ],
   };
 }

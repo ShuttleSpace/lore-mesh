@@ -258,4 +258,194 @@ function streamResponse(chunks, { delayMs = 0 } = {}) {
   assert.equal(requests[1].headers.Authorization, 'Bearer synthetic-token');
 }
 
+{
+  const calls = [];
+  const client = new LoServerClient({
+    baseUrl: 'https://server.example',
+    session: true,
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      if (url.includes('/lease/acquire')) {
+        return jsonResponse(200, { lease: { owner: 'browser' }, etag: 'lease-etag' });
+      }
+      return jsonResponse(200, { ok: true });
+    },
+  });
+  assert.equal(client.isSessionClient, true);
+  await client.acquireIndexLease('repo-1', 'browser', 30000);
+  assert.equal(calls[0].init.credentials, 'include');
+  assert.equal(calls[0].init.headers.Authorization, undefined);
+  assert.equal(calls[0].init.headers['x-lore-mesh-session'], '1');
+  const asSession = new LoServerClient({
+    baseUrl: 'https://server.example',
+    token: 'synthetic-token',
+    fetchImpl: async () => jsonResponse(200, { ok: true }),
+  }).asSessionClient();
+  assert.equal(asSession.isSessionClient, true);
+}
+
+{
+  const content = new Uint8Array(300);
+  for (let index = 0; index < content.length; index += 1) content[index] = index & 0xff;
+  const contentSha = await (await import('../src/sha256.js')).sha256Hex(content);
+  const parts = new Map([[1, { part_number: 1, etag: 'etag-1', size: 100 }]]);
+  let completeBody = null;
+  let presignCalls = 0;
+  let partTwoPuts = 0;
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    const parsed = new URL(url);
+    calls.push({ url: parsed.toString(), method: init.method || 'GET', init });
+    if (parsed.origin === 'https://server.example') {
+      if (parsed.pathname.endsWith('/uploads') && init.method === 'POST') {
+        return jsonResponse(201, { upload_id: 'upload-1' });
+      }
+      if (parsed.pathname.endsWith('/uploads/upload-1/parts') && init.method === 'GET') {
+        return jsonResponse(200, {
+          parts: Array.from(parts.values()).sort((a, b) => a.part_number - b.part_number),
+        });
+      }
+      if (parsed.pathname.includes('/parts/') && parsed.pathname.endsWith('/presign')) {
+        presignCalls += 1;
+        const partNumber = Number(parsed.pathname.match(/parts\/(\d+)\/presign/)[1]);
+        return jsonResponse(200, {
+          url: `https://objects.example/bucket/key?partNumber=${partNumber}&uploadId=upload-1&sig=${presignCalls}`,
+          expires_in: 60,
+        });
+      }
+      if (parsed.pathname.endsWith('/uploads/upload-1/complete')) {
+        completeBody = JSON.parse(init.body);
+        return jsonResponse(200, {
+          completed: true,
+          content_sha256: contentSha,
+          size: content.length,
+        });
+      }
+    }
+    if (parsed.origin === 'https://objects.example') {
+      const partNumber = Number(parsed.searchParams.get('partNumber'));
+      if (partNumber === 2 && partTwoPuts === 0) {
+        partTwoPuts += 1;
+        return new Response('expired', { status: 403 });
+      }
+      const start = (partNumber - 1) * 100;
+      const slice = content.slice(start, Math.min(content.length, start + 100));
+      assert.equal(init.credentials, 'omit');
+      assert.equal(init.body.byteLength, slice.byteLength);
+      const etag = `etag-${partNumber}-${parsed.searchParams.get('sig')}`;
+      parts.set(partNumber, { part_number: partNumber, etag, size: slice.byteLength });
+      return new Response('', { status: 200, headers: { etag } });
+    }
+    return jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'missing' } });
+  };
+  const client = new LoServerClient({
+    baseUrl: 'https://server.example',
+    token: 'synthetic-token',
+    fetchImpl,
+  });
+  const states = [];
+  const result = await client.uploadMultipartSource({
+    repoId: 'repo-1',
+    replicaId: 'replica-a',
+    name: 'multi.lmb',
+    contentSha256: contentSha,
+    size: content.length,
+    partSize: 100,
+    readRange: async (start, length) => content.slice(start, start + length),
+    state: {
+      upload_id: 'upload-1',
+      part_size: 100,
+      parts: [{ part_number: 1, etag: 'etag-1', size: 100 }],
+    },
+    onStateChange: async (state) => states.push(state),
+    requestTimeoutMs: 1000,
+  });
+  assert.equal(result.completed, true);
+  assert.equal(completeBody.parts.length, 3);
+  assert.deepEqual(completeBody.parts.map((part) => part.part_number), [1, 2, 3]);
+  assert.equal(presignCalls, 3, 'resumed part 1 skipped; part 2 refreshed after 403');
+  assert.equal(states.length, 3);
+  assert.equal(states.at(-1).parts.length, 3);
+  assert.equal(calls.some((call) => call.url.endsWith('/uploads')), false);
+}
+
+{
+  const content = new Uint8Array(200).fill(7);
+  const contentSha = await (await import('../src/sha256.js')).sha256Hex(content);
+  let uploadFailures = 1;
+  const listedParts = new Map();
+  let completeCalls = 0;
+  const client = new LoServerClient({
+    baseUrl: 'https://server.example',
+    token: 'synthetic-token',
+    fetchImpl: async (url, init = {}) => {
+      const parsed = new URL(url);
+      if (parsed.origin === 'https://server.example') {
+        if (parsed.pathname.endsWith('/uploads') && init.method === 'POST') {
+          return jsonResponse(201, { upload_id: 'upload-2' });
+        }
+        if (parsed.pathname.endsWith('/uploads/upload-2/parts') && init.method === 'GET') {
+          return jsonResponse(200, { parts: Array.from(listedParts.values()) });
+        }
+        if (parsed.pathname.includes('/parts/') && parsed.pathname.endsWith('/presign')) {
+          const partNumber = Number(parsed.pathname.match(/parts\/(\d+)\/presign/)[1]);
+          return jsonResponse(200, {
+            url: `https://objects.example/bucket/key?partNumber=${partNumber}&sig=ok`,
+            expires_in: 60,
+          });
+        }
+        if (parsed.pathname.endsWith('/uploads/upload-2/complete')) {
+          completeCalls += 1;
+          return jsonResponse(200, { completed: true, content_sha256: contentSha });
+        }
+      }
+      if (parsed.origin === 'https://objects.example') {
+        if (uploadFailures > 0) {
+          uploadFailures -= 1;
+          throw new TypeError('lost response');
+        }
+        const partNumber = Number(parsed.searchParams.get('partNumber'));
+        const start = (partNumber - 1) * 100;
+        const size = content.length - start;
+        listedParts.set(partNumber, { part_number: partNumber, etag: `e${partNumber}`, size });
+        return new Response('', { status: 200, headers: { etag: `e${partNumber}` } });
+      }
+      return jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'missing' } });
+    },
+  });
+  let state = null;
+  await assert.rejects(
+    () => client.uploadMultipartSource({
+      repoId: 'repo-1',
+      replicaId: 'replica-a',
+      name: 'resume.lmb',
+      contentSha256: contentSha,
+      size: content.length,
+      partSize: 100,
+      readRange: async (start, length) => content.slice(start, start + length),
+      onStateChange: async (next) => { state = next; },
+    }),
+    (error) => {
+      assert.equal(error.code, 'MULTIPART_PART_NOT_UPLOADED');
+      assert.equal(error.retryable, true);
+      return true;
+    },
+  );
+  assert.ok(state?.upload_id);
+  const resumed = await client.uploadMultipartSource({
+    repoId: 'repo-1',
+    replicaId: 'replica-a',
+    name: 'resume.lmb',
+    contentSha256: contentSha,
+    size: content.length,
+    partSize: 100,
+    readRange: async (start, length) => content.slice(start, start + length),
+    state,
+    onStateChange: async (next) => { state = next; },
+  });
+  assert.equal(resumed.completed, true);
+  assert.equal(listedParts.size, 2);
+  assert.equal(completeCalls, 1);
+}
+
 console.log('REMOTE_CLIENT_UNIT PASS');

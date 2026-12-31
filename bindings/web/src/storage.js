@@ -3,6 +3,8 @@
 const DB_NAME = 'loremesh-wasm';
 const DB_VERSION = 1;
 const STORE = 'repos';
+const REPO_ROOT = 'loremesh-wasm';
+const UPLOAD_ROOT = 'loremesh-uploads';
 
 export function normalizeStorageError(error, action = 'storage operation') {
   const name = error?.name || '';
@@ -41,6 +43,20 @@ export async function writeWritableAtomically(writable, bytes) {
     }
     throw normalizeStorageError(error, 'OPFS write');
   }
+}
+
+async function writeChunks(writable, chunks, onChunk) {
+  let total = 0;
+  await writable.truncate(0);
+  for await (const value of chunks) {
+    const data = value instanceof Uint8Array ? value : new Uint8Array(value);
+    if (data.byteLength === 0) continue;
+    await writable.write(data);
+    total += data.byteLength;
+    if (onChunk) onChunk(data, total);
+  }
+  await writable.close();
+  return total;
 }
 
 export function validateLogicalPath(path) {
@@ -153,7 +169,14 @@ export class OpfsStore {
   static async open() {
     if (!globalThis.navigator?.storage?.getDirectory) throw new Error('OPFS unavailable');
     const base = await navigator.storage.getDirectory();
-    const root = await base.getDirectoryHandle('loremesh-wasm', { create: true });
+    const root = await base.getDirectoryHandle(REPO_ROOT, { create: true });
+    return new OpfsStore(root);
+  }
+
+  static async openUploads() {
+    if (!globalThis.navigator?.storage?.getDirectory) throw new Error('OPFS unavailable');
+    const base = await navigator.storage.getDirectory();
+    const root = await base.getDirectoryHandle(UPLOAD_ROOT, { create: true });
     return new OpfsStore(root);
   }
 
@@ -188,12 +211,55 @@ export class OpfsStore {
     await writeWritableAtomically(writable, data);
   }
 
+  async writeFileStream(path, chunks, options = {}) {
+    validateLogicalPath(path);
+    const { dir, name } = await this._dir(path, true);
+    const handle = await dir.getFileHandle(name, { create: true });
+    const writable = await handle.createWritable();
+    let closed = false;
+    try {
+      const bytes = await writeChunks(writable, chunks, options.onChunk);
+      closed = true;
+      return bytes;
+    } catch (error) {
+      if (!closed && typeof writable.abort === 'function') {
+        try {
+          await writable.abort();
+        } catch {
+          // Preserve the original write failure.
+        }
+      }
+      throw normalizeStorageError(error, 'OPFS stream write');
+    }
+  }
+
   async readFile(path) {
     validateLogicalPath(path);
     const { dir, name } = await this._dir(path, false);
     const handle = await dir.getFileHandle(name);
     const file = await handle.getFile();
     return new Uint8Array(await file.arrayBuffer());
+  }
+
+  async readRange(path, start, length) {
+    validateLogicalPath(path);
+    if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(length) || length < 0) {
+      throw new Error('invalid OPFS range');
+    }
+    const { dir, name } = await this._dir(path, false);
+    const handle = await dir.getFileHandle(name);
+    const file = await handle.getFile();
+    const end = Math.min(file.size, start + length);
+    if (end < start) return new Uint8Array(0);
+    return new Uint8Array(await file.slice(start, end).arrayBuffer());
+  }
+
+  async fileSize(path) {
+    validateLogicalPath(path);
+    const { dir, name } = await this._dir(path, false);
+    const handle = await dir.getFileHandle(name);
+    const file = await handle.getFile();
+    return file.size;
   }
 
   async deleteFile(path) {
@@ -218,5 +284,12 @@ export class OpfsStore {
     await walk(this.root, '');
     out.sort();
     return out;
+  }
+
+  async usage() {
+    const files = await this.listFiles();
+    let bytes = 0;
+    for (const path of files) bytes += await this.fileSize(path);
+    return { files: files.length, bytes };
   }
 }

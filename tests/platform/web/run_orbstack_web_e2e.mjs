@@ -143,21 +143,139 @@ async function waitForResult(results, replicaId, timeoutMs) {
   throw new Error(`browser result timeout for ${replicaId}`);
 }
 
-async function sendCdp(ws, id, method, params = {}) {
-  return new Promise((resolve, reject) => {
-    const onMessage = (event) => {
+class CdpClient {
+  constructor(ws) {
+    this.ws = ws;
+    this.nextId = 0;
+    this.pending = new Map();
+    this.events = [];
+    ws.addEventListener('message', (event) => {
       const message = JSON.parse(event.data);
-      if (message.id !== id) return;
-      ws.removeEventListener('message', onMessage);
-      if (message.error) reject(new Error(JSON.stringify(message.error)));
-      else resolve(message.result);
-    };
-    ws.addEventListener('message', onMessage);
-    ws.send(JSON.stringify({ id, method, params }));
-  });
+      if (message.id && this.pending.has(message.id)) {
+        const { resolve, reject } = this.pending.get(message.id);
+        this.pending.delete(message.id);
+        if (message.error) reject(new Error(JSON.stringify(message.error)));
+        else resolve(message.result);
+      } else if (message.method) {
+        this.events.push(message);
+      }
+    });
+  }
+
+  send(method, params = {}, sessionId = undefined) {
+    const id = ++this.nextId;
+    const message = { id, method, params };
+    if (sessionId) message.sessionId = sessionId;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify(message));
+    });
+  }
 }
 
-async function runChrome(pageUrl, replicaId, results, timeoutMs) {
+function gatewayRequest(serverBaseUrl, token, route, options = {}) {
+  const args = [
+    '--noproxy', '*',
+    '-fsS',
+    '-X', options.method || 'GET',
+    '-H', `Authorization: Bearer ${token}`,
+    '-H', 'Accept: application/json',
+  ];
+  if (options.body) {
+    args.push('-H', 'Content-Type: application/json', '--data-binary', JSON.stringify(options.body));
+  }
+  args.push(`${serverBaseUrl}${route}`);
+  const text = run('curl', args);
+  return text ? JSON.parse(text) : null;
+}
+
+async function gatewayBundleNames(serverBaseUrl, token, repoId, replicaId) {
+  const body = await gatewayRequest(
+    serverBaseUrl,
+    token,
+    `/v1/repositories/${encodeURIComponent(repoId)}/object-bundles/${encodeURIComponent(replicaId)}/objects`,
+  );
+  return new Set((body?.items || []).map((item) => item.name));
+}
+
+async function waitForBundleName(serverBaseUrl, token, repoId, replicaId, name, timeoutMs = 30000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const names = await gatewayBundleNames(serverBaseUrl, token, repoId, replicaId);
+    if (names.has(name)) return true;
+    await sleep(200);
+  }
+  return false;
+}
+
+function findServiceWorkerRegistration(cdp, origin) {
+  let found = null;
+  for (const event of cdp.events) {
+    if (event.method !== 'ServiceWorker.workerRegistrationUpdated') continue;
+    for (const registration of event.params?.registrations || []) {
+      if (registration.isDeleted) continue;
+      if (registration.scopeURL !== `${origin}/` && registration.scopeURL !== origin) continue;
+      if (registration.registrationId) found = registration;
+    }
+  }
+  return found;
+}
+
+async function discoverServiceWorkerRegistration(cdp, sessionId, origin) {
+  let registration = findServiceWorkerRegistration(cdp, origin);
+  if (registration) return registration;
+  for (const targetSession of [sessionId, undefined]) {
+    try {
+      await cdp.send('ServiceWorker.enable', {}, targetSession);
+    } catch {
+      continue;
+    }
+    for (let attempt = 0; attempt < 10 && !registration; attempt += 1) {
+      await sleep(100);
+      registration = findServiceWorkerRegistration(cdp, origin);
+    }
+    if (registration) return registration;
+  }
+  return null;
+}
+
+async function dispatchSyncEvent(cdp, params, pageSessionId, browserContextId) {
+  const errors = [];
+  for (const [label, sessionId] of [['browser', undefined], ['page-session', pageSessionId]]) {
+    try {
+      await cdp.send('ServiceWorker.dispatchSyncEvent', params, sessionId);
+      return label;
+    } catch (error) {
+      errors.push(String(error?.message || error));
+    }
+  }
+  let fallbackTargetId = null;
+  let fallbackSessionId = null;
+  try {
+    const created = await cdp.send('Target.createTarget', {
+      url: 'about:blank',
+      ...(browserContextId ? { browserContextId } : {}),
+    });
+    fallbackTargetId = created.targetId;
+    const attached = await cdp.send('Target.attachToTarget', {
+      targetId: fallbackTargetId,
+      flatten: true,
+    });
+    fallbackSessionId = attached.sessionId;
+    await cdp.send('ServiceWorker.enable', {}, fallbackSessionId);
+    await cdp.send('ServiceWorker.dispatchSyncEvent', params, fallbackSessionId);
+    return 'replacement-blank-target';
+  } catch (error) {
+    errors.push(String(error?.message || error));
+  } finally {
+    if (fallbackTargetId) {
+      await cdp.send('Target.closeTarget', { targetId: fallbackTargetId }).catch(() => {});
+    }
+  }
+  throw new Error(`ServiceWorker.dispatchSyncEvent failed: ${errors.join('; ')}`);
+}
+
+async function runChrome(pageUrl, replicaId, results, timeoutMs, context = {}) {
   const chrome = findChrome();
   if (!chrome) throw new Error('Chrome binary not found');
   const debugPort = await freePort();
@@ -182,8 +300,78 @@ async function runChrome(pageUrl, replicaId, results, timeoutMs) {
       ws.addEventListener('open', resolve, { once: true });
       ws.addEventListener('error', reject, { once: true });
     });
-    await sendCdp(ws, 1, 'Target.createTarget', { url: pageUrl });
-    return await waitForResult(results, replicaId, timeoutMs);
+    const cdp = new CdpClient(ws);
+    const created = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    const targetId = created.targetId;
+    const attached = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const sessionId = attached.sessionId;
+    await cdp.send('Runtime.enable', {}, sessionId);
+    await cdp.send('Page.enable', {}, sessionId);
+    await cdp.send('ServiceWorker.enable', {}, sessionId);
+    await cdp.send('Page.navigate', { url: pageUrl }, sessionId);
+    const result = await waitForResult(results, replicaId, timeoutMs);
+    const background = result.background || null;
+    if (background?.mode === 'service-worker-background-sync' && background.registered) {
+      const { repoId, token, serverBaseUrl, webOrigin } = context;
+      const beforeCloseNames = await gatewayBundleNames(serverBaseUrl, token, repoId, replicaId);
+      if (beforeCloseNames.has(background.job_name)) {
+        throw new Error('background upload completed before the page was closed');
+      }
+      const registration = await discoverServiceWorkerRegistration(cdp, sessionId, webOrigin);
+      if (!registration) {
+        throw new Error('Service Worker registration was not visible through CDP');
+      }
+      const waitMs = Math.max(0, Number(background.ready_at_ms || 0) - Date.now() + 150);
+      if (waitMs > 0) await sleep(waitMs);
+      const closed = await cdp.send('Target.closeTarget', { targetId });
+      if (closed?.success === false) throw new Error('Chrome refused to close the app page');
+      await sleep(200);
+      const targets = await cdp.send('Target.getTargets');
+      const stillOpen = (targets.targetInfos || []).some((target) => target.targetId === targetId);
+      if (stillOpen) throw new Error('app page target remained open before sync dispatch');
+      const dispatchMechanism = await dispatchSyncEvent(cdp, {
+        origin: webOrigin,
+        registrationId: registration.registrationId,
+        tag: background.tag,
+        lastChance: false,
+      }, sessionId);
+      const uploaded = await waitForBundleName(
+        serverBaseUrl,
+        token,
+        repoId,
+        replicaId,
+        background.job_name,
+      );
+      if (!uploaded) throw new Error('closed-page Background Sync did not upload the queued bundle');
+      const index = await gatewayRequest(
+        serverBaseUrl,
+        token,
+        `/v1/repositories/${encodeURIComponent(repoId)}/object-bundles/index`,
+      );
+      const indexedName = index?.index?.replicas?.[replicaId]?.name || null;
+      if (indexedName !== background.job_name) {
+        throw new Error(`closed-page Background Sync did not update the repository index: ${indexedName}`);
+      }
+      result.background_closed_page = {
+        verified: true,
+        page_target_closed: true,
+        before_close_object_absent: true,
+        uploaded_after_close: true,
+        indexed_after_close: true,
+        dispatch_mechanism: dispatchMechanism,
+        registration_id: registration.registrationId,
+      };
+    } else {
+      const reason = background?.reason || background?.detail || 'background-sync-not-enabled';
+      result.background_closed_page = {
+        verified: false,
+        supported: false,
+        reason,
+        fallback: 'page-open-queue',
+      };
+      throw new Error(`Chrome Background Sync is unavailable: ${reason}`);
+    }
+    return result;
   } finally {
     if (ws) {
       try { ws.close(); } catch { /* ignore */ }
@@ -471,9 +659,16 @@ async function main() {
       const replicaId = `${name}-${stamp}`;
       try {
         log(`starting ${name}`);
-        const result = name === 'safari'
-          ? await runner(pageUrl(replicaId), replicaId, collector.results, timeoutMs, adminTokenSecrets)
-          : await runner(pageUrl(replicaId), replicaId, collector.results, timeoutMs);
+        const result = name === 'chrome'
+          ? await runner(pageUrl(replicaId), replicaId, collector.results, timeoutMs, {
+            repoId,
+            token: adminToken,
+            serverBaseUrl: 'https://loremesh-server.orb.local',
+            webOrigin: 'https://loremesh-web.orb.local',
+          })
+          : name === 'safari'
+            ? await runner(pageUrl(replicaId), replicaId, collector.results, timeoutMs, adminTokenSecrets)
+            : await runner(pageUrl(replicaId), replicaId, collector.results, timeoutMs);
         allResults[name] = result;
         fs.writeFileSync(
           path.join(evidenceDir, `${name}-result.json`),
@@ -504,6 +699,10 @@ async function main() {
         {
           ok: Boolean(result.ok),
           user_agent: result.user_agent || null,
+          background_sync: result.background_closed_page || {
+            verified: false,
+            reason: result.background?.reason || 'not-run',
+          },
           result_file: `${name}-result.json`,
         },
       ])),
